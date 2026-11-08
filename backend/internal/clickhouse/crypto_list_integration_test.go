@@ -41,13 +41,13 @@ func TestCryptoListCountsIntegration(t *testing.T) {
 		get  func() (*dto.PaginatedResponse[dto.SBOMListItem], error)
 	}{
 		{"fleet", func() (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-			return c.QuerySBOMs(ctx, 1, 50, "", project, "", 0)
+			return c.QuerySBOMs(ctx, 1, 50, "", project, "", "", "", "", "", 0)
 		}},
 		{"project", func() (*dto.PaginatedResponse[dto.SBOMListItem], error) {
 			return c.QueryProjectSBOMs(ctx, project, 1, 50)
 		}},
 		{"cluster", func() (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-			return c.QueryClusterSBOMs(ctx, cluster, 1, 50, "")
+			return c.QueryClusterSBOMs(ctx, cluster, 1, 50, "", "", "", "")
 		}},
 		{"namespace", func() (*dto.PaginatedResponse[dto.SBOMListItem], error) {
 			return c.QueryNamespaceSBOMs(ctx, namespace, cluster, "", 1, 50)
