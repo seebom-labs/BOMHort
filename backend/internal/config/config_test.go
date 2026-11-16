@@ -71,6 +71,9 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.WorkerID == "" {
 		t.Error("expected non-empty WorkerID (should be hostname)")
 	}
+	if cfg.MaxDocumentSizeMB != 50 {
+		t.Errorf("expected default MaxDocumentSizeMB 50, got %d", cfg.MaxDocumentSizeMB)
+	}
 	if len(cfg.S3Buckets) != 0 {
 		t.Errorf("expected no S3 buckets by default, got %d", len(cfg.S3Buckets))
 	}
@@ -738,5 +741,18 @@ func TestLoad_CORS_MethodsNormalization(t *testing.T) {
 
 	if cfg.CORSAllowedMethods != "GET, PATCH, OPTIONS" {
 		t.Errorf("CORSAllowedMethods = %q, want 'GET, PATCH, OPTIONS'", cfg.CORSAllowedMethods)
+	}
+}
+
+func TestLoad_MaxDocumentSizeMB(t *testing.T) {
+	for in, want := range map[string]int{"0": 0, "200": 200, "-1": 50, "99999999999": 50, "abc": 50} {
+		t.Setenv("MAX_DOCUMENT_SIZE_MB", in)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.MaxDocumentSizeMB; got != want {
+			t.Errorf("MAX_DOCUMENT_SIZE_MB=%q: got %d, want %d", in, got, want)
+		}
 	}
 }
