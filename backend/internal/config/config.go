@@ -110,8 +110,9 @@ type Config struct {
 	RateLimitMax         int    // Requests per IP per 10s window; 0 disables the limiter
 
 	// Worker
-	WorkerID        string
-	WorkerBatchSize int
+	WorkerID          string
+	WorkerBatchSize   int
+	MaxDocumentSizeMB int // Max accepted document size for worker parsing, in MB (default 50; 0 = unlimited)
 
 	// AdvisorySources are the OSV-format advisory feeds from ADVISORY_SOURCES
 	// ("name|index[|purl-prefix…]", comma-separated). The cve-refresher
@@ -335,6 +336,7 @@ func Load() (*Config, error) {
 		BadgesPublic:               getEnvBool("BADGES_PUBLIC", false),
 		BrandName:                  getEnv("BRAND_NAME", "BOMHort"),
 		MaxUploadSizeMB:            getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
+		MaxDocumentSizeMB:          boundedMB(getEnvInt("MAX_DOCUMENT_SIZE_MB", 50)),
 		TEABaseURL:                 strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
 
 		OriginalStoreBackend:  strings.ToLower(getEnv("ORIGINAL_STORE_BACKEND", OriginalStoreAuto)),
@@ -673,6 +675,16 @@ func getEnv(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+// boundedMB maps an unusable size limit to the 50 MB default: a negative value
+// would silently mean "unlimited" downstream, and a huge one overflows the
+// MB-to-bytes multiplication. 0 stays "unlimited" on purpose.
+func boundedMB(mb int) int {
+	if mb < 0 || mb > 1<<20 {
+		return 50
+	}
+	return mb
 }
 
 func getEnvInt(key string, fallback int) int {

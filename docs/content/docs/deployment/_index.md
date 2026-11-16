@@ -539,6 +539,8 @@ apiGateway:
   maxUploadSizeMB: 25
 ```
 
+**Document size limit.** The parsing worker refuses any SBOM or VEX document larger than `MAX_DOCUMENT_SIZE_MB` (Helm `parsingWorker.maxDocumentSizeMB`, default 50, `0` = unlimited) and fails the job instead of reading it into memory. The upload endpoint is capped by the lower of the two limits, so an oversized upload gets `413` immediately rather than `202` followed by a failed job. **Upgrade note:** documents above 50 MB used to be parsed and now fail unless you raise the limit; negative or absurdly large values fall back to 50.
+
 Image-digest deduplication is opt-in. Set `apiGateway.dedupByImageDigest: true`
 to reuse an already-ingested digest on uploads that provide
 `?image=<ref>@sha256:<digest>`. Same-ownership uploads are acknowledged as

@@ -49,6 +49,7 @@ data:
   SKIP_PACKAGIST_RESOLVE: {{ .Values.parsingWorker.skipPackagistResolve | default false | quote }}
   SKIP_PYPI_RESOLVE: {{ .Values.parsingWorker.skipPyPIResolve | default false | quote }}
   SKIP_CLEARLYDEFINED_RESOLVE: {{ .Values.parsingWorker.skipClearlyDefinedResolve | default false | quote }}
+  MAX_DOCUMENT_SIZE_MB: {{ ternary 50 .Values.parsingWorker.maxDocumentSizeMB (kindIs "invalid" .Values.parsingWorker.maxDocumentSizeMB) | quote }}
   PRIVATE_PACKAGE_PREFIXES: {{ .Values.parsingWorker.privatePackagePrefixes | default "" | quote }}
   SBOM_LIMIT: {{ .Values.ingestionWatcher.sbomLimit | quote }}
   {{- /* advisorySources may be absent on `helm upgrade --reuse-values` from
