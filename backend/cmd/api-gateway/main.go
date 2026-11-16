@@ -2106,14 +2106,19 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			_ = os.Remove(tmpPath) // no-op once the local fallback has renamed it into place below
 		}()
 
-		maxBytes := int64(cfg.MaxUploadSizeMB) * 1024 * 1024
+		// An upload the worker would refuse must be rejected here, not accepted with 202.
+		limitMB := cfg.MaxUploadSizeMB
+		if cfg.MaxDocumentSizeMB > 0 && cfg.MaxDocumentSizeMB < limitMB {
+			limitMB = cfg.MaxDocumentSizeMB
+		}
+		maxBytes := int64(limitMB) * 1024 * 1024
 		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 		hasher := sha256.New()
 		n, err := io.Copy(io.MultiWriter(tmp, hasher), r.Body)
 		if err != nil {
 			var maxBytesErr *http.MaxBytesError
 			if errors.As(err, &maxBytesErr) {
-				writeError(w, http.StatusRequestEntityTooLarge, "Upload exceeds max size of "+strconv.Itoa(cfg.MaxUploadSizeMB)+"MB")
+				writeError(w, http.StatusRequestEntityTooLarge, "Upload exceeds max size of "+strconv.Itoa(limitMB)+"MB")
 				return
 			}
 			log.Printf("ERROR: upload read for %s: %v", sanitizeLogParam(filename), err)

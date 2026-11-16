@@ -683,6 +683,22 @@ func TestUploadHandler_OversizedBody(t *testing.T) {
 	assertNoFilesInPushedDir(t, cfg)
 }
 
+func TestUploadHandler_DocumentLimitCapsUpload(t *testing.T) {
+	cfg := testUploadConfig(t)
+	cfg.MaxUploadSizeMB = 5
+	cfg.MaxDocumentSizeMB = 1
+	h := localUploadHandler(cfg, &fakeUploadStore{})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload", bytes.NewReader(bytes.Repeat([]byte("a"), (1<<20)+1)))
+	req.Header.Set("X-Filename", "huge.spdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("expected 413 above the worker document limit, got %d", rec.Code)
+	}
+}
+
 func TestUploadHandler_ClusterQueryParamOverride(t *testing.T) {
 	cfg := testUploadConfig(t) // ClusterName: "default-cluster"
 	store := &fakeUploadStore{}
