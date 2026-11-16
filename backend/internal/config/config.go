@@ -218,7 +218,8 @@ type Config struct {
 	BrandName    string       // Brand label for badges, resolved from ui-config.json or BRAND_NAME
 
 	// Push-model upload (#135)
-	MaxUploadSizeMB int // Max accepted body size for POST /api/v1/sboms/upload, in MB (default 50)
+	MaxUploadSizeMB      int // Max accepted body size for POST /api/v1/sboms/upload, in MB (default 50)
+	MaxConcurrentUploads int // Max concurrent uploads allowed (default 10; 0 = unlimited)
 
 	// Transparency Exchange API (TEA Beta 2, #534).
 	// Base URL advertised in /.well-known/tea. Empty = auto-detected from request.
@@ -336,6 +337,7 @@ func Load() (*Config, error) {
 		BadgesPublic:               getEnvBool("BADGES_PUBLIC", false),
 		BrandName:                  getEnv("BRAND_NAME", "BOMHort"),
 		MaxUploadSizeMB:            getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
+		MaxConcurrentUploads:       getEnvInt("MAX_CONCURRENT_UPLOADS", 10),
 		MaxDocumentSizeMB:          boundedMB(getEnvInt("MAX_DOCUMENT_SIZE_MB", 50)),
 		TEABaseURL:                 strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
 
@@ -352,6 +354,10 @@ func Load() (*Config, error) {
 		MCPAPIKey:         getEnv("MCP_API_KEY", ""),
 		MCPServiceToken:   getEnv("MCP_SERVICE_TOKEN", ""),
 		MCPRequestTimeout: getEnvInt("MCP_REQUEST_TIMEOUT_SECONDS", 30),
+	}
+
+	if cfg.MaxConcurrentUploads < 0 {
+		return nil, fmt.Errorf("invalid MAX_CONCURRENT_UPLOADS %d (want a non-negative integer; 0 disables the limit)", cfg.MaxConcurrentUploads)
 	}
 
 	if err := loadClickHouseLimits(cfg); err != nil {
