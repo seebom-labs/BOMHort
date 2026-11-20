@@ -19,6 +19,10 @@ spec:
             {{- with include "bomhort.sbomSource.podLabel" (dict "root" . "originals" false) | trim }}{{ . | nindent 12 }}{{ end }}
         spec:
           restartPolicy: OnFailure
+          {{- with .Values.podSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with include "bomhort.sbomSource.affinity" (dict "root" . "originals" false) | trim }}{{ . | nindent 10 }}{{ end }}
           {{- if .Values.gitSync.enabled }}
           initContainers:
@@ -72,8 +76,18 @@ spec:
                   mountPath: {{ .Values.sbomSource.mountPath }}
                   readOnly: true
               {{- end }}
-          {{- if include "bomhort.sbomSource.mounted" . }}
+              {{- with include "bomhort.clickhouseTLS.volumeMount" . | trim }}
+              {{- if not (include "bomhort.sbomSource.mounted" $) }}
+              volumeMounts:
+              {{- end }}
+                {{- . | nindent 16 }}
+              {{- end }}
+          {{- $tlsVol := include "bomhort.clickhouseTLS.volume" . | trim }}
+          {{- if or (include "bomhort.sbomSource.mounted" .) $tlsVol }}
           volumes:
+            {{- if include "bomhort.sbomSource.mounted" . }}
             {{- with include "bomhort.sbomSource.volume" . | trim }}{{ . | nindent 12 }}{{ end }}
+            {{- end }}
+            {{- with $tlsVol }}{{ . | nindent 12 }}{{ end }}
           {{- end }}
 

@@ -103,6 +103,7 @@ spec:
             - name: originals
               mountPath: {{ .Values.originalStore.fs.mountPath }}
             {{- end }}
+            {{- with include "bomhort.clickhouseTLS.volumeMount" . }}{{ . | trim | nindent 12 }}{{ end }}
       volumes:
         {{- with include "bomhort.sbomSource.volume" . | trim }}{{ . | nindent 8 }}{{ end }}
         {{- if .Values.originalStore.fs.enabled }}
@@ -126,3 +127,4 @@ spec:
             {{- end }}
         {{- end }}
         {{- end }}
+        {{- with include "bomhort.clickhouseTLS.volume" . }}{{ . | trim | nindent 8 }}{{ end }}
