@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/seebom-labs/bomhort/backend/internal/config"
@@ -59,7 +60,7 @@ func TestCorsMiddleware_ConfigurableHeaders(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/api/v1/sboms", nil)
 	rec := httptest.NewRecorder()
 	hDefault.ServeHTTP(rec, req)
-	wantDefaultHeaders := "Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref"
+	wantDefaultHeaders := "Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref, X-Request-ID"
 	if got := rec.Header().Get("Access-Control-Allow-Headers"); got != wantDefaultHeaders {
 		t.Errorf("default headers = %q, want %q", got, wantDefaultHeaders)
 	}
@@ -253,5 +254,32 @@ func TestCorsMiddleware_PreflightOptions(t *testing.T) {
 	}
 	if got := rec.Header().Get("Access-Control-Max-Age"); got != "7200" {
 		t.Errorf("Access-Control-Max-Age = %q", got)
+	}
+}
+func TestCorsMiddlewareAllowsAndExposesRequestIDCrossOrigin(t *testing.T) {
+	h := loggingAndRequestIDMiddleware(corsMiddleware(&config.Config{CORSAllowedOrigins: "https://ui.example"}, okHandler()))
+
+	preflight := httptest.NewRequest(http.MethodOptions, "/api/v1/stats/dashboard", nil)
+	preflight.Header.Set("Origin", "https://ui.example")
+	preflight.Header.Set("Access-Control-Request-Method", "GET")
+	preflight.Header.Set("Access-Control-Request-Headers", "X-Request-ID")
+	preflightRec := httptest.NewRecorder()
+	h.ServeHTTP(preflightRec, preflight)
+	if got := preflightRec.Header().Get("Access-Control-Allow-Origin"); got != "https://ui.example" {
+		t.Fatalf("Access-Control-Allow-Origin = %q", got)
+	}
+	if got := strings.ToLower(preflightRec.Header().Get("Access-Control-Allow-Headers")); !strings.Contains(got, "x-request-id") {
+		t.Fatalf("preflight allow headers omit X-Request-ID: %q", got)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/stats/dashboard", nil)
+	request.Header.Set("Origin", "https://ui.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, request)
+	if got := strings.ToLower(rec.Header().Get("Access-Control-Expose-Headers")); !strings.Contains(got, "x-request-id") {
+		t.Fatalf("response expose headers omit X-Request-ID: %q", got)
+	}
+	if rec.Header().Get("X-Request-ID") == "" {
+		t.Fatal("response did not include X-Request-ID")
 	}
 }
