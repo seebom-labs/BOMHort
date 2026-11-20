@@ -540,6 +540,18 @@ apiGateway:
 ```
 
 **Document size limit.** The parsing worker refuses any SBOM or VEX document larger than `MAX_DOCUMENT_SIZE_MB` (Helm `parsingWorker.maxDocumentSizeMB`, default 50, `0` = unlimited) and fails the job instead of reading it into memory. The upload endpoint is capped by the lower of the two limits, so an oversized upload gets `413` immediately rather than `202` followed by a failed job. **Upgrade note:** documents above 50 MB used to be parsed and now fail unless you raise the limit; negative or absurdly large values fall back to 50.
+**Concurrent upload budget.** `MAX_CONCURRENT_UPLOADS` defaults to `10` per
+API Gateway process. It bounds simultaneous upload requests on each replica;
+with multiple replicas, the deployment-wide maximum is the per-replica value
+multiplied by the replica count. Set `apiGateway.maxConcurrentUploads` in Helm
+or `MAX_CONCURRENT_UPLOADS` in the Compose `.env` file. Set it to `0` to disable
+the semaphore. When all slots are occupied, new uploads receive `429 Too Many
+Requests` with `Retry-After: 5`; clients should retry after that delay.
+
+The gateway also enforces a two-minute **idle body-read** timeout while an
+upload is arriving. Each body read resets it, so a large upload can take longer
+than two minutes as long as data continues to arrive. A stalled body releases
+its upload slot when the read times out.
 
 Image-digest deduplication is opt-in. Set `apiGateway.dedupByImageDigest: true`
 to reuse an already-ingested digest on uploads that provide
