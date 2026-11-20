@@ -492,6 +492,8 @@ apiGateway:
   # Transparency Exchange API (TEA Beta 2, #534).
   # Advertised base URL in /.well-known/tea. Empty = auto-detected from request.
   teaBaseUrl: ""
+  # Simultaneous upload requests per API Gateway pod. 0 disables this limit.
+  maxConcurrentUploads: 10
   # Reuse parsed SBOM data for repeated image digests (#457). Uploads must
   # provide ?image=<ref>@sha256:<digest>; disabled by default.
   dedupByImageDigest: false
