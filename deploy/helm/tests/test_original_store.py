@@ -74,13 +74,13 @@ class OriginalStoreTemplatesTest(unittest.TestCase):
         """Images run as nobody (65534); without fsGroup a fresh PVC is
         root-owned and neither originals nor push uploads can be written."""
         out = self.render({"originalStore": {"backend": "fs", "fs": {"enabled": True}}})
-        self.assertEqual(out.count("fsGroup: 65534"), 2, "worker + gateway")
+        self.assertEqual(out.count("fsGroup: 65534"), 5, "every pod that mounts PVCs or ClickHouse TLS secrets")
         self.assertIn("fsGroupChangePolicy: OnRootMismatch", out)
         out = self.render({"podSecurityContext": None})
         self.assertNotIn("fsGroup", out)
         out = self.render({"podSecurityContext": {"fsGroup": 1000, "runAsNonRoot": True}})
-        self.assertEqual(out.count("fsGroup: 1000"), 2)
-        self.assertEqual(out.count("runAsNonRoot: true"), 2)
+        self.assertEqual(out.count("fsGroup: 1000"), 5)
+        self.assertEqual(out.count("runAsNonRoot: true"), 5)
     def test_none_disables_but_keeps_prefix_key(self):
         out = self.render({"originalStore": {"backend": "none"}})
         self.assertIn('ORIGINAL_STORE_BACKEND: "none"', out)
