@@ -241,6 +241,11 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
 			return
 		}
+		format := r.URL.Query().Get("format")
+		if format != "" && format != "sarif" {
+			writeError(w, http.StatusBadRequest, "Invalid format (expected sarif)")
+			return
+		}
 		scope, ok := parseScope(r.URL.Query().Get("scope"))
 		if !ok {
 			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
@@ -276,6 +281,10 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			vulns = onlyExploitable(vulns)
 		}
 		vulns = onlySource(vulns, source)
+		if format == "sarif" {
+			writeSARIF(w, http.StatusOK, vulns)
+			return
+		}
 		writeJSON(w, http.StatusOK, vulns)
 	}
 }
