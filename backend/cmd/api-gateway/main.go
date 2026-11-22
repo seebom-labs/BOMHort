@@ -707,7 +707,12 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
-		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope)
+		kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+		if kind != "" && kind != models.FindingKindVulnerability && kind != models.FindingKindMalicious {
+			writeError(w, http.StatusBadRequest, "Invalid kind (expected vulnerability or malicious)")
+			return
+		}
+		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope, kind)
 		if err != nil {
 			log.Printf("ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")
@@ -916,7 +921,11 @@ func main() {
 		page, _ := strconv.ParseUint(r.URL.Query().Get("page"), 10, 64)
 		pageSize, _ := strconv.ParseUint(r.URL.Query().Get("page_size"), 10, 64)
 		pageSize = clampPageSize(pageSize)
-		result, err := chClient.QueryPackageDetail(r.Context(), name, page, pageSize)
+		ecosystem := strings.TrimSpace(r.URL.Query().Get("ecosystem"))
+		if ecosystem == "" {
+			ecosystem = strings.TrimSpace(r.URL.Query().Get("system"))
+		}
+		result, err := chClient.QueryPackageDetail(r.Context(), name, ecosystem, page, pageSize)
 		if err != nil {
 			log.Printf("ERROR: package detail name=%s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch package detail")
