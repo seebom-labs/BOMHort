@@ -692,6 +692,16 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid project name")
 			return
 		}
+		exists, err := chClient.ProjectExists(r.Context(), name)
+		if err != nil {
+			log.Printf("ERROR: check project existence for %s: %v", sanitizeLogParam(name), err)
+			writeError(w, http.StatusInternalServerError, "Failed to check project existence")
+			return
+		}
+		if !exists {
+			writeError(w, http.StatusNotFound, "Project not found")
+			return
+		}
 		format := r.URL.Query().Get("format")
 		if format != "" && format != "sarif" {
 			writeError(w, http.StatusBadRequest, "Invalid format (expected sarif)")
