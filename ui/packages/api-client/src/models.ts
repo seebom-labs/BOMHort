@@ -766,7 +766,6 @@ export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
 }
-}
 
 export interface ClusterListItem {
   name: string;
