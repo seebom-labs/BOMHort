@@ -1,0 +1,57 @@
+package purl
+
+import "testing"
+
+func TestParse(t *testing.T) {
+	tests := []struct {
+		in                          string
+		typ, ns, name, version, key string
+		distro                      string
+	}{
+		{"pkg:deb/debian/libssl3@3.0.11-1~deb12u1?arch=amd64&distro=debian-12.7&upstream=openssl",
+			"deb", "debian", "libssl3", "3.0.11-1~deb12u1", "deb/debian/libssl3", "debian-12.7"},
+		{"pkg:npm/%40angular/core@17.3.1", "npm", "@angular", "core", "17.3.1", "npm/@angular/core", ""},
+		{"pkg:golang/github.com/Sirupsen/Logrus@v1.9.0", "golang", "github.com/Sirupsen", "Logrus", "v1.9.0", "golang/github.com/sirupsen/logrus", ""},
+		{"pkg:pypi/requests@2.31.0#src", "pypi", "", "requests", "2.31.0", "pypi/requests", ""},
+		{"PKG:not-really", "", "", "", "", "", ""},
+	}
+	for _, tt := range tests {
+		p, ok := Parse(tt.in)
+		if tt.typ == "" {
+			if ok {
+				t.Errorf("Parse(%q) = %+v, want no PURL", tt.in, p)
+			}
+			continue
+		}
+		if !ok || p.Type != tt.typ || p.Namespace != tt.ns || p.Name != tt.name || p.Version != tt.version || p.Key() != tt.key {
+			t.Errorf("Parse(%q) = %+v key %q, want %s %s %s %s key %s", tt.in, p, p.Key(), tt.typ, tt.ns, tt.name, tt.version, tt.key)
+		}
+		if p.Qualifiers["distro"] != tt.distro {
+			t.Errorf("Parse(%q) distro = %q, want %q", tt.in, p.Qualifiers["distro"], tt.distro)
+		}
+	}
+	if p, _ := Parse("pkg:deb/debian/util-linux@2.38.1?upstream=util-linux%402.38.1-5%2Bdeb12u3"); p.Qualifiers["upstream"] != "util-linux@2.38.1-5+deb12u3" {
+		t.Errorf("upstream qualifier not unescaped: %q", p.Qualifiers["upstream"])
+	}
+}
+
+func TestDistroRelease(t *testing.T) {
+	cases := map[string]string{
+		"debian-12.7":   "12.7",
+		"alpine-3.19.1": "3.19.1",
+		"3.20.0":        "3.20.0",
+		"rhel-9.9":      "9.9",
+		"rocky-9.2":     "9.2",
+		"bookworm":      "12",
+		"Debian-Trixie": "13",
+		"jammy":         "22.04",
+		"ubuntu-22.04":  "22.04",
+		"v3.18":         "3.18",
+		"":              "",
+	}
+	for in, want := range cases {
+		if got := DistroRelease(in); got != want {
+			t.Errorf("DistroRelease(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
