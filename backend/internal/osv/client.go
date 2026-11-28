@@ -8,10 +8,13 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	json "github.com/goccy/go-json"
+
+	"github.com/seebom-labs/bomhort/backend/internal/purl"
 )
 
 const (
@@ -114,11 +117,14 @@ func NewClient() *Client {
 // BatchQuery represents a single query in a batch request.
 type BatchQuery struct {
 	Package PackageQuery `json:"package"`
+	Version string       `json:"version,omitempty"`
 }
 
-// PackageQuery identifies a package by PURL.
+// PackageQuery identifies a package by PURL or by ecosystem and name.
 type PackageQuery struct {
-	PURL string `json:"purl"`
+	PURL      string `json:"purl,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Ecosystem string `json:"ecosystem,omitempty"`
 }
 
 // BatchRequest is the request body for /v1/querybatch.
@@ -198,6 +204,96 @@ type Event struct {
 	Limit        string `json:"limit,omitempty"`
 }
 
+// releaseParts returns the first n dot-separated parts of release when they
+// are all numbers: releaseParts("12.7", 1) is "12", releaseParts("3.19.1", 2)
+// is "3.19". It returns "" when the release is not numeric.
+func releaseParts(release string, n int) string {
+	parts := strings.Split(release, ".")
+	if len(parts) < n {
+		n = len(parts)
+	}
+	for _, p := range parts[:n] {
+		if !isAllDigits(p) {
+			return ""
+		}
+	}
+	return strings.Join(parts[:n], ".")
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// PURLToQuery converts a package URL into an OSV BatchQuery. Language
+// packages, and distributions whose PURL query works as it is, keep the PURL.
+// Debian, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by
+// ecosystem, release and name instead, because osv.dev returns nothing (or
+// every release) for their PURLs.
+//
+// Debian and Alpine records are keyed by source package, so a binary package
+// (libssl3) is queried under the source name from Syft's upstream qualifier
+// (openssl), with the source version when the qualifier carries one. RPM
+// versions include the epoch qualifier, as Red Hat records do.
+func PURLToQuery(s string) BatchQuery {
+	s = strings.TrimSpace(s)
+	p, ok := purl.Parse(s)
+	if !ok {
+		return BatchQuery{Package: PackageQuery{PURL: s}}
+	}
+	ns := strings.ToLower(p.Namespace)
+	release := purl.DistroRelease(p.Qualifiers["distro"])
+	byName := func(ecosystem, name, version string) BatchQuery {
+		return BatchQuery{Package: PackageQuery{Name: name, Ecosystem: ecosystem}, Version: version}
+	}
+
+	switch p.Type {
+	case "deb", "apk":
+		name, version := p.Name, p.Version
+		if up, upVersion, _ := strings.Cut(strings.TrimSpace(p.Qualifiers["upstream"]), "@"); up != "" {
+			name = up
+			if upVersion != "" {
+				version = upVersion
+			}
+		}
+		if p.Type == "deb" && ns == "debian" {
+			if rel := releaseParts(release, 1); rel != "" {
+				return byName("Debian:"+rel, name, version)
+			}
+		}
+		if p.Type == "apk" && ns == "alpine" {
+			if rel := releaseParts(release, 2); rel != "" {
+				return byName("Alpine:v"+rel, name, version)
+			}
+		}
+	case "rpm":
+		version := p.Version
+		if epoch := p.Qualifiers["epoch"]; epoch != "" && version != "" && !strings.Contains(version, ":") {
+			version = epoch + ":" + version
+		}
+		switch ns {
+		case "almalinux":
+			if rel := releaseParts(release, 1); rel != "" {
+				return byName("AlmaLinux:"+rel, p.Name, version)
+			}
+		case "rocky-linux", "rocky":
+			if rel := releaseParts(release, 1); rel != "" {
+				return byName("Rocky Linux:"+rel, p.Name, version)
+			}
+		case "redhat", "rhel", "centos":
+			return byName("Red Hat", p.Name, version)
+		}
+	}
+	return BatchQuery{Package: PackageQuery{PURL: s}}
+}
+
 // QueryBatch sends a batch of PURLs to the OSV API and returns the results.
 // PURLs are sent in chunks of maxBatchSize to respect API limits.
 // Includes rate limiting and exponential backoff retry for transient errors.
@@ -219,9 +315,7 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 			continue
 		}
 		nonEmptyIndices = append(nonEmptyIndices, idx)
-		queries = append(queries, BatchQuery{
-			Package: PackageQuery{PURL: purl},
-		})
+		queries = append(queries, PURLToQuery(purl))
 	}
 
 	if len(queries) == 0 {

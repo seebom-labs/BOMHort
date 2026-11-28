@@ -1,13 +1,15 @@
 package advisory
 
 import (
-	"net/url"
 	"strings"
+
+	pkgpurl "github.com/seebom-labs/bomhort/backend/internal/purl"
 )
 
 // purl is the part of a Package URL that advisory matching needs.
 type purl struct {
 	typ        string
+	ns         string // namespace, lower-cased
 	key        string // "type/namespace/name", lower-cased, no version
 	version    string
 	qualifiers map[string]string
@@ -38,46 +40,34 @@ func AffectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 	return affectedKey(pkgPURL, ecosystem, name)
 }
 
-// parsePURL reads pkg:type/namespace/name@version?qualifiers#subpath. It
-// returns false for anything that is not a PURL.
+// parsePURL reads pkg:type/namespace/name@version?qualifiers#subpath through
+// the shared parser. It returns false for anything that is not a PURL.
 func parsePURL(s string) (purl, bool) {
-	var p purl
-	rest, ok := strings.CutPrefix(strings.TrimSpace(s), "pkg:")
+	q, ok := pkgpurl.Parse(s)
 	if !ok {
-		return p, false
+		return purl{}, false
 	}
-	if i := strings.IndexByte(rest, '#'); i >= 0 {
-		rest = rest[:i]
+	return purl{typ: q.Type, ns: strings.ToLower(q.Namespace), key: q.Key(), version: q.Version, qualifiers: q.Qualifiers}, true
+}
+
+// sourcePackage returns p as the distribution's source package. OSV keys
+// Debian and Alpine records by source package (openssl), while an SBOM lists
+// the binary package (libssl3). Syft keeps the source name, and sometimes its
+// own version, in the upstream qualifier: "openssl" or "util-linux@2.38.1-5".
+func sourcePackage(p purl) purl {
+	if p.typ != "deb" && p.typ != "apk" {
+		return p
 	}
-	if i := strings.IndexByte(rest, '?'); i >= 0 {
-		p.qualifiers = map[string]string{}
-		for _, kv := range strings.Split(rest[i+1:], "&") {
-			k, v, _ := strings.Cut(kv, "=")
-			if dv, err := url.QueryUnescape(v); err == nil {
-				v = dv
-			}
-			p.qualifiers[strings.ToLower(k)] = v
-		}
-		rest = rest[:i]
+	name, version, _ := strings.Cut(strings.TrimSpace(p.qualifiers["upstream"]), "@")
+	if name == "" {
+		return p
 	}
-	if i := strings.LastIndexByte(rest, '@'); i >= 0 {
-		v := rest[i+1:]
-		if dv, err := url.PathUnescape(v); err == nil {
-			v = dv
-		}
-		p.version, rest = v, rest[:i]
+	src := p
+	src.key = (pkgpurl.PURL{Type: p.typ, Namespace: p.ns, Name: name}).Key()
+	if version != "" {
+		src.version = version
 	}
-	rest = strings.Trim(rest, "/")
-	typ, path, ok := strings.Cut(rest, "/")
-	if !ok || typ == "" || path == "" {
-		return p, false
-	}
-	if dp, err := url.PathUnescape(path); err == nil {
-		path = dp
-	}
-	p.typ = strings.ToLower(typ)
-	p.key = p.typ + "/" + strings.ToLower(path)
-	return p, true
+	return src
 }
 
 // ecosystemPURL maps an OSV ecosystem (without its ":release" suffix) to the
@@ -112,12 +102,31 @@ var ecosystemPURL = map[string]string{
 	"github actions": "github",
 }
 
+// parseEcosystemRelease parses an OSV ecosystem string and extracts the base
+// ecosystem and the distro release. For Red Hat, ecosystems look like
+// "Red Hat:enterprise_linux:9::baseos", "Red Hat:rhel_e4s:8.0::baseos" or
+// "Red Hat:enterprise_linux:10.0", where the release token is the third part.
+func parseEcosystemRelease(ecosystem string) (eco, release string) {
+	parts := strings.Split(ecosystem, ":")
+	eco = strings.TrimSpace(parts[0])
+	if len(parts) < 2 {
+		return eco, ""
+	}
+	if strings.EqualFold(eco, "Red Hat") && len(parts) >= 3 {
+		ver, _, _ := strings.Cut(parts[2], "::")
+		return eco, strings.TrimSpace(ver)
+	}
+	ver, _, _ := strings.Cut(parts[1], ":")
+	ver = strings.TrimPrefix(strings.TrimSpace(ver), "v")
+	return eco, strings.TrimSpace(ver)
+}
+
 // affectedKey returns the package key ("type/namespace/name") an affected
 // entry describes, and the distro release its ecosystem names ("3.18" for
 // "Alpine:v3.18"), if any.
 func affectedKey(pkgPURL, ecosystem, name string) (key, release string) {
-	eco, rel, _ := strings.Cut(ecosystem, ":")
-	release = strings.TrimPrefix(strings.TrimSpace(rel), "v")
+	eco, rel := parseEcosystemRelease(ecosystem)
+	release = rel
 	if p, ok := parsePURL(pkgPURL); ok {
 		return p.key, release
 	}
@@ -145,17 +154,22 @@ func releaseMatches(p purl, release string) bool {
 	if release == "" {
 		return true
 	}
-	distro := p.qualifiers["distro"]
+	// "debian-12", "alpine-3.18.4", "rhel-9.9", "bookworm".
+	distro := pkgpurl.DistroRelease(p.qualifiers["distro"])
 	if distro == "" {
 		return true
 	}
-	// "debian-12", "alpine-3.18.4", "3.18.4", "bookworm".
-	if i := strings.LastIndexByte(distro, '-'); i >= 0 {
-		distro = distro[i+1:]
+	if distro[0] < '0' || distro[0] > '9' {
+		return strings.EqualFold(distro, release)
 	}
-	distro = strings.TrimPrefix(distro, "v")
-	if distro == "" || distro[0] < '0' || distro[0] > '9' {
-		return true // a codename: not comparable with a release number
+	return distro == release || strings.HasPrefix(distro, release+".") || strings.HasPrefix(release, distro+".")
+}
+
+// purlVersion returns the version of p to use for range comparisons,
+// including epoch for RPM packages when specified via the epoch qualifier.
+func purlVersion(p purl) string {
+	if p.typ == "rpm" && p.qualifiers["epoch"] != "" && !strings.Contains(p.version, ":") {
+		return p.qualifiers["epoch"] + ":" + p.version
 	}
-	return distro == release || strings.HasPrefix(distro, release+".")
+	return p.version
 }
