@@ -25,14 +25,16 @@ import (
 // fakeUploadStore mirrors fakePinger (health_test.go) so uploadHandler can be
 // exercised without a live ClickHouse connection.
 type fakeUploadStore struct {
-	hashExists    bool
-	hashExistsErr error
-	enqueueErr    error
+	hashExists             bool
+	hashExistsErr          error
+	enqueueErr             error
 	enqueuedJobs           []models.IngestionJob
 	imageOwner             *clickhouse.ImageSBOMRef
+	sbomOwner              *clickhouse.ImageSBOMRef
 	pendingJob             *models.IngestionJob
 	targetSBOMs            map[string]*clickhouse.ImageSBOMRef
 	clonedBy               string
+	clonedOrigin           string
 	lastClonedWorkloadKind string
 	lastClonedWorkloadName string
 	lastClonedWorkloadUID  string
@@ -65,14 +67,35 @@ func (f *fakeUploadStore) FindImageByDigestOwner(ctx context.Context, digest, im
 }
 
 func (f *fakeUploadStore) FindSBOMByHash(ctx context.Context, hash string) (*clickhouse.ImageSBOMRef, error) {
+	if f.sbomOwner != nil {
+		return f.sbomOwner, nil
+	}
 	return f.imageOwner, nil
 }
 
+func (f *fakeUploadStore) FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin string) (*clickhouse.ImageSBOMRef, error) {
+	if f.hashExistsErr != nil {
+		return nil, f.hashExistsErr
+	}
+	for _, ref := range []*clickhouse.ImageSBOMRef{f.sbomOwner, f.imageOwner} {
+		if ref != nil && ref.Cluster == cluster && ref.Namespace == namespace && ref.Project == project && ref.Origin == origin {
+			return ref, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeUploadStore) FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin string) (*models.IngestionJob, error) {
+	j := f.pendingJob
+	if j != nil && j.Cluster == cluster && j.Namespace == namespace && j.Project == project && j.Origin == origin {
+		return j, nil
+	}
+	return nil, nil
+}
+
 func (f *fakeUploadStore) FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error) {
-	if f.pendingJob != nil &&
-		f.pendingJob.WorkloadKind == workloadKind &&
-		f.pendingJob.WorkloadName == workloadName &&
-		f.pendingJob.WorkloadUID == workloadUID {
+	if f.pendingJob != nil && f.pendingJob.Origin == origin && f.pendingJob.Cluster == cluster && f.pendingJob.Namespace == namespace && f.pendingJob.Project == project &&
+		f.pendingJob.WorkloadKind == workloadKind && f.pendingJob.WorkloadName == workloadName && f.pendingJob.WorkloadUID == workloadUID {
 		return f.pendingJob, nil
 	}
 	return nil, nil
@@ -80,6 +103,7 @@ func (f *fakeUploadStore) FindPendingImageJob(ctx context.Context, digest, image
 
 func (f *fakeUploadStore) CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error) {
 	f.clonedBy = uploadedBy
+	f.clonedOrigin = origin
 	f.lastClonedWorkloadKind = workloadKind
 	f.lastClonedWorkloadName = workloadName
 	f.lastClonedWorkloadUID = workloadUID
@@ -315,8 +339,10 @@ func TestUploadHandler_ImageDigestPendingJob(t *testing.T) {
 	cfg := testUploadConfig(t)
 	cfg.DedupByImageDigest = true
 	jobID := uuid.New()
-	store := &fakeUploadStore{pendingJob: &models.IngestionJob{JobID: jobID}}
 	digest := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	store := &fakeUploadStore{pendingJob: &models.IngestionJob{
+		JobID: jobID, Cluster: cfg.ClusterName, ImageRef: "ghcr.io/acme/api", ImageDigest: digest,
+	}}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?image=ghcr.io%2Facme%2Fapi%40"+strings.ReplaceAll(digest, ":", "%3A"), strings.NewReader(`{}`))
 	req.Header.Set("X-Filename", "api.spdx.json")
 	rec := httptest.NewRecorder()
@@ -402,9 +428,14 @@ func TestUploadHandler_ImageDigestPendingJob_WorkloadIdentity(t *testing.T) {
 	cfg := testUploadConfig(t)
 	cfg.DedupByImageDigest = true
 	jobID := uuid.New()
+	digest := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	store := &fakeUploadStore{
 		pendingJob: &models.IngestionJob{
 			JobID:        jobID,
+			Cluster:      cfg.ClusterName,
+			Project:      "payment-service",
+			ImageRef:     "ghcr.io/acme/api",
+			ImageDigest:  digest,
 			WorkloadKind: "Deployment",
 			WorkloadName: "payment-service",
 			WorkloadUID:  "11111111-1111-1111-1111-111111111111",
@@ -413,7 +444,6 @@ func TestUploadHandler_ImageDigestPendingJob_WorkloadIdentity(t *testing.T) {
 			ImageRef: "ghcr.io/acme/api",
 		},
 	}
-	digest := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 	// Request for workload 1 matches the pending job
 	req1 := httptest.NewRequest(http.MethodPost,
@@ -639,7 +669,13 @@ func TestUploadHandler_UnsupportedExtension(t *testing.T) {
 
 func TestUploadHandler_DuplicateContentHash(t *testing.T) {
 	cfg := testUploadConfig(t)
-	store := &fakeUploadStore{hashExists: true}
+	store := &fakeUploadStore{
+		sbomOwner: &clickhouse.ImageSBOMRef{
+			Cluster:   cfg.ClusterName,
+			Namespace: cfg.Namespace,
+			Project:   cfg.Project,
+		},
+	}
 	h := localUploadHandler(cfg, store)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
@@ -665,6 +701,199 @@ func TestUploadHandler_DuplicateContentHash(t *testing.T) {
 	// The staged temp file must be cleaned up — a duplicate must not leave
 	// anything behind in SBOM_DIR/pushed/.
 	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_KnownContentDifferentProject_Reused(t *testing.T) {
+	cfg := testUploadConfig(t)
+	existingID := uuid.New()
+	store := &fakeUploadStore{
+		sbomOwner: &clickhouse.ImageSBOMRef{
+			SBOMID:    existingID,
+			Cluster:   "default-cluster",
+			Namespace: "shop",
+			Project:   "web",
+		},
+	}
+	h := localUploadHandler(cfg, store)
+
+	// Upload identical content for a different project ("worker")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?namespace=shop&project=worker", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+	req.Header.Set("X-Filename", "app.cdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for reused content on new project, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp["status"] != "reused" {
+		t.Errorf("expected status=reused, got %v", resp["status"])
+	}
+	if resp["reused"] != true {
+		t.Errorf("expected reused=true, got %v", resp["reused"])
+	}
+	if resp["duplicate"] != false {
+		t.Errorf("expected duplicate=false, got %v", resp["duplicate"])
+	}
+	if resp["sbom_id"] != "cloned-sbom-id" {
+		t.Errorf("expected sbom_id=cloned-sbom-id, got %v", resp["sbom_id"])
+	}
+	if len(store.enqueuedJobs) != 0 {
+		t.Errorf("reused content must not enqueue a job, got %d", len(store.enqueuedJobs))
+	}
+	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_KnownContentDifferentCluster_Reused(t *testing.T) {
+	cfg := testUploadConfig(t)
+	existingID := uuid.New()
+	store := &fakeUploadStore{
+		sbomOwner: &clickhouse.ImageSBOMRef{
+			SBOMID:    existingID,
+			Cluster:   "prod-a",
+			Namespace: "default",
+			Project:   "api",
+		},
+	}
+	h := localUploadHandler(cfg, store)
+
+	// Upload identical content for cluster "prod-b"
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?cluster=prod-b&namespace=default&project=api", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+	req.Header.Set("X-Filename", "app.cdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for reused content on new cluster, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp["status"] != "reused" || resp["reused"] != true {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+	if len(store.enqueuedJobs) != 0 {
+		t.Errorf("reused content must not enqueue a job, got %d", len(store.enqueuedJobs))
+	}
+	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_KnownContentPendingJob_SameOwnership(t *testing.T) {
+	cfg := testUploadConfig(t)
+	jobID := uuid.New()
+	store := &fakeUploadStore{
+		pendingJob: &models.IngestionJob{
+			JobID:     jobID,
+			Cluster:   cfg.ClusterName,
+			Namespace: "shop",
+			Project:   "web",
+		},
+	}
+	h := localUploadHandler(cfg, store)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?namespace=shop&project=web", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+	req.Header.Set("X-Filename", "app.cdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202 for pending upload, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp["status"] != "pending" || resp["job_id"] != jobID.String() {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+	if len(store.enqueuedJobs) != 0 {
+		t.Errorf("pending content must not enqueue another job, got %d", len(store.enqueuedJobs))
+	}
+	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_KnownContentQueuedOtherOwnership_Conflict(t *testing.T) {
+	cfg := testUploadConfig(t)
+	// Hash exists in queue, but sbomOwner is nil (not yet ingested into sboms)
+	store := &fakeUploadStore{
+		hashExists: true,
+	}
+	h := localUploadHandler(cfg, store)
+
+	// Upload for a different project
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?namespace=shop&project=worker", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+	req.Header.Set("X-Filename", "app.cdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict when identical content is queued, got %d: %s", rec.Code, rec.Body.String())
+	}
+	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_KnownContentOtherOrigin_Reused(t *testing.T) {
+	cfg := testUploadConfig(t)
+	store := &fakeUploadStore{
+		sbomOwner: &clickhouse.ImageSBOMRef{
+			SBOMID:    uuid.New(),
+			Cluster:   cfg.ClusterName,
+			Namespace: cfg.Namespace,
+			Project:   cfg.Project,
+			Origin:    "",
+		},
+	}
+	h := localUploadHandler(cfg, store)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?origin=ci", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+	req.Header.Set("X-Filename", "app.cdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	var resp map[string]any
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &resp) != nil {
+		t.Fatalf("upload returned %d: %s", rec.Code, rec.Body.String())
+	}
+	if resp["status"] != "reused" || store.clonedOrigin != "ci" {
+		t.Fatalf("response=%v cloned origin=%q, want reused for ci", resp, store.clonedOrigin)
+	}
+	if len(store.enqueuedJobs) != 0 {
+		t.Fatalf("reused content enqueued %d jobs", len(store.enqueuedJobs))
+	}
+}
+
+func TestUploadHandler_KnownContentPendingOtherOrigin_Conflict(t *testing.T) {
+	cfg := testUploadConfig(t)
+	store := &fakeUploadStore{
+		hashExists: true,
+		pendingJob: &models.IngestionJob{
+			JobID:     uuid.New(),
+			Cluster:   cfg.ClusterName,
+			Namespace: cfg.Namespace,
+			Project:   cfg.Project,
+			Origin:    "",
+		},
+	}
+	h := localUploadHandler(cfg, store)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?origin=ci", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+	req.Header.Set("X-Filename", "app.cdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("upload returned %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if len(store.enqueuedJobs) != 0 {
+		t.Fatalf("queued content enqueued %d jobs", len(store.enqueuedJobs))
+	}
 }
 
 func TestUploadHandler_OversizedBody(t *testing.T) {
