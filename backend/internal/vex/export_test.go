@@ -263,6 +263,38 @@ func TestExport_StaysValidForIncompleteDecisions(t *testing.T) {
 	}
 }
 
+// When the action statement was issued (#413) is exported with it and reads
+// back through the parser. Without a known time, or without a recorded
+// action statement to date, the field is left out.
+func TestExport_KeepsTheActionStatementTimestamp(t *testing.T) {
+	data, err := Export([]ExportStatement{
+		{Product: productA, PURL: log4j, VulnID: "CVE-1", Status: "affected", ActionStatement: "Upgrade.", ActionStatementTimestamp: t1, Timestamp: t2},
+		{Product: productA, PURL: log4j, VulnID: "CVE-2", Status: "affected", ActionStatement: "Upgrade.", ActionStatementTimestamp: time.Unix(0, 0), Timestamp: t2},
+		{Product: productA, PURL: log4j, VulnID: "CVE-3", Status: "affected", ActionStatementTimestamp: t1, Timestamp: t2},
+	}, issued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := validateOpenVEX(t, data)
+	got := map[string]string{}
+	for _, s := range doc.Statements {
+		got[s.Vulnerability.Name] = s.ActionStatementTimestamp
+	}
+	if got["CVE-1"] != "2025-03-01T12:00:00Z" || got["CVE-2"] != "" || got["CVE-3"] != "" {
+		t.Errorf("action_statement_timestamp = %v, want only CVE-1's", got)
+	}
+
+	res, err := Parse(bytes.NewReader(data), "export.openvex.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range res.Statements {
+		if want := s.VulnID == "CVE-1"; want != s.ActionStatementTimestamp.Equal(t1) {
+			t.Errorf("%s parsed action timestamp = %v", s.VulnID, s.ActionStatementTimestamp)
+		}
+	}
+}
+
 // A project export states the same vulnerability and component for each
 // version; after #591 each keeps its own storage key on ingest.
 func TestExport_MultiVersionKeysSurviveIngest(t *testing.T) {

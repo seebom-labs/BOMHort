@@ -20,6 +20,7 @@ import (
 //     the older one resolves back to the older one;
 //   - the export picks the decision the vulnerability view shows, across
 //     aliases and product-wide statements;
+//   - it keeps the winning statement's action_statement_timestamp (#413);
 //   - export → ingest of a two-version project keeps both scoped rows;
 //   - an SBOM without decisions still gets a timestamped document.
 func TestVEXExportSeeded(t *testing.T) {
@@ -73,6 +74,7 @@ func TestVEXExportSeeded(t *testing.T) {
 			IngestedAt: t0, VEXID: uuid.New(), DocumentID: "seed-" + run, SourceFile: "seed.openvex.json",
 			SBOMID: sbomID.String(), ProductRef: serial, ProductPURL: purl, VulnID: vuln,
 			Status: status, Justification: "vulnerable_code_not_present", ActionStatement: "Upgrade.", VEXTimestamp: at,
+			ActionStatementTimestamp: at.Add(time.Hour),
 		}
 	}
 	if err := c.InsertVEXStatements(ctx, []models.VEXStatement{
@@ -107,6 +109,10 @@ func TestVEXExportSeeded(t *testing.T) {
 		}
 		if s.Product != ExportProductRef(older.String()) || s.ProductPURL != "pkg:oci/payments@3.2.0" {
 			t.Errorf("product %q / %q", s.Product, s.ProductPURL)
+		}
+		// #413: the winning statement's action time, not the superseded one's.
+		if want := t0.Add(-23 * time.Hour); !s.ActionStatementTimestamp.Equal(want) {
+			t.Errorf("action statement timestamp = %v, want %v", s.ActionStatementTimestamp, want)
 		}
 	})
 

@@ -90,7 +90,8 @@ func (c *Client) queryVEXExport(ctx context.Context, filter string, arg any) (*V
 		SELECT
 			toString(v.sbom_id), v.vuln_id, v.purl, any(v.aliases),
 			argMax(vx.vuln_id, k), argMax(vx.status, k), argMax(vx.justification, k),
-			argMax(vx.impact_statement, k), argMax(vx.action_statement, k), argMax(vx.status_notes, k),
+			argMax(vx.impact_statement, k), argMax(vx.action_statement, k),
+			argMax(vx.action_statement_timestamp, k), argMax(vx.status_notes, k),
 			max(vx.vex_timestamp), argMax(vx.author, k), argMax(vx.role, k), argMax(vx.tooling, k),
 			groupUniqArray(concat(vx.vuln_id, '\n', vx.product_purl))
 		FROM (
@@ -119,7 +120,8 @@ func (c *Client) queryVEXExport(ctx context.Context, filter string, arg any) (*V
 		var aliases, keys []string
 		if err := rows.Scan(&sbomID, &s.VulnID, &s.PURL, &aliases,
 			&stmtVuln, &s.Status, &s.Justification,
-			&s.ImpactStatement, &s.ActionStatement, &s.StatusNotes,
+			&s.ImpactStatement, &s.ActionStatement,
+			&s.ActionStatementTimestamp, &s.StatusNotes,
 			&s.Timestamp, &s.Author, &s.Role, &s.Tooling, &keys,
 		); err != nil {
 			rows.Close()
@@ -141,7 +143,8 @@ func (c *Client) queryVEXExport(ctx context.Context, filter string, arg any) (*V
 	rows, err = c.Conn.Query(ctx, `
 		SELECT sbom_id, vuln_id, product_purl,
 			argMax(status, k), argMax(justification, k), argMax(impact_statement, k),
-			argMax(action_statement, k), argMax(status_notes, k), max(vex_timestamp),
+			argMax(action_statement, k), argMax(action_statement_timestamp, k),
+			argMax(status_notes, k), max(vex_timestamp),
 			argMax(author, k), argMax(role, k), argMax(tooling, k)
 		FROM (
 			SELECT *, (vex_timestamp, ingested_at, toString(vex_id)) AS k
@@ -161,7 +164,8 @@ func (c *Client) queryVEXExport(ctx context.Context, filter string, arg any) (*V
 		var s vex.ExportStatement
 		if err := rows.Scan(&sbomID, &s.VulnID, &s.PURL,
 			&s.Status, &s.Justification, &s.ImpactStatement,
-			&s.ActionStatement, &s.StatusNotes, &s.Timestamp,
+			&s.ActionStatement, &s.ActionStatementTimestamp,
+			&s.StatusNotes, &s.Timestamp,
 			&s.Author, &s.Role, &s.Tooling,
 		); err != nil {
 			return nil, false, fmt.Errorf("failed to scan vex export statement: %w", err)
