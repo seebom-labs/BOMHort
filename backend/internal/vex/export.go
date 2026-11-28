@@ -50,11 +50,14 @@ type ExportStatement struct {
 	Justification   string
 	ImpactStatement string
 	ActionStatement string
-	StatusNotes     string
-	Timestamp       time.Time
-	Author          string
-	Role            string
-	Tooling         string
+	// ActionStatementTimestamp is when the action statement was issued
+	// (#413); zero or the Unix epoch means unknown.
+	ActionStatementTimestamp time.Time
+	StatusNotes              string
+	Timestamp                time.Time
+	Author                   string
+	Role                     string
+	Tooling                  string
 }
 
 type exportDocument struct {
@@ -77,6 +80,8 @@ type exportStatement struct {
 	Justification   string              `json:"justification,omitempty"`
 	ImpactStatement string              `json:"impact_statement,omitempty"`
 	ActionStatement string              `json:"action_statement,omitempty"`
+	// ActionStatementTimestamp is OpenVEX's action_statement_timestamp.
+	ActionStatementTimestamp string `json:"action_statement_timestamp,omitempty"`
 }
 
 type exportVulnerability struct {
@@ -99,7 +104,8 @@ type exportComponent struct {
 // The document always carries a timestamp: the newest statement's, or
 // issued when there are none (the caller passes a stable time, such as the
 // newest ingest of the exported SBOMs). Every statement carries its own
-// timestamp, so the document timestamp is never a fallback for one.
+// timestamp, so the document timestamp is never a fallback for one. An
+// action statement keeps action_statement_timestamp when that is known.
 // Statements with a status OpenVEX does not define are left out.
 //
 // The output depends only on its input: statements are sorted, and @id is a
@@ -138,6 +144,11 @@ func Export(stmts []ExportStatement, issued time.Time) ([]byte, error) {
 			Justification:   s.Justification,
 			ImpactStatement: s.ImpactStatement,
 			ActionStatement: s.ActionStatement,
+		}
+		// Only a recorded action statement has an issue time; the
+		// placeholder below for a missing one gets none.
+		if s.ActionStatement != "" && s.ActionStatementTimestamp.Unix() > 0 {
+			st.ActionStatementTimestamp = s.ActionStatementTimestamp.UTC().Format(time.RFC3339)
 		}
 		switch st.Status {
 		case "affected":
