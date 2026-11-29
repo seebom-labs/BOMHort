@@ -39,4 +39,7 @@ jobs:
       - name: Run VEX parser fuzz test
         run: go test ./internal/vex/ -fuzz=FuzzParse -fuzztime=60s
 
+      - name: Run protobom parser fuzz test
+        run: go test ./internal/protobomparser/ -fuzz=FuzzParse -fuzztime=60s
+
 
