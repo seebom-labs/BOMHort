@@ -93,6 +93,32 @@ data:
   ORIGINAL_STORE_FS_PATH: {{ .fs.mountPath | quote }}
   {{- end }}
   {{- end }}
+  {{- /* osv may be absent on `helm upgrade --reuse-values` from a chart
+       that predates it (#547); that is remote mode, as before. */}}
+  {{- $osv := .Values.osv | default dict }}
+  {{- $osvMode := $osv.mode | default "remote" }}
+  {{- if not (has $osvMode (list "remote" "local")) }}
+  {{- fail (printf "osv.mode must be remote or local (got %q)" $osvMode) }}
+  {{- end }}
+  OSV_MODE: {{ $osvMode | quote }}
+  {{- if eq $osvMode "local" }}
+  {{- $snap := $osv.snapshot | default dict }}
+  {{- /* The workers, the gateway and the refresher's CronJob pods share no
+       volume, and a node-local ReadWriteOnce volume would not reach them
+       all. The snapshot travels through S3 instead: the refresher publishes
+       it, every pod pulls the published one into its own directory. */}}
+  {{- if not $snap.s3Bucket }}
+  {{- fail "osv.mode=local needs osv.snapshot.s3Bucket: the cve-refresher publishes the snapshot there and every pod pulls it, because the pods share no filesystem" }}
+  {{- end }}
+  OSV_SNAPSHOT_DIR: {{ $snap.dir | default "/tmp/bomhort-osv" | quote }}
+  OSV_SNAPSHOT_SOURCE: {{ $snap.source | default "https://osv-vulnerabilities.storage.googleapis.com" | quote }}
+  OSV_SNAPSHOT_ECOSYSTEMS: {{ join "," ($snap.ecosystems | default list) | quote }}
+  OSV_SNAPSHOT_MAX_AGE: {{ $snap.maxAge | default "48h" | quote }}
+  OSV_SNAPSHOT_MAX_DOWNLOAD_MB: {{ $snap.maxDownloadMB | default 4096 | quote }}
+  OSV_SNAPSHOT_MAX_UNCOMPRESSED_MB: {{ $snap.maxUncompressedMB | default 32768 | quote }}
+  OSV_SNAPSHOT_S3_BUCKET: {{ $snap.s3Bucket | quote }}
+  OSV_SNAPSHOT_S3_PREFIX: {{ $snap.s3Prefix | default "_bomhort/osv-snapshots/" | quote }}
+  {{- end }}
   {{- if .Values.s3.buckets }}
   {{- if kindIs "string" .Values.s3.buckets }}
   S3_BUCKETS: {{ .Values.s3.buckets | quote }}

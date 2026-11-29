@@ -44,7 +44,7 @@ func TestScanVulnerabilitiesWithoutFeeds(t *testing.T) {
 		byPURL: map[string][]string{"pkg:npm/a@1": {"GHSA-1", "GHSA-lost"}},
 		full:   map[string]*osv.VulnEntry{"GHSA-1": {ID: "GHSA-1"}},
 	}
-	got, err := scanVulnerabilities(context.Background(), src, nil, []string{"pkg:npm/a@1", "pkg:npm/b@1"})
+	got, err := scanVulnerabilities(context.Background(), src, nil, []string{"pkg:npm/a@1", "pkg:npm/b@1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestScanVulnerabilitiesBackport(t *testing.T) {
 		[]advisory.Source{{Name: "wolfi", Index: "https://feed.example/all.json", Prefixes: []string{"pkg:apk/wolfi"}}},
 		feedStore{recs: []advisory.StoredRecord{{Source: "wolfi", Record: rec}}},
 	)
-	got, err := scanVulnerabilities(context.Background(), src, m, []string{fixed, old})
+	got, err := scanVulnerabilities(context.Background(), src, m, []string{fixed, old}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

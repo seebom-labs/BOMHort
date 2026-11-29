@@ -253,6 +253,42 @@ originalStore:
     accessMode: ReadWriteOnce
     storageClassName: ""
 
+# Vulnerability source (#547).
+#   remote (default): package URLs and versions go to api.osv.dev during
+#     ingestion and the daily cve-refresher run.
+#   local: they never leave the cluster. The cve-refresher downloads OSV's
+#     {ecosystem}/all.zip exports, validates them into a snapshot and
+#     publishes it to snapshot.s3Bucket; the parsing workers and the API
+#     gateway read it from there. There is no fallback to the API: without a
+#     snapshot, ingestion jobs wait. Trigger the refresher once after
+#     switching (kubectl create job --from=cronjob/<release>-cve-refresher …).
+#   Local mode covers vulnerabilities only; the license resolvers
+#   (parsingWorker.skip*Resolve) still query their registries unless skipped.
+#   See docs/content/docs/local-osv for guarantees and limits.
+osv:
+  mode: remote
+  snapshot:
+    # Where exports are read from: osv.dev's bucket or an internal https://
+    # mirror with the same layout ({ecosystem}/all.zip, all.zip).
+    source: https://osv-vulnerabilities.storage.googleapis.com
+    # OSV export names, e.g. [Debian, Alpine, npm]. Empty: the ones the
+    # stored package URLs need. ["all"]: the global export (~3 GB), which
+    # does not reveal which ecosystems you run; per-ecosystem downloads do
+    # (never your package names or versions).
+    ecosystems: []
+    # Reported stale after this long without a successful sync.
+    maxAge: 48h
+    # Per-export limits of a sync, downloaded and uncompressed.
+    maxDownloadMB: 4096
+    maxUncompressedMB: 32768
+    # Required in local mode. Must be one of s3.buckets; the prefix lies under
+    # "_bomhort/", which the ingestion watcher skips.
+    s3Bucket: ""
+    s3Prefix: "_bomhort/osv-snapshots/"
+    # Each pod's own copy of the snapshot, in its container filesystem. Size
+    # the pods' ephemeral storage for it: about the size of the exports.
+    dir: /tmp/bomhort-osv
+
 # Pod-level security context applied to the parsing-worker and api-gateway
 # pods. The images run as user "nobody" (uid/gid 65534); a freshly provisioned
 # PVC is usually root-owned, so without fsGroup the workers cannot write
