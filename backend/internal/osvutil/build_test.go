@@ -14,6 +14,9 @@ func TestBuildVulnerability(t *testing.T) {
 		ID:      "GHSA-xxxx-yyyy-zzzz",
 		Summary: "bad thing",
 		Aliases: []string{"CVE-2024-1"},
+		Severity: []osv.Severity{
+			{Type: "CVSS_V3", Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
+		},
 		DatabaseSpecific: map[string]interface{}{
 			"cwe_ids":  []interface{}{"CWE-79"},
 			"severity": "HIGH",
@@ -29,6 +32,9 @@ func TestBuildVulnerability(t *testing.T) {
 	}
 	if v.Severity != ClassifySeverity(entry) || v.OSVJSON == "" {
 		t.Fatalf("derived fields missing: %+v", v)
+	}
+	if v.CVSSScore != float32(9.8) || v.CVSSVersion != "3.1" || v.CVSSVector == "" {
+		t.Fatalf("cvss fields not carried over: score=%v version=%q vector=%q", v.CVSSScore, v.CVSSVersion, v.CVSSVector)
 	}
 	// CWE ids survive into the row (#409), not just into the raw osv_json blob.
 	if len(v.CWEIDs) != 1 || v.CWEIDs[0] != "CWE-79" {

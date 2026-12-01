@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
@@ -87,6 +89,12 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 			return f, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)"
 		}
 		f.CWE = cwe
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			return f, optStatus, optMsg
+		}
+		f.MinCVSS = opts.MinCVSS
+		f.Sort = opts.Sort
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
@@ -229,11 +237,11 @@ func onlySource(items []dto.VulnerabilityListItem, source string) []dto.Vulnerab
 
 // sbomVulnQuerier loads findings for one SBOM.
 type sbomVulnQuerier interface {
-	QuerySBOMVulnerabilities(ctx context.Context, sbomID, scope, reachability, cwe string) ([]dto.VulnerabilityListItem, error)
+	QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID, scope, reachability, cwe string, opts clickhouse.VulnListOptions) ([]dto.VulnerabilityListItem, error)
 }
 
 // sbomVulnerabilitiesHandler serves findings for a specific SBOM with optional
-// scope, reachability, exploit, CWE and advisory source filtering.
+// scope, reachability, exploit, CWE, advisory source and CVSS filtering/sorting.
 func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sbomID := r.PathValue("id")
@@ -266,7 +274,12 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
-		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			writeError(w, optStatus, optMsg)
+			return
+		}
+		vulns, err := querier.QuerySBOMVulnerabilitiesWithOptions(r.Context(), sbomID, scope, reachability, cwe, opts)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM vulnerabilities")
@@ -319,4 +332,50 @@ func parseSource(raw string) (string, bool) {
 		}
 	}
 	return raw, true
+}
+
+const (
+	invalidMinCVSSMsg = "Invalid min_cvss (expected a number between 0 and 10)"
+	invalidSortMsg    = "Invalid sort (expected severity or cvss_score)"
+)
+
+func parseMinCVSS(raw string) (*float32, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, true
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 10 {
+		return nil, false
+	}
+	v := float32(f)
+	return &v, true
+}
+
+func parseVulnSort(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	switch raw {
+	case "", "severity":
+		return "", true
+	case "cvss_score":
+		return "cvss_score", true
+	default:
+		return "", false
+	}
+}
+
+func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, string) {
+	q := r.URL.Query()
+	var opts clickhouse.VulnListOptions
+	minCVSS, ok := parseMinCVSS(q.Get("min_cvss"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidMinCVSSMsg
+	}
+	sortBy, ok := parseVulnSort(q.Get("sort"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidSortMsg
+	}
+	opts.MinCVSS = minCVSS
+	opts.Sort = sortBy
+	return opts, 0, ""
 }

@@ -22,6 +22,7 @@ import { VulnAliasesComponent } from '../../shared/vuln-aliases/vuln-aliases.com
 import { AdvisoryBadgeComponent } from '../../shared/advisory-badge/advisory-badge.component';
 import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.component';
 import { primaryVulnId } from '../../shared/vuln-identity';
+import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
 
 type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
 
@@ -99,7 +100,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
       <div *ngIf="activeTab === 'vulns'" class="tab-content">
         <cdk-virtual-scroll-viewport itemSize="56" class="viewport">
           <div *cdkVirtualFor="let vuln of vulns; trackBy: trackByVuln" class="vuln-row">
-            <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()">{{ vuln.severity }}</span>
+            <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()" [title]="cvssTooltip(vuln)">{{ formatSeverityBadge(vuln) }}</span>
             <div class="vuln-info">
               <span class="id-line">
                 <a [routerLink]="['/cve-impact']" [queryParams]="{vuln: vulnLabel(vuln)}" class="vuln-id">
@@ -359,7 +360,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
     }
     .severity-badge {
       padding: 2px 7px; border-radius: 2px; font-size: 0.65rem; font-weight: 600;
-      text-transform: uppercase; min-width: 64px; text-align: center; letter-spacing: 0.03em;
+      text-transform: uppercase; min-width: 100px; text-align: center; letter-spacing: 0.03em; white-space: nowrap;
     }
     .sev-critical, .reachability-reachable { background: var(--severity-critical-bg); color: var(--severity-critical); }
     .sev-high { background: var(--severity-high-bg); color: var(--severity-high); }
@@ -543,6 +544,8 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
 })
 export class SbomDetailComponent implements OnInit {
   readonly vulnLabel = primaryVulnId;
+  readonly formatSeverityBadge = formatSeverityBadge;
+  readonly cvssTooltip = cvssTooltip;
   detail: SBOMDetail | null = null;
   vulns: VulnerabilityListItem[] = [];
   vexStatements: VEXStatementItem[] = [];

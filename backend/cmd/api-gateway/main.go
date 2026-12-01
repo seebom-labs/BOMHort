@@ -707,7 +707,12 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
-		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope)
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			writeError(w, optStatus, optMsg)
+			return
+		}
+		items, err := chClient.QueryProjectVulnerabilitiesWithOptions(r.Context(), name, scope, opts)
 		if err != nil {
 			log.Printf("ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")

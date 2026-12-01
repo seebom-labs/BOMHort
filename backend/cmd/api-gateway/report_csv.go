@@ -52,12 +52,17 @@ var vulnerabilityCSVHeader = []string{
 	"reachability", "evidence_source", "evidence_ref", "evidence_at",
 	"exploit_available", "exploit_sources",
 	"action_statement", "action_statement_timestamp", "vex_author",
+	"cvss_score", "cvss_vector", "cvss_version",
 }
 
 func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	depth := ""
 	if v.DependencyDepth != nil {
 		depth = strconv.FormatUint(uint64(*v.DependencyDepth), 10)
+	}
+	cvssScore := ""
+	if v.CVSSScore > 0 || v.CVSSVersion != "" {
+		cvssScore = strconv.FormatFloat(float64(v.CVSSScore), 'f', 1, 32)
 	}
 	rec := []string{
 		v.CVEID, v.VulnID, strings.Join(v.Aliases, ";"), v.Severity, v.PURL, v.Summary,
@@ -66,6 +71,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.Reachability, v.EvidenceSource, v.EvidenceRef, v.EvidenceAt,
 		strconv.FormatBool(v.ExploitAvailable), strings.Join(v.ExploitSources, ";"),
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
+		cvssScore, v.CVSSVector, v.CVSSVersion,
 	}
 	for i := range rec {
 		rec[i] = csvSafe(rec[i])

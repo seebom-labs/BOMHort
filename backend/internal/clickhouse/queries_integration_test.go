@@ -160,6 +160,11 @@ func TestQueriesExecute(t *testing.T) {
 			return err
 		}},
 		{"QuerySBOMVulnerabilities", func() error { _, err := c.QuerySBOMVulnerabilities(ctx, someID, "", "", ""); return err }},
+		{"QuerySBOMVulnerabilitiesWithOptions/cvss", func() error {
+			min := float32(7.0)
+			_, err := c.QuerySBOMVulnerabilitiesWithOptions(ctx, someID, "", "", "", VulnListOptions{MinCVSS: &min, Sort: "cvss_score"})
+			return err
+		}},
 		{"QuerySBOMLicenses", func() error { _, err := c.QuerySBOMLicenses(ctx, someID); return err }},
 		{"QuerySBOMVEXStatements", func() error { _, err := c.QuerySBOMVEXStatements(ctx, someID); return err }},
 		{"QuerySBOMDependencies", func() error { _, err := c.QuerySBOMDependencies(ctx, someID); return err }},
@@ -177,6 +182,11 @@ func TestQueriesExecute(t *testing.T) {
 		{"violationScopesFor", func() error { _, err := c.violationScopesFor(ctx, []string{someID}); return err }},
 		{"QueryVulnerabilities", func() error { _, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{}); return err }},
 		{"QueryVulnerabilities/origin", func() error { _, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{Origin: "ci"}); return err }},
+		{"QueryVulnerabilities/cvss", func() error {
+			min := float32(7.0)
+			_, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{MinCVSS: &min, Sort: "cvss_score"})
+			return err
+		}},
 		{"QueryVEXStatements", func() error { _, err := c.QueryVEXStatements(ctx, 1, 10); return err }},
 		// Package-wide aggregations: read sbom_packages alone (see packageProjectKey).
 		{"QueryDependencyStats", func() error { _, err := c.QueryDependencyStats(ctx, 10); return err }},
@@ -235,6 +245,11 @@ func TestQueriesExecute(t *testing.T) {
 		{"QueryTEAReleasesByPURL", func() error { _, err := c.QueryTEAReleasesByPURL(ctx, "pkg:golang/test@1.0"); return err }},
 		{"QueryTEAVEXStatementsCount", func() error { _, err := c.QueryTEAVEXStatementsCount(ctx, someID); return err }},
 		{"QueryProjectVulnerabilities", func() error { _, err := c.QueryProjectVulnerabilities(ctx, "no-such-project", ""); return err }},
+		{"QueryProjectVulnerabilitiesWithOptions/cvss", func() error {
+			min := float32(7.0)
+			_, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, "no-such-project", "", VulnListOptions{MinCVSS: &min, Sort: "cvss_score"})
+			return err
+		}},
 		{"QueryProjectPackages", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, ""); return err }},
 		{"QueryProjectPackages/search", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "curl"); return err }},
 		// The archived-repo pair shipped broken three times: once semantically
