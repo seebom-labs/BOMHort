@@ -146,12 +146,14 @@ func (f *fakeVulnLister) QueryVulnerabilities(_ context.Context, _, _ uint64, _ 
 }
 
 type fakeSBOMVulnQuerier struct {
-	items  []dto.VulnerabilityListItem
-	called bool
+	items   []dto.VulnerabilityListItem
+	gotOpts clickhouse.VulnListOptions
+	called  bool
 }
 
-func (f *fakeSBOMVulnQuerier) QuerySBOMVulnerabilities(_ context.Context, _, _, _, _ string) ([]dto.VulnerabilityListItem, error) {
+func (f *fakeSBOMVulnQuerier) QuerySBOMVulnerabilitiesWithOptions(_ context.Context, _, _, _, _ string, opts clickhouse.VulnListOptions) ([]dto.VulnerabilityListItem, error) {
 	f.called = true
+	f.gotOpts = opts
 	return f.items, nil
 }
 
@@ -184,12 +186,15 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
 
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=private", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=private&min_cvss=7.5&sort=cvss_score", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "ACME-2026-001") || strings.Contains(rec.Body.String(), "CVE-2024-0001") {
 		t.Fatalf("expected only private finding in body, got %s", rec.Body.String())
+	}
+	if querier.gotOpts.MinCVSS == nil || *querier.gotOpts.MinCVSS != float32(7.5) || querier.gotOpts.Sort != "cvss_score" {
+		t.Fatalf("gotOpts = %+v, want min_cvss=7.5 sort=cvss_score", querier.gotOpts)
 	}
 
 	querier.called = false
@@ -197,5 +202,71 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 	mux.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=invalid%20src", nil))
 	if recBad.Code != http.StatusBadRequest || querier.called {
 		t.Fatalf("invalid source: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
+	}
+}
+
+func TestParseMinCVSS(t *testing.T) {
+	for raw, want := range map[string]struct {
+		ok  bool
+		val float32
+		set bool
+	}{
+		"":     {ok: true},
+		"0":    {ok: true, val: 0, set: true},
+		"7.5":  {ok: true, val: 7.5, set: true},
+		"10":   {ok: true, val: 10, set: true},
+		"-0.1": {ok: false},
+		"10.1": {ok: false},
+		"NaN":  {ok: false},
+		"Inf":  {ok: false},
+		"abc":  {ok: false},
+	} {
+		got, ok := parseMinCVSS(raw)
+		if ok != want.ok {
+			t.Errorf("parseMinCVSS(%q) ok = %v, want %v", raw, ok, want.ok)
+			continue
+		}
+		if !want.ok {
+			continue
+		}
+		if (got != nil) != want.set {
+			t.Errorf("parseMinCVSS(%q) set = %v, want %v", raw, got != nil, want.set)
+		} else if got != nil && *got != want.val {
+			t.Errorf("parseMinCVSS(%q) = %v, want %v", raw, *got, want.val)
+		}
+	}
+}
+
+func TestParseVulnSort(t *testing.T) {
+	for raw, want := range map[string]struct {
+		val string
+		ok  bool
+	}{
+		"":           {val: "", ok: true},
+		"severity":   {val: "", ok: true},
+		"cvss_score": {val: "cvss_score", ok: true},
+		"unknown":    {ok: false},
+		"CVSS_SCORE": {ok: false},
+	} {
+		got, ok := parseVulnSort(raw)
+		if ok != want.ok || got != want.val {
+			t.Errorf("parseVulnSort(%q) = %q, %v; want %q, %v", raw, got, ok, want.val, want.ok)
+		}
+	}
+}
+
+func TestVulnFilterCVSSAndSort(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/x?min_cvss=7.0&sort=cvss_score", nil)
+	f, status, _ := noParents(r)
+	if status != 0 {
+		t.Fatalf("status = %d", status)
+	}
+	if f.MinCVSS == nil || *f.MinCVSS != float32(7.0) || f.Sort != "cvss_score" {
+		t.Fatalf("got %+v", f)
+	}
+	for _, bad := range []string{"/x?min_cvss=11", "/x?min_cvss=bad", "/x?sort=bogus"} {
+		if _, st, _ := noParents(httptest.NewRequest(http.MethodGet, bad, nil)); st != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", bad, st)
+		}
 	}
 }

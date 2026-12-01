@@ -25,6 +25,7 @@ import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { decidedAgo, firstActionStatementLine, vexDecidedAt, vexDecidedBy } from '../../shared/vex-remediation';
+import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
 
 type Tab = 'overview' | 'versions' | 'vulns' | 'packages' | 'subprojects';
 
@@ -313,7 +314,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         </p>
         <cdk-virtual-scroll-viewport *ngIf="vulns.length > 0" itemSize="56" class="viewport">
           <div *cdkVirtualFor="let vuln of vulnRows; trackBy: trackByVuln" class="vuln-row">
-            <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()">{{ vuln.severity }}</span>
+            <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()" [title]="cvssTooltip(vuln)">{{ formatSeverityBadge(vuln) }}</span>
             <div class="vuln-info">
               <span class="id-line">
                 <a [routerLink]="['/cve-impact']" [queryParams]="{vuln: vulnLabel(vuln)}" class="vuln-id">{{ vulnLabel(vuln) }}</a>
@@ -513,7 +514,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
     .vuln-row { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--border); }
     .severity-badge {
       padding: 2px 7px; border-radius: 2px; font-size: 0.65rem; font-weight: 600;
-      text-transform: uppercase; min-width: 64px; text-align: center; letter-spacing: 0.03em;
+      text-transform: uppercase; min-width: 100px; text-align: center; letter-spacing: 0.03em; white-space: nowrap;
     }
     .sev-critical { background: var(--severity-critical-bg); color: var(--severity-critical); }
     .sev-high { background: var(--severity-high-bg); color: var(--severity-high); }
@@ -928,6 +929,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   readonly decidedAgo = decidedAgo;
   readonly vexDecidedAt = vexDecidedAt;
   readonly vexDecidedBy = vexDecidedBy;
+  readonly formatSeverityBadge = formatSeverityBadge;
+  readonly cvssTooltip = cvssTooltip;
 
   remediationTitle(v: VulnerabilityListItem): string {
     if (!v.vex_action_statement) return '';
