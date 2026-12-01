@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -99,9 +100,13 @@ type Config struct {
 	S3Buckets []S3BucketConfig
 
 	// API Gateway
-	APIPort            int
-	CORSAllowedOrigins string // Comma-separated allowed origins (default "*" for dev)
-	RateLimitMax       int    // Requests per IP per 10s window; 0 disables the limiter
+	APIPort              int
+	CORSAllowedOrigins   string // Comma-separated allowed origins (default "*" for dev)
+	CORSAllowedMethods   string // Comma-separated allowed HTTP methods (default: empty -> route-specific defaults) (#136)
+	CORSAllowedHeaders   string // Comma-separated allowed request headers (default: empty -> standard defaults) (#136)
+	CORSAllowCredentials bool   // Whether to set Access-Control-Allow-Credentials: true (not with wildcard "*") (#136)
+	CORSMaxAge           int    // Preflight cache duration in seconds (default: 86400) (#136)
+	RateLimitMax         int    // Requests per IP per 10s window; 0 disables the limiter
 
 	// Worker
 	WorkerID        string
@@ -274,6 +279,10 @@ func Load() (*Config, error) {
 		SBOMDirDisabled:           getEnvBool("SBOM_DIR_DISABLED", false),
 		APIPort:                   getEnvInt("API_PORT", 8080),
 		CORSAllowedOrigins:        getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		CORSAllowedMethods:        normalizeCORSMethods(getEnv("CORS_ALLOWED_METHODS", "")),
+		CORSAllowedHeaders:        getEnv("CORS_ALLOWED_HEADERS", ""),
+		CORSAllowCredentials:      getEnvBool("CORS_ALLOW_CREDENTIALS", false),
+		CORSMaxAge:                parseCORSMaxAge(os.Getenv("CORS_MAX_AGE"), 86400),
 		RateLimitMax:              getEnvInt("RATE_LIMIT_MAX", 100),
 		WorkerID:                  getEnv("WORKER_ID", ""),
 		WorkerBatchSize:           getEnvInt("WORKER_BATCH_SIZE", 10),
@@ -612,6 +621,41 @@ func getEnvInt(key string, fallback int) int {
 		return fallback
 	}
 	return i
+}
+
+// parseCORSMaxAge parses CORS_MAX_AGE, defaulting to 86400.
+// Per W3C CORS, 0 disables preflight caching and must be honored.
+// Negative or non-numeric values are logged as warnings and fall back to 86400.
+func parseCORSMaxAge(val string, fallback int) int {
+	if val == "" {
+		return fallback
+	}
+	i, err := strconv.Atoi(val)
+	if err != nil {
+		log.Printf("WARNING: invalid CORS_MAX_AGE %q, falling back to %d", val, fallback)
+		return fallback
+	}
+	if i < 0 {
+		log.Printf("WARNING: negative CORS_MAX_AGE %d is not allowed, falling back to %d", i, fallback)
+		return fallback
+	}
+	return i
+}
+
+// normalizeCORSMethods normalizes a comma-separated list of HTTP methods to uppercase.
+func normalizeCORSMethods(methods string) string {
+	if methods == "" {
+		return ""
+	}
+	parts := strings.Split(methods, ",")
+	norm := make([]string, 0, len(parts))
+	for _, p := range parts {
+		m := strings.ToUpper(strings.TrimSpace(p))
+		if m != "" {
+			norm = append(norm, m)
+		}
+	}
+	return strings.Join(norm, ", ")
 }
 
 // loadClickHouseLimits reads the per-query limits. Unlike getEnvInt it

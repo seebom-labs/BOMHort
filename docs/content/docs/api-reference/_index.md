@@ -573,7 +573,7 @@ Detailed SBOM information including vulnerability severity breakdown.
 
 ### `PATCH /api/v1/sboms/{id}`
 
-Sets or clears `source_repo` / `source_ref` on an existing SBOM (#332) — the manual escape hatch for documents whose automatic extraction yielded nothing (Syft `dir:` scans, `pkg:generic` roots, monorepos). Requires `AUTH_ENABLED=true`, like the upload endpoint: an unauthenticated PATCH would let anyone redirect triage tooling to arbitrary repositories.
+Sets or clears `source_repo` / `source_ref` and `tags` on an existing SBOM (#332, #636) — the manual escape hatch for documents whose automatic extraction yielded nothing (Syft `dir:` scans, `pkg:generic` roots, monorepos) or whose metadata (owning team, environment, support tier) changes after ingestion. Requires `AUTH_ENABLED=true`, like the upload endpoint: an unauthenticated PATCH would let anyone redirect triage tooling to arbitrary repositories or alter project groupings.
 
 **Path Parameters:**
 
@@ -581,28 +581,33 @@ Sets or clears `source_repo` / `source_ref` on an existing SBOM (#332) — the m
 |-----------|------|-------------|
 | `id` | UUID | SBOM identifier |
 
-**Body:** JSON with one or both fields. This is a true PATCH — an **absent** field keeps its current value, an explicit `""` clears it:
+**Body:** JSON with one, two, or all three fields. This is a true PATCH — an **absent** field keeps its current value, an explicit `""` clears `source_repo`/`source_ref`, and an explicit `[]` clears the SBOM's custom tags:
 
 ```json
 {
   "source_repo": "https://github.com/example-org/example-app",
-  "source_ref": "v1.2.3"
+  "source_ref": "v1.2.3",
+  "tags": ["owner-b", "production"]
 }
 ```
 
-`source_repo` must be a plain `http(s)` URL without credentials; `source_ref` a git ref without whitespace (max 256 chars). Values are normalised before storage exactly like extracted ones (`.git` suffix stripped, inline `@ref` split off), so the stored form is identical regardless of how it arrived.
+`source_repo` must be a plain `http(s)` URL without credentials; `source_ref` a git ref without whitespace (max 256 chars); `tags` an array of grouping labels without commas (each max 64 chars, max 32 tags). Values are normalised before storage exactly like extracted ones (`.git` suffix stripped, inline `@ref` split off, tags trimmed, lowercased, and deduplicated), so the stored form is identical regardless of how it arrived. Custom tags merge with any instance-wide `TAGS` configuration.
 
 **Response:** `200 OK` with the resulting attribution:
 ```json
 {
   "sbom_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "source_repo": "https://github.com/example-org/example-app",
-  "source_ref": "v1.2.3"
+  "source_ref": "v1.2.3",
+  "tags": [
+    "owner-b",
+    "production"
+  ]
 }
 ```
 
 **Errors:**
-- `400` — Invalid UUID, invalid JSON, empty body object, or a value that fails validation
+- `400` — Invalid UUID, invalid JSON, empty body object, tag containing commas, or a value that fails validation
 - `403` — `AUTH_ENABLED` is not `true` on this instance
 - `404` — No SBOM with this ID
 
@@ -629,7 +634,7 @@ Download the original SBOM JSON file. Streams the file from S3 or local filesyst
 | Header | Value |
 |--------|-------|
 | `Content-Type` | `application/json` |
-| `Content-Disposition` | `attachment; filename="<original-filename>"` |
+| `Content-Disposition` | `attachment; filename=<original-filename>` |
 
 **Errors:**
 - `400` — Invalid UUID format
@@ -995,7 +1000,7 @@ The ownership filters work as on the JSON listing.
 
 A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 
-**Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="bomhort-vulnerabilities-<YYYY-MM-DD>.csv"` (UTC date).
+**Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
 cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author
@@ -2041,12 +2046,21 @@ All responses include:
 
 ## CORS
 
-Configured via `CORS_ALLOWED_ORIGINS` environment variable.
+Configured via environment variables for cross-origin web clients and dashboards (#136):
 
-- Default: `*` (development)
-- Production: Set to your frontend domain(s)
-- Allowed methods: `GET`, `OPTIONS` on every endpoint; `POST` is additionally advertised only on [`/api/v1/sboms/upload`](#post-apiv1sbomsupload)
-- Allowed headers: `Content-Type`, `Authorization`, `X-Service-Token`, `X-API-Key`, `X-Filename`
+| Environment Variable | Default | Description |
+|---|---|---|
+| `CORS_ALLOWED_ORIGINS` | `*` | Comma-separated list of allowed origins (e.g. `https://dashboard.example.com`). Set to specific origins in production. |
+| `CORS_ALLOWED_METHODS` | _(route defaults)_ | Comma-separated allowed HTTP methods (e.g. `GET,POST,PATCH,OPTIONS`). When unset, defaults to route-scoped methods: `GET, HEAD, OPTIONS`, with `POST` on upload/evidence endpoints and `PATCH` on `/api/v1/sboms/{id}`. Setting this replaces the defaults globally across all routes. |
+| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
+| `CORS_ALLOW_CREDENTIALS` | `false` | When `true`, emits `Access-Control-Allow-Credentials: true` for matched origins. Per W3C CORS specifications, credentials are never sent with wildcard `*` origins. |
+| `CORS_MAX_AGE` | `86400` | Preflight cache duration in seconds (`Access-Control-Max-Age`). Set to `0` to disable preflight caching. |
+
+{{% alert title="Important" color="info" %}}
+Configuring `CORS_ALLOWED_METHODS` or `CORS_ALLOWED_HEADERS` **replaces** the built-in defaults globally rather than appending to them:
+- If `CORS_ALLOWED_METHODS` is set to `GET,POST,OPTIONS`, browser `PATCH` requests to `/api/v1/sboms/{id}` will be blocked by CORS preflight. Include `PATCH` if browser clients need to update SBOM metadata.
+- If `CORS_ALLOWED_HEADERS` is configured with a custom header list that omits `X-API-Key` or `Authorization`, authenticated browser requests using those headers will be rejected during preflight.
+{{% /alert %}}
 
 ---
 

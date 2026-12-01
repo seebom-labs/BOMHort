@@ -54,7 +54,7 @@ Two rules drive sequencing. The old one still holds: **if it can't be back-fille
 | ~~#132~~ / ~~#133~~ | ~~Cluster listing + detail endpoints~~ | ✅ `GET /api/v1/clusters`, `/clusters/{name}/{stats,sboms}`. |
 | ~~#135~~ | ~~SBOM Upload (Push Model)~~ | ✅ `POST /api/v1/sboms/upload` (auth-gated, S3 or `pushed/` dir). |
 | ~~#398~~ | ~~Project-centric read model~~ | ✅ v0.8.0 (#401, after v0.7.1): `GET /api/v1/projects/{name}` + sub-resources, de-duplicated counts, project identity rule (`projectKeyExpr`) is contract. |
-| #136 | Enhanced CORS | 🟡 **Functionally done** — `POST` on the upload route, `X-API-Key`/`X-Service-Token`/`X-Filename` headers, configurable origins. Remaining scope (`CORS_ALLOW_CREDENTIALS`, configurable methods/headers) is additive → v1.1.0. |
+| ~~#136~~ | ~~Enhanced CORS~~ | ✅ `CORS_ALLOW_CREDENTIALS`, configurable methods/headers, max-age, Helm & Compose parity. |
 
 **Delivered beyond the roadmap:** Global Search (`GET /api/v1/search`), Package Search + detail page, in-toto attestation unwrapping, protobom parsing backend, license resolution via GitHub + npm + NuGet registries with license-text classification (`internal/licensetext`), SPDX license *expression* evaluation (#402), SPDX file-level filtering, dark mode, white-label theming, Prow chat-ops (#405).
 
@@ -221,7 +221,7 @@ Every open issue carries a milestone — "no milestone" is not a valid state.
 | **#267** → **#176** | Cluster filter via query param → full Cluster Picker | Backend ready since #132/#133; #267 is the help-wanted first step. |
 | **#140** | Workload vulnerability summary | Image → posture cross-reference; becomes an additional input to the #141 score. |
 | **#57** (policies) | Per-project license policies, severity thresholds, exception scopes | Project identity fixed by #398; policies have a stable key. |
-| **#136** (rest) | `CORS_ALLOW_CREDENTIALS`, configurable methods/headers | Small, additive. |
+| ~~**#136** (rest)~~ | ~~`CORS_ALLOW_CREDENTIALS`, configurable methods/headers~~ | ✅ PR #644. |
 | **#490** | Bounded response sizes in the license resolvers, deps.dev page cap | Hardening; default registries are trusted, a configurable mirror is not. Lands with #60, which adds more outbound feeds. |
 | **#60** | Local OSV mirror | Offline / air-gapped; no rate limits. KEV/EPSS feeds (#410, #64) get the same mirror treatment here. |
 | **#143** | In-toto Witness integration | New `attestations` table (additive), signature verification, provenance display. Additional #141 score input. Phase 1 no new deps; `sigstore-go` later. |
