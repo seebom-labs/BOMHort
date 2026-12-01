@@ -265,9 +265,25 @@ func (c *Client) QueryProjectBadgeStats(ctx context.Context, name, version strin
 // depScope ("" or a depgraph scope label) keeps only findings whose package
 // is pulled in that way in at least one of the project's SBOMs.
 func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, depScope string) ([]dto.VulnerabilityListItem, error) {
+	return c.QueryProjectVulnerabilitiesWithOptions(ctx, name, depScope, VulnListOptions{})
+}
+
+// QueryProjectVulnerabilitiesWithOptions is QueryProjectVulnerabilities with
+// optional CVSS filtering and ordering (#408).
+func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, name string, depScope string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
 	scopeAnd := ""
 	if pred := depthPredicate(depScope, "v.dependency_depth"); pred != "" {
 		scopeAnd = " AND " + pred
+	}
+	args := []any{name}
+	minCVSSWhere := ""
+	if opts.MinCVSS != nil {
+		minCVSSWhere = " WHERE f.cvss_score >= ?"
+		args = append(args, *opts.MinCVSS)
+	}
+	orderBy := "multiIf(f.severity = 'CRITICAL', 0, f.severity = 'HIGH', 1, f.severity = 'MEDIUM', 2, f.severity = 'LOW', 3, 4) ASC, f.affected_sboms DESC, f.vuln_id ASC"
+	if opts.Sort == "cvss_score" {
+		orderBy = "f.cvss_score DESC, " + orderBy
 	}
 	rows, err := c.Conn.Query(ctx, fmt.Sprintf(`
 		WITH scope AS (
@@ -276,7 +292,7 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 			WHERE s.project_name = ?
 		)
 		SELECT
-			f.vuln_id, f.severity, f.purl, f.summary, f.fixed_version,
+			f.vuln_id, f.severity, f.cvss_score, f.cvss_vector, f.cvss_version, f.purl, f.summary, f.fixed_version,
 			f.source_file, f.discovered_at, f.affected_sboms, f.dependency_depth, f.aliases,
 			f.cwe_ids,
 			f.advisory_source, f.advisory_status, f.component_location,
@@ -295,6 +311,9 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 			SELECT
 				v.vuln_id AS vuln_id, v.purl AS purl,
 				argMax(v.severity, multiIf(v.severity = 'CRITICAL', 4, v.severity = 'HIGH', 3, v.severity = 'MEDIUM', 2, v.severity = 'LOW', 1, 0)) AS severity,
+				max(v.cvss_score)                        AS cvss_score,
+				argMax(v.cvss_vector, (v.cvss_score, v.cvss_version, v.discovered_at)) AS cvss_vector,
+				argMax(v.cvss_version, (v.cvss_score, v.cvss_version, v.discovered_at)) AS cvss_version,
 				argMax(v.summary, v.discovered_at)       AS summary,
 				argMax(v.fixed_version, v.discovered_at) AS fixed_version,
 				argMax(v.source_file, v.discovered_at)   AS source_file,
@@ -337,11 +356,9 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 				ON st.vuln_id = m.match_id
 			WHERE st.product_purl = m.purl OR st.product_purl = '*'
 			GROUP BY m.vuln_id, m.purl
-		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
-		ORDER BY
-			multiIf(f.severity = 'CRITICAL', 0, f.severity = 'HIGH', 1, f.severity = 'MEDIUM', 2, f.severity = 'LOW', 3, 4) ASC,
-			f.affected_sboms DESC, f.vuln_id ASC
-	`, projectSBOMs, scopeAnd), name)
+		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl%s
+		ORDER BY %s
+	`, projectSBOMs, scopeAnd, minCVSSWhere, orderBy), args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities of project %q: %w", name, err)
 	}
@@ -356,7 +373,7 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 		var components string
 		var hasNoDepGraph uint8
 		if err := rows.Scan(
-			&item.VulnID, &item.Severity, &item.PURL, &item.Summary, &item.FixedVersion,
+			&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL, &item.Summary, &item.FixedVersion,
 			&item.SourceFile, &discoveredAt, &item.AffectedSBOMs, &depth, &aliases,
 			&item.CWEIDs,
 			&item.AdvisorySource, &item.AdvisoryStatus, &components,

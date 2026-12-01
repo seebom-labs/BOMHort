@@ -445,7 +445,12 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)")
 			return
 		}
-		vulns, err := chClient.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			writeError(w, optStatus, optMsg)
+			return
+		}
+		vulns, err := chClient.QuerySBOMVulnerabilitiesWithOptions(r.Context(), sbomID, scope, reachability, cwe, opts)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM vulnerabilities")
@@ -728,7 +733,12 @@ func main() {
 			writeError(w, http.StatusBadRequest, invalidExploitMsg)
 			return
 		}
-		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope)
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			writeError(w, optStatus, optMsg)
+			return
+		}
+		items, err := chClient.QueryProjectVulnerabilitiesWithOptions(r.Context(), name, scope, opts)
 		if err != nil {
 			log.Printf("ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")
