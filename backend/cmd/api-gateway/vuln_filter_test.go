@@ -134,3 +134,68 @@ func TestOnlyExploitable(t *testing.T) {
 		t.Errorf("no findings must encode as [], got %#v", empty)
 	}
 }
+
+type fakeVulnLister struct {
+	gotFilter clickhouse.VulnFilter
+	resp      *dto.PaginatedResponse[dto.VulnerabilityListItem]
+}
+
+func (f *fakeVulnLister) QueryVulnerabilities(_ context.Context, _, _ uint64, _ string, filter clickhouse.VulnFilter) (*dto.PaginatedResponse[dto.VulnerabilityListItem], error) {
+	f.gotFilter = filter
+	return f.resp, nil
+}
+
+type fakeSBOMVulnQuerier struct {
+	items  []dto.VulnerabilityListItem
+	called bool
+}
+
+func (f *fakeSBOMVulnQuerier) QuerySBOMVulnerabilities(_ context.Context, _, _, _, _ string) ([]dto.VulnerabilityListItem, error) {
+	f.called = true
+	return f.items, nil
+}
+
+func TestVulnListHandlerPassesSourceFilter(t *testing.T) {
+	store := &fakeVulnLister{
+		resp: &dto.PaginatedResponse[dto.VulnerabilityListItem]{Data: []dto.VulnerabilityListItem{}},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/vulnerabilities", vulnListHandler(store, noParents, nil))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?source=private", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if store.gotFilter.Source != "private" {
+		t.Fatalf("gotFilter.Source = %q, want \"private\"", store.gotFilter.Source)
+	}
+}
+
+func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
+	const sbomID = "6f2b525a-fbde-5b43-aa92-ac06a3f7220d"
+	querier := &fakeSBOMVulnQuerier{
+		items: []dto.VulnerabilityListItem{
+			{VulnID: "CVE-2024-0001", AdvisorySource: "osv"},
+			{VulnID: "ACME-2026-001", AdvisorySource: "private"},
+		},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=private", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "ACME-2026-001") || strings.Contains(rec.Body.String(), "CVE-2024-0001") {
+		t.Fatalf("expected only private finding in body, got %s", rec.Body.String())
+	}
+
+	querier.called = false
+	recBad := httptest.NewRecorder()
+	mux.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=invalid%20src", nil))
+	if recBad.Code != http.StatusBadRequest || querier.called {
+		t.Fatalf("invalid source: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
+	}
+}

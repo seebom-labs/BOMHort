@@ -429,57 +429,7 @@ func main() {
 	})
 
 	// Vulnerabilities for a specific SBOM.
-	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", func(w http.ResponseWriter, r *http.Request) {
-		sbomID := r.PathValue("id")
-		if !isValidUUID(sbomID) {
-			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
-			return
-		}
-		scope, ok := parseScope(r.URL.Query().Get("scope"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
-			return
-		}
-		reachability, ok := parseReachability(r.URL.Query().Get("reachability"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid reachability (expected reachable, not_reachable, or unknown)")
-			return
-		}
-		exploitOnly, ok := parseExploit(r.URL.Query().Get("exploit"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, invalidExploitMsg)
-			return
-		}
-		cwe, ok := parseCWE(r.URL.Query().Get("cwe"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)")
-			return
-		}
-		source, ok := parseSource(r.URL.Query().Get("source"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
-			return
-		}
-		vulns, err := chClient.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
-		if err != nil {
-			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
-			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM vulnerabilities")
-			return
-		}
-		if exploitOnly {
-			vulns = onlyExploitable(vulns)
-		}
-		if source != "" {
-			filtered := make([]dto.VulnerabilityListItem, 0, len(vulns))
-			for _, v := range vulns {
-				if strings.EqualFold(v.AdvisorySource, source) {
-					filtered = append(filtered, v)
-				}
-			}
-			vulns = filtered
-		}
-		writeJSON(w, http.StatusOK, vulns)
-	})
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(chClient))
 
 	// Reachability evidence ingest for a specific SBOM (#535).
 	mux.HandleFunc("POST /api/v1/sboms/{id}/evidence", func(w http.ResponseWriter, r *http.Request) {
@@ -766,15 +716,7 @@ func main() {
 		if exploitOnly {
 			items = onlyExploitable(items)
 		}
-		if source != "" {
-			filtered := make([]dto.VulnerabilityListItem, 0, len(items))
-			for _, it := range items {
-				if strings.EqualFold(it.AdvisorySource, source) {
-					filtered = append(filtered, it)
-				}
-			}
-			items = filtered
-		}
+		items = onlySource(items, source)
 		writeJSON(w, http.StatusOK, items)
 	})
 

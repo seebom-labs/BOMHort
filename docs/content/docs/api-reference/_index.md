@@ -1520,6 +1520,10 @@ version, and alias updates.
 ]
 ```
 
+**Configuration errors:** `500 Internal Server Error` when the configured
+private-vulnerabilities document is invalid or malformed (even if an earlier
+version loaded); `503 Service Unavailable` when no valid version has been read yet.
+
 ### `GET /api/v1/license-policy`
 
 Active license classification policy (permissive vs. copyleft lists) and the

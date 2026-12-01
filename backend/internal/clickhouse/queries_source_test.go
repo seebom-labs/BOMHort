@@ -26,4 +26,3 @@ func TestQueryFindingsByAdvisorySource_Columns(t *testing.T) {
 		t.Fatalf("expected 15 columns, got %d", len(cols))
 	}
 }
-

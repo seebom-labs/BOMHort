@@ -1,6 +1,9 @@
 package privatevuln
 
 import (
+	"bytes"
+	"log"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -191,11 +194,11 @@ func TestMatch_SemverAndVersions(t *testing.T) {
 	}
 
 	purls := []string{
-		"pkg:npm/lodash@4.17.15",     // should match BOMHORT-2024-001
-		"pkg:npm/lodash@4.17.21",     // fixed version, should not match
-		"pkg:npm/custom-pkg@1.5.0",   // should match BOMHORT-2024-002
-		"pkg:npm/custom-pkg@1.5.2",   // not in versions list, should not match
-		"pkg:npm/other-pkg@1.0.0",    // different package
+		"pkg:npm/lodash@4.17.15",   // should match BOMHORT-2024-001
+		"pkg:npm/lodash@4.17.21",   // fixed version, should not match
+		"pkg:npm/custom-pkg@1.5.0", // should match BOMHORT-2024-002
+		"pkg:npm/custom-pkg@1.5.2", // not in versions list, should not match
+		"pkg:npm/other-pkg@1.0.0",  // different package
 	}
 
 	findings := idx.Match(purls)
@@ -416,12 +419,12 @@ func TestMatch_MaintainerVersionCases(t *testing.T) {
 	}
 
 	purls := []string{
-		"pkg:pypi/pkg-a@2.32.0.post1", // Case 1: fixed 2.32.0 vs 2.32.0.post1 -> not affected
-		"pkg:pypi/pkg-b@2.32.0",       // Case 2: fixed 2.32.0.post1 vs 2.32.0 -> affected
-		"pkg:pypi/pkg-c@2.32.0rc9",     // Case 3: fixed 2.32.0rc10 vs 2.32.0rc9 -> affected
-		"pkg:pypi/pkg-d@2.32.0rc10",    // Case 4: fixed 2.32.0rc9 vs 2.32.0rc10 -> not affected
-		"pkg:pypi/pkg-e@1!1.0",         // Case 5: fixed 2.0 vs 1!1.0 (PyPI epoch) -> not affected
-		"pkg:pypi/pkg-e2@2.0",          // Case 5 rev: fixed 1!1.0 vs 2.0 -> affected
+		"pkg:pypi/pkg-a@2.32.0.post1",           // Case 1: fixed 2.32.0 vs 2.32.0.post1 -> not affected
+		"pkg:pypi/pkg-b@2.32.0",                 // Case 2: fixed 2.32.0.post1 vs 2.32.0 -> affected
+		"pkg:pypi/pkg-c@2.32.0rc9",              // Case 3: fixed 2.32.0rc10 vs 2.32.0rc9 -> affected
+		"pkg:pypi/pkg-d@2.32.0rc10",             // Case 4: fixed 2.32.0rc9 vs 2.32.0rc10 -> not affected
+		"pkg:pypi/pkg-e@1!1.0",                  // Case 5: fixed 2.0 vs 1!1.0 (PyPI epoch) -> not affected
+		"pkg:pypi/pkg-e2@2.0",                   // Case 5 rev: fixed 1!1.0 vs 2.0 -> affected
 		"pkg:maven/org.example/pkg-f@1.5.1.SP1", // Case 6: fixed 1.5.1 vs 1.5.1.SP1 -> not affected
 		"pkg:maven/org.example/pkg-f2@1.5.1",    // Case 6 rev: fixed 1.5.1.SP1 vs 1.5.1 -> affected
 	}
@@ -474,6 +477,11 @@ func TestMatch_LogInjectionSanitizationAndDedup(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 
+	var buf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(origOut)
+
 	// PURL with invalid version containing newline
 	forgedPURL := "pkg:npm/express@x\n2026/11/26 00:00:00 ERROR: forged log line"
 	// First match evaluation triggers the warning
@@ -486,5 +494,82 @@ func TestMatch_LogInjectionSanitizationAndDedup(t *testing.T) {
 	findings2 := idx.Match([]string{forgedPURL})
 	if len(findings2) != 0 {
 		t.Errorf("expected 0 findings on second match, got %d", len(findings2))
+	}
+
+	logged := buf.String()
+	if !strings.Contains(logged, strconv.Quote(forgedPURL)) {
+		t.Errorf("expected quoted PURL %s in log output, got:\n%s", strconv.Quote(forgedPURL), logged)
+	}
+	if count := strings.Count(logged, "could not evaluate package"); count != 1 {
+		t.Errorf("expected exactly 1 evaluation warning across repeated matches, got %d in:\n%s", count, logged)
+	}
+}
+
+func TestParse_OrderabilityWarnings(t *testing.T) {
+	var buf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(origOut)
+
+	cleanDoc := `[
+		{
+			"id": "CLEAN-DEB",
+			"summary": "deb comparator",
+			"affected": [{"package": {"purl": "pkg:deb/debian/openssl"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "3.0.11-1~deb12u2"}]}]}]
+		},
+		{
+			"id": "CLEAN-RPM",
+			"summary": "rpm comparator",
+			"affected": [{"package": {"purl": "pkg:rpm/redhat/openssl"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "1:3.0.7-27.el9"}]}]}]
+		},
+		{
+			"id": "CLEAN-APK",
+			"summary": "apk comparator",
+			"affected": [{"package": {"purl": "pkg:apk/alpine/busybox"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "1.36.1-r15"}]}]}]
+		},
+		{
+			"id": "CLEAN-SEMVER-PRE",
+			"summary": "strict semver pre-release",
+			"affected": [{"package": {"purl": "pkg:npm/example"}, "ranges": [{"type": "SEMVER", "events": [{"fixed": "5.0.0-next.1"}]}]}]
+		},
+		{
+			"id": "CLEAN-SEMVER-PSEUDO",
+			"summary": "strict semver pseudo-version",
+			"affected": [{"package": {"purl": "pkg:golang/example.com/mod"}, "ranges": [{"type": "SEMVER", "events": [{"fixed": "0.0.0-20230101000000-abcdef123456"}]}]}]
+		},
+		{
+			"id": "CLEAN-PYPI-EPOCH",
+			"summary": "PyPI epoch in lenient comparator",
+			"affected": [{"package": {"ecosystem": "PyPI", "name": "pkg-epoch"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"fixed": "1!2.0"}]}]}]
+		},
+		{
+			"id": "CLEAN-EXACT",
+			"summary": "exact versions are not ordered",
+			"affected": [{"package": {"purl": "pkg:npm/exact-pkg"}, "versions": ["1.2.3.vendor1"]}]
+		}
+	]`
+
+	if _, err := Parse([]byte(cleanDoc), "clean.json"); err != nil {
+		t.Fatalf("Parse cleanDoc: %v", err)
+	}
+	if logged := buf.String(); strings.Contains(logged, "cannot be ordered safely") {
+		t.Errorf("unexpected orderability warning on safe versions:\n%s", logged)
+	}
+
+	buf.Reset()
+	warnDoc := `[{
+		"id": "WARN-UNKNOWN-TAG",
+		"summary": "unknown lenient suffix",
+		"affected": [{
+			"package": {"ecosystem": "npm", "name": "custom-lib"},
+			"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1.2.3.vendor1"}]}]
+		}]
+	}]`
+	if _, err := Parse([]byte(warnDoc), "warn.json"); err != nil {
+		t.Fatalf("Parse warnDoc: %v", err)
+	}
+	logged := buf.String()
+	if !strings.Contains(logged, "cannot be ordered safely") || !strings.Contains(logged, `unknown suffix "vendor1"`) {
+		t.Errorf("expected orderability warning for unknown lenient suffix, got:\n%s", logged)
 	}
 }
