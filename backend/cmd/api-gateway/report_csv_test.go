@@ -130,6 +130,7 @@ func TestVulnerabilityReportRejectsBadParams(t *testing.T) {
 		"/api/v1/reports/vulnerabilities?format=csv&scope=indirect",
 		"/api/v1/reports/vulnerabilities?format=csv&exploit=yes",
 		"/api/v1/reports/vulnerabilities?format=csv&origin=invalid",
+		"/api/v1/reports/vulnerabilities?format=csv&kind=invalid",
 	} {
 		called := false
 		h := vulnerabilityReportHandler(noParents, func(context.Context, string, clickhouse.VulnFilter) (vulnerabilityRows, error) {
@@ -194,9 +195,9 @@ func TestVulnerabilityReportPassesExploitFilter(t *testing.T) {
 		return &fakeVulnRows{}, nil
 	}, fixedNow)
 	rec := httptest.NewRecorder()
-	h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&exploit=available", nil))
-	if rec.Code != http.StatusOK || !got.ExploitAvailable {
-		t.Fatalf("status %d, filter %+v; want the exploit filter passed to the query", rec.Code, got)
+	h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&exploit=available&kind=malicious", nil))
+	if rec.Code != http.StatusOK || !got.ExploitAvailable || got.Kind != "malicious" {
+		t.Fatalf("status %d, filter %+v; want the exploit and kind filters passed to the query", rec.Code, got)
 	}
 }
 

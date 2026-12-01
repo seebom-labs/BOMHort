@@ -11,7 +11,6 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/projectgroup"
 	tagpkg "github.com/seebom-labs/bomhort/backend/internal/tags"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
-	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // vulnFilterFunc reads the ownership filters (#459) of a vulnerability
@@ -88,13 +87,11 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 			return f, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)"
 		}
 		f.CWE = cwe
-		kind := strings.TrimSpace(q.Get("kind"))
-		if kind != "" {
-			if kind != models.FindingKindVulnerability && kind != models.FindingKindMalicious {
-				return f, http.StatusBadRequest, "Invalid kind (expected vulnerability or malicious)"
-			}
-			f.Kind = kind
+		kind, ok := parseKind(q.Get("kind"))
+		if !ok {
+			return f, http.StatusBadRequest, invalidKindMsg
 		}
+		f.Kind = kind
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
@@ -274,9 +271,9 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
-		kind := strings.TrimSpace(r.URL.Query().Get("kind"))
-		if kind != "" && kind != models.FindingKindVulnerability && kind != models.FindingKindMalicious {
-			writeError(w, http.StatusBadRequest, "Invalid kind (expected vulnerability or malicious)")
+		kind, ok := parseKind(r.URL.Query().Get("kind"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidKindMsg)
 			return
 		}
 		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe, kind)

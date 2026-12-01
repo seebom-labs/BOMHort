@@ -259,8 +259,8 @@ type DependencyNode struct {
 	LicenseSource string   `json:"license_source,omitempty"`
 	Children      []uint32 `json:"children"`
 	// DependencyScope / DependencyDepth: see VulnerabilityListItem.
-	DependencyScope string   `json:"dependency_scope"`
-	DependencyDepth *uint16  `json:"dependency_depth,omitempty"`
+	DependencyScope string  `json:"dependency_scope"`
+	DependencyDepth *uint16 `json:"dependency_depth,omitempty"`
 	// ScopeReason explains why dependency_scope is "unknown" (e.g. "no-dependency-graph", #537).
 	ScopeReason string   `json:"scope_reason,omitempty"`
 	LookalikeOf []string `json:"lookalike_of,omitempty"`

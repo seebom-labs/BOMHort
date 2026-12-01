@@ -48,7 +48,8 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 		PackageSPDXIDs: []string{"SPDXRef-Root"}, PackageNames: []string{"root"},
 		PackageVersions: []string{"1"}, PackagePURLs: []string{"pkg:generic/root@1"},
 		PackageLicenses: []string{"MIT"}, PackageLicenseSources: []string{"declared"},
-		PackageDepths: []uint16{0}, Cluster: source.Cluster, ImageDigest: digest,
+		PackageDepths: []uint16{0}, LookalikeOf: []string{"r00t"},
+		Cluster: source.Cluster, ImageDigest: digest,
 	}
 	if err := c.InsertSBOMPackages(ctx, &packages); err != nil {
 		t.Fatal(err)
@@ -56,8 +57,9 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{{
 		DiscoveredAt: now, SBOMID: sourceID, SourceFile: source.SourceFile,
 		PURL: "pkg:generic/root@1", VulnID: "GHSA-test-0000", Severity: "HIGH",
-		CWEIDs:  []string{"CWE-79"},
-		Cluster: source.Cluster, ImageDigest: digest,
+		CWEIDs:      []string{"CWE-79"},
+		FindingKind: models.FindingKindMalicious,
+		Cluster:     source.Cluster, ImageDigest: digest,
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +96,15 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query cloned vulnerabilities: %v", err)
 	}
-	if len(clonedVulns) != 1 || len(clonedVulns[0].CWEIDs) != 1 || clonedVulns[0].CWEIDs[0] != "CWE-79" {
-		t.Errorf("cloned CWE IDs = %+v, want [CWE-79]", clonedVulns)
+	if len(clonedVulns) != 1 || len(clonedVulns[0].CWEIDs) != 1 || clonedVulns[0].CWEIDs[0] != "CWE-79" || clonedVulns[0].FindingKind != models.FindingKindMalicious {
+		t.Errorf("cloned vulns = %+v, want CWE-79 and FindingKind=malicious", clonedVulns)
+	}
+	var clonedLookalikes []string
+	if err := c.Conn.QueryRow(ctx, "SELECT lookalike_of FROM sbom_packages FINAL WHERE sbom_id = ?", targetID).Scan(&clonedLookalikes); err != nil {
+		t.Fatalf("query cloned lookalike_of: %v", err)
+	}
+	if len(clonedLookalikes) != 1 || clonedLookalikes[0] != "r00t" {
+		t.Errorf("cloned lookalike_of = %+v, want [r00t]", clonedLookalikes)
 	}
 	if err := c.Conn.Exec(ctx, "ALTER TABLE sbom_packages DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", targetID); err != nil {
 		t.Fatalf("remove cloned package row for retry check: %v", err)

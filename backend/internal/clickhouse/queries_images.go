@@ -225,13 +225,14 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 				ingested_at, sbom_id, source_file, package_spdx_ids, package_names,
 				package_versions, package_purls, package_licenses, package_license_sources,
 				rel_source_indices, rel_target_indices, rel_types, package_depths,
-				license_discrepancy,
+				license_discrepancy, lookalike_of,
 				cluster, namespace, project, image_digest
 			)
 			SELECT now(), ?, source_file, package_spdx_ids, package_names,
 			       package_versions, package_purls, package_licenses, package_license_sources,
 			       rel_source_indices, rel_target_indices, rel_types, package_depths,
 			       if(length(license_discrepancy) = length(package_names), license_discrepancy, arrayResize(CAST([], 'Array(String)'), length(package_names), '')),
+			       if(length(lookalike_of) = length(package_names), lookalike_of, arrayResize(CAST([], 'Array(String)'), length(package_names), '')),
 			       ?, ?, ?, ?
 			FROM sbom_packages FINAL WHERE sbom_id = ?`,
 			[]any{targetID, cluster, namespace, project, digest, source.SBOMID}},
@@ -241,12 +242,14 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 				affected_versions, fixed_version, osv_json, aliases, cwe_ids, dependency_depth,
 				advisory_source, advisory_status, component_location,
 				cluster, namespace, project, image_digest,
-				reachability, evidence_source, evidence_ref, evidence_at
+				reachability, evidence_source, evidence_ref, evidence_at,
+				finding_kind
 			)
 			SELECT now(), ?, source_file, purl, vuln_id, severity, summary,
 			       affected_versions, fixed_version, osv_json, aliases, cwe_ids, dependency_depth,
 			       advisory_source, advisory_status, component_location,
-			       ?, ?, ?, ?, reachability, evidence_source, evidence_ref, evidence_at
+			       ?, ?, ?, ?, reachability, evidence_source, evidence_ref, evidence_at,
+			       finding_kind
 			FROM vulnerabilities FINAL WHERE sbom_id = ?`,
 			[]any{targetID, cluster, namespace, project, digest, source.SBOMID}},
 		{"license_compliance", `

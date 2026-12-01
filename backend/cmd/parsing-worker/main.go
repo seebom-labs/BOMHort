@@ -46,6 +46,7 @@ func main() {
 		log.Fatalf("Failed to connect to ClickHouse: %v", err)
 	}
 	defer chClient.Close()
+	defer WaitLookalikes()
 
 	claimLocker, err := claimlock.New(cfg.WorkerID)
 	if err != nil {
