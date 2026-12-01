@@ -38,6 +38,12 @@ import (
 // filters by reachability evidence (#535). cwe ("", or "CWE-79", case-normalised
 // by the handler) keeps only findings of that weakness class (#409).
 func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, scope string, reachability string, cwe string) ([]dto.VulnerabilityListItem, error) {
+	return c.QuerySBOMVulnerabilitiesWithOptions(ctx, sbomID, scope, reachability, cwe, VulnListOptions{})
+}
+
+// QuerySBOMVulnerabilitiesWithOptions is QuerySBOMVulnerabilities with
+// optional CVSS filtering and ordering (#408).
+func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID string, scope string, reachability string, cwe string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
 	scopeAnd := ""
 	if pred := depthPredicate(scope, "v.dependency_depth"); pred != "" {
 		scopeAnd = " AND " + pred
@@ -51,9 +57,17 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 		scopeAnd += " AND has(v.cwe_ids, ?)"
 		args = append(args, cwe)
 	}
+	if opts.MinCVSS != nil {
+		scopeAnd += " AND v.cvss_score >= ?"
+		args = append(args, *opts.MinCVSS)
+	}
+	orderBy := "v.severity ASC, v.discovered_at DESC"
+	if opts.Sort == "cvss_score" {
+		orderBy = "v.cvss_score DESC, " + orderBy
+	}
 	rows, err := c.Conn.Query(ctx, `
 		SELECT
-			v.vuln_id, v.severity, v.purl, v.summary,
+			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
 			v.dependency_depth, v.aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
@@ -96,7 +110,7 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 			GROUP BY f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id AND vx.purl = v.purl
 		WHERE v.sbom_id = ?`+scopeAnd+`
-		ORDER BY v.severity ASC, v.discovered_at DESC
+		ORDER BY `+orderBy+`
 		LIMIT 1 BY v.vuln_id, v.purl
 	`, args...)
 	if err != nil {
@@ -113,7 +127,7 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 		var components string
 		var hasNoDepGraph uint8
 		if err := rows.Scan(
-			&item.VulnID, &item.Severity, &item.PURL,
+			&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL,
 			&item.Summary, &item.FixedVersion, &item.SourceFile,
 			&discoveredAt, &depth, &aliases, &item.CWEIDs,
 			&item.AdvisorySource, &item.AdvisoryStatus, &components,

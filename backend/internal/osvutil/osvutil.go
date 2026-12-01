@@ -2,9 +2,9 @@
 package osvutil
 
 import (
-	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
@@ -12,17 +12,12 @@ import (
 
 // ClassifySeverity maps OSV severity data to a simple category (CRITICAL/HIGH/MEDIUM/LOW).
 // It tries multiple strategies in order:
-//  1. CVSS_V3 score (numeric or vector string)
+//  1. CVSS score via ExtractCVSS (v4 > v3.1 > v3.0, numeric or vector string)
 //  2. database_specific.severity (GHSA entries often have this)
 //  3. Fallback: MEDIUM if any severity data exists, LOW otherwise
 func ClassifySeverity(v osv.VulnEntry) string {
-	for _, s := range v.Severity {
-		if s.Type == "CVSS_V3" {
-			score := ParseCVSSScore(s.Score)
-			if score >= 0 {
-				return scoreToSeverity(score)
-			}
-		}
+	if score, _, _, ok := extractCVSS(v); ok {
+		return scoreToSeverity(score)
 	}
 
 	// Check database_specific.severity (common in GHSA entries).
@@ -44,6 +39,74 @@ func ClassifySeverity(v osv.VulnEntry) string {
 	return "LOW"
 }
 
+// ExtractCVSS returns the highest-version CVSS base score, vector string, and
+// version ("4.0", "3.1", "3.0") from an OSV entry, preferring v4 > v3.1 > v3.0.
+// Returns (0, "", "") when no valid CVSS v3/v4 entry is present.
+func ExtractCVSS(v osv.VulnEntry) (score float64, vector string, version string) {
+	score, vector, version, ok := extractCVSS(v)
+	if !ok {
+		return 0, "", ""
+	}
+	return score, vector, version
+}
+
+func extractCVSS(v osv.VulnEntry) (score float64, vector string, version string, found bool) {
+	bestRank := 0
+	for _, s := range v.Severity {
+		raw := strings.TrimSpace(s.Score)
+		if raw == "" {
+			continue
+		}
+		var (
+			rank int
+			ver  string
+			vec  string
+			sc   float64 = -1
+		)
+		switch {
+		case strings.HasPrefix(raw, "CVSS:4.0/"):
+			sc = computeCVSSv4BaseScore(raw)
+			if sc >= 0 {
+				rank, ver, vec = 4, "4.0", raw
+			}
+		case s.Type == "CVSS_V4":
+			if f, ok := parseNumericCVSS(raw); ok {
+				rank, ver, sc = 4, "4.0", f
+			}
+		case strings.HasPrefix(raw, "CVSS:3.1/"):
+			sc = computeCVSSv3BaseScore(raw)
+			if sc >= 0 {
+				rank, ver, vec = 3, "3.1", raw
+			}
+		case strings.HasPrefix(raw, "CVSS:3.0/"):
+			sc = computeCVSSv3BaseScore(raw)
+			if sc >= 0 {
+				rank, ver, vec = 2, "3.0", raw
+			}
+		case s.Type == "CVSS_V3":
+			if f, ok := parseNumericCVSS(raw); ok {
+				rank, sc = 1, f
+			}
+		}
+		if rank > bestRank {
+			bestRank = rank
+			score, vector, version, found = sc, vec, ver, true
+		}
+	}
+	return score, vector, version, found
+}
+
+func parseNumericCVSS(raw string) (float64, bool) {
+	if strings.Contains(raw, "/") {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 10 {
+		return 0, false
+	}
+	return math.Round(f*10) / 10, true
+}
+
 // scoreToSeverity maps a CVSS numeric base score to a severity label.
 func scoreToSeverity(score float64) string {
 	switch {
@@ -58,22 +121,24 @@ func scoreToSeverity(score float64) string {
 	}
 }
 
-// ParseCVSSScore extracts a numeric base score from a CVSS v3 vector string
+// ParseCVSSScore extracts a numeric base score from a CVSS v3/v4 vector string
 // or a plain numeric string. Returns -1 if the input cannot be parsed.
 func ParseCVSSScore(score string) float64 {
-	// Try plain numeric first (e.g., "9.8").
-	var f float64
-	if _, err := fmt.Sscanf(score, "%f", &f); err == nil && !strings.Contains(score, "/") {
+	s := strings.TrimSpace(score)
+	if s == "" {
+		return -1
+	}
+	if f, ok := parseNumericCVSS(s); ok {
 		return f
 	}
-
-	// Try CVSS v3 vector string (e.g., "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H").
-	if strings.HasPrefix(score, "CVSS:3") {
-		if computed := computeCVSSv3BaseScore(score); computed >= 0 {
+	if strings.HasPrefix(s, "CVSS:4.0/") {
+		return computeCVSSv4BaseScore(s)
+	}
+	if strings.HasPrefix(s, "CVSS:3") {
+		if computed := computeCVSSv3BaseScore(s); computed >= 0 {
 			return computed
 		}
 	}
-
 	return -1
 }
 

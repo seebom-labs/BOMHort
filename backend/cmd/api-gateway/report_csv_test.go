@@ -56,7 +56,8 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		{
 			VulnID: "GO-2024-3333", CVEID: "CVE-2024-45338",
 			Aliases:  []string{"CVE-2024-45338", "GHSA-w32m-9786-jp63"},
-			Severity: "HIGH", PURL: "pkg:golang/golang.org/x/net@v0.21.0",
+			Severity: "HIGH", CVSSScore: 7.5, CVSSVector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", CVSSVersion: "3.1",
+			PURL:    "pkg:golang/golang.org/x/net@v0.21.0",
 			Summary: "Non-linear parsing, \"quoted\", with a comma", FixedVersion: "v0.33.0",
 			SourceFile: "etcd.spdx.json", DiscoveredAt: "2026-05-15T00:00:00Z",
 			DependencyScope: "direct", DependencyDepth: depth(1), VEXStatus: "not_affected",
@@ -103,12 +104,13 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"not_reachable", "govulncheck v1.1.3", "job-42", "2026-05-15T01:00:00Z",
 		"true", "nuclei;exploitdb",
 		"Upgrade to v0.33.0; then re-scan the fleet.\nFull plan follows.", "2026-05-15T02:00:00Z",
-		"Example Org Security Team"}
+		"Example Org Security Team",
+		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)
 	}
-	// No CVE, no aliases, unknown depth: empty cells, not "0" or "null".
-	if records[2][0] != "" || records[2][2] != "" || records[2][10] != "" || records[2][16] != "false" || records[2][17] != "" {
+	// No CVE, no aliases, unknown depth, unknown CVSS: empty cells, not "0" or "null".
+	if records[2][0] != "" || records[2][2] != "" || records[2][10] != "" || records[2][16] != "false" || records[2][17] != "" || records[2][21] != "" || records[2][22] != "" || records[2][23] != "" {
 		t.Errorf("row 2 = %v", records[2])
 	}
 }
