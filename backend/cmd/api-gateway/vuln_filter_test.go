@@ -131,3 +131,69 @@ func TestOnlyExploitable(t *testing.T) {
 		t.Errorf("no findings must encode as [], got %#v", empty)
 	}
 }
+
+func TestParseMinCVSS(t *testing.T) {
+	for raw, want := range map[string]struct {
+		ok  bool
+		val float32
+		set bool
+	}{
+		"":     {ok: true},
+		"0":    {ok: true, val: 0, set: true},
+		"7.5":  {ok: true, val: 7.5, set: true},
+		"10":   {ok: true, val: 10, set: true},
+		"-0.1": {ok: false},
+		"10.1": {ok: false},
+		"NaN":  {ok: false},
+		"Inf":  {ok: false},
+		"abc":  {ok: false},
+	} {
+		got, ok := parseMinCVSS(raw)
+		if ok != want.ok {
+			t.Errorf("parseMinCVSS(%q) ok = %v, want %v", raw, ok, want.ok)
+			continue
+		}
+		if !want.ok {
+			continue
+		}
+		if (got != nil) != want.set {
+			t.Errorf("parseMinCVSS(%q) set = %v, want %v", raw, got != nil, want.set)
+		} else if got != nil && *got != want.val {
+			t.Errorf("parseMinCVSS(%q) = %v, want %v", raw, *got, want.val)
+		}
+	}
+}
+
+func TestParseVulnSort(t *testing.T) {
+	for raw, want := range map[string]struct {
+		val string
+		ok  bool
+	}{
+		"":           {val: "", ok: true},
+		"severity":   {val: "", ok: true},
+		"cvss_score": {val: "cvss_score", ok: true},
+		"unknown":    {ok: false},
+		"CVSS_SCORE": {ok: false},
+	} {
+		got, ok := parseVulnSort(raw)
+		if ok != want.ok || got != want.val {
+			t.Errorf("parseVulnSort(%q) = %q, %v; want %q, %v", raw, got, ok, want.val, want.ok)
+		}
+	}
+}
+
+func TestVulnFilterCVSSAndSort(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/x?min_cvss=7.0&sort=cvss_score", nil)
+	f, status, _ := noParents(r)
+	if status != 0 {
+		t.Fatalf("status = %d", status)
+	}
+	if f.MinCVSS == nil || *f.MinCVSS != float32(7.0) || f.Sort != "cvss_score" {
+		t.Fatalf("got %+v", f)
+	}
+	for _, bad := range []string{"/x?min_cvss=11", "/x?min_cvss=bad", "/x?sort=bogus"} {
+		if _, st, _ := noParents(httptest.NewRequest(http.MethodGet, bad, nil)); st != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", bad, st)
+		}
+	}
+}

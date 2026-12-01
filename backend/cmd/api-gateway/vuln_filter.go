@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
@@ -87,6 +89,12 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 			return f, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)"
 		}
 		f.CWE = cwe
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			return f, optStatus, optMsg
+		}
+		f.MinCVSS = opts.MinCVSS
+		f.Sort = opts.Sort
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
@@ -223,4 +231,50 @@ func parseCWE(raw string) (string, bool) {
 		}
 	}
 	return upper, true
+}
+
+const (
+	invalidMinCVSSMsg = "Invalid min_cvss (expected a number between 0 and 10)"
+	invalidSortMsg    = "Invalid sort (expected severity or cvss_score)"
+)
+
+func parseMinCVSS(raw string) (*float32, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, true
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 10 {
+		return nil, false
+	}
+	v := float32(f)
+	return &v, true
+}
+
+func parseVulnSort(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	switch raw {
+	case "", "severity":
+		return "", true
+	case "cvss_score":
+		return "cvss_score", true
+	default:
+		return "", false
+	}
+}
+
+func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, string) {
+	q := r.URL.Query()
+	var opts clickhouse.VulnListOptions
+	minCVSS, ok := parseMinCVSS(q.Get("min_cvss"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidMinCVSSMsg
+	}
+	sortBy, ok := parseVulnSort(q.Get("sort"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidSortMsg
+	}
+	opts.MinCVSS = minCVSS
+	opts.Sort = sortBy
+	return opts, 0, ""
 }
