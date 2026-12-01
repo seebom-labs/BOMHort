@@ -182,9 +182,6 @@ func Parse(data []byte, name string) (*Index, error) {
 }
 
 func unorderableVersion(ver string) (string, bool) {
-	if strings.Contains(ver, "!") {
-		return "PyPI epoch prefix", true
-	}
 	if parsed, ok := parseLenientSemver(ver); ok && parsed.unknownTag {
 		return fmt.Sprintf("unknown suffix %q", parsed.tag), true
 	}
@@ -196,20 +193,23 @@ func warnUnvalidatableRanges(id, file, key string, a osv.Affected) {
 		log.Printf("WARNING: private vulnerability %s (%s) in %s has no versions or ranges and will never match", id, key, file)
 		return
 	}
-	for _, v := range a.Versions {
-		if reason, unorderable := unorderableVersion(v); unorderable {
-			log.Printf("WARNING: private vulnerability %s (%s) in %s has affected version %q with %s that cannot be ordered safely", id, key, file, v, reason)
-		}
-	}
 	purlType, _, _ := strings.Cut(key, "/")
 	for _, r := range a.Ranges {
 		rt := strings.ToUpper(r.Type)
 		var cmp advisory.CompareFunc
+		var usesLenient bool
 		switch rt {
 		case "SEMVER":
 			cmp = comparePrivateSemver
+			usesLenient = true
 		case "ECOSYSTEM":
-			cmp = comparatorForType(purlType)
+			distroCmp := advisory.ComparatorFor(purlType)
+			if distroCmp != nil {
+				cmp = distroCmp
+			} else {
+				cmp = comparePrivateSemver
+				usesLenient = true
+			}
 		default:
 			log.Printf("WARNING: private vulnerability %s (%s) in %s uses unsupported range type %q and will not be evaluated", id, key, file, r.Type)
 			continue
@@ -227,8 +227,12 @@ func warnUnvalidatableRanges(id, file, key string, a osv.Affected) {
 					log.Printf("WARNING: private vulnerability %s (%s) in %s has range event %q that cannot be parsed under %s", id, key, file, ver, rt)
 					break
 				}
-				if reason, unorderable := unorderableVersion(ver); unorderable {
-					log.Printf("WARNING: private vulnerability %s (%s) in %s has range event %q with %s that cannot be ordered safely under %s", id, key, file, ver, reason, rt)
+				if usesLenient {
+					if _, strictOK := advisory.CompareSemver(ver, ver); !strictOK {
+						if reason, unorderable := unorderableVersion(ver); unorderable {
+							log.Printf("WARNING: private vulnerability %s (%s) in %s has range event %q with %s that cannot be ordered safely under %s", id, key, file, ver, reason, rt)
+						}
+					}
 				}
 			}
 		}

@@ -53,9 +53,13 @@ func TestAdvisoryRecordsRoundTrip(t *testing.T) {
 	// A feed-decided finding reads back with its source, status and location.
 	sbomID := uuid.New()
 	purl := fmt.Sprintf("pkg:%s@1.0-r0", key)
+	aliasCVE := fmt.Sprintf("CVE-2099-%d", n)
 	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{{
 		DiscoveredAt: time.Now(), SBOMID: sbomID, SourceFile: "fx.json", PURL: purl,
-		VulnID: fmt.Sprintf("FX-%d", n), Severity: "HIGH", AffectedVersions: []string{},
+		VulnID: fmt.Sprintf("FX-%d", n), Severity: "HIGH", Summary: "fx-summary",
+		AffectedVersions: []string{}, FixedVersion: "1.0-r1",
+		Aliases: []string{aliasCVE}, DependencyDepth: 2, ImageDigest: "sha256:fx-digest",
+		Cluster: "fx-cluster", Namespace: "fx-ns", Project: "fx-project",
 		AdvisorySource: source, AdvisoryStatus: advisory.StatusPendingUpstreamFix,
 		ComponentLocation: `[{"location":"/usr/lib/libssl.so.3","architecture":"x86_64"}]`,
 	}}); err != nil {
@@ -70,13 +74,22 @@ func TestAdvisoryRecordsRoundTrip(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 
-	// QueryFindingsByAdvisorySource returns the finding with all columns properly mapped.
+	// QueryFindingsByAdvisorySource returns the finding with every column properly mapped.
 	bySource, err := c.QueryFindingsByAdvisorySource(ctx, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(bySource) != 1 || bySource[0].SBOMID != sbomID || bySource[0].VulnID != fmt.Sprintf("FX-%d", n) || bySource[0].AdvisorySource != source || bySource[0].AdvisoryStatus != advisory.StatusPendingUpstreamFix {
-		t.Fatalf("bySource = %+v", bySource)
+	if len(bySource) != 1 {
+		t.Fatalf("bySource len = %d, want 1: %+v", len(bySource), bySource)
+	}
+	r := bySource[0]
+	if r.SBOMID != sbomID || r.PURL != purl || r.VulnID != fmt.Sprintf("FX-%d", n) ||
+		len(r.Aliases) != 1 || r.Aliases[0] != aliasCVE ||
+		r.AdvisorySource != source || r.AdvisoryStatus != advisory.StatusPendingUpstreamFix ||
+		r.SourceFile != "fx.json" || r.Severity != "HIGH" || r.Summary != "fx-summary" ||
+		r.FixedVersion != "1.0-r1" || r.DependencyDepth != 2 || r.ImageDigest != "sha256:fx-digest" ||
+		r.Cluster != "fx-cluster" || r.Namespace != "fx-ns" || r.Project != "fx-project" {
+		t.Fatalf("bySource[0] mismatch: %+v", r)
 	}
 
 	// The stored finding is found under its prefix and closed by key.

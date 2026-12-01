@@ -191,4 +191,3 @@ func TestEvaluateWorkerVulnerabilities_PassesPrivateIndex(t *testing.T) {
 		t.Fatalf("expected 0 findings when privateVulns is nil, got %d", len(findingsNoPvt))
 	}
 }
-

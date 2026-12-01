@@ -194,11 +194,11 @@ func TestScanner_GenericJSON(t *testing.T) {
 
 	// Generic .json files should be classified as "sbom" (format detected at parse time).
 	testFiles := map[string]string{
-		"unknown-format.json":     `{"some": "json"}`,
-		"my-bom.json":             `{"bomFormat": "CycloneDX"}`,
-		"project.spdx.json":       `{"spdxVersion": "SPDX-2.3"}`,
-		"advisory.openvex.json":   `{"@context": "openvex"}`,
-		"not-json.txt":            `plain text`,
+		"unknown-format.json":          `{"some": "json"}`,
+		"my-bom.json":                  `{"bomFormat": "CycloneDX"}`,
+		"project.spdx.json":            `{"spdxVersion": "SPDX-2.3"}`,
+		"advisory.openvex.json":        `{"@context": "openvex"}`,
+		"not-json.txt":                 `plain text`,
 		"license-policy.json":          `{"permissive":["MIT"]}`,
 		"license-exceptions.json":      `{"exceptions":[]}`,
 		"project-groups.json":          `{"groups":[]}`,

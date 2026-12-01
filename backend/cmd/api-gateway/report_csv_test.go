@@ -221,4 +221,3 @@ func TestVulnerabilityReportPassesSourceFilter(t *testing.T) {
 		t.Fatalf("status %d, want 400 for invalid source", recBad.Code)
 	}
 }
-

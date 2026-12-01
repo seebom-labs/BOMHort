@@ -152,9 +152,15 @@ When evaluating `SEMVER` ranges or non-distro `ECOSYSTEM` ranges:
   (`2.32.0.post1 > 2.32.0`, `1.5.1.SP1 > 1.5.1`).
 - **PyPI Epochs:** Formats containing PyPI epoch prefixes (`1!1.0`) sort ahead
   of versions without an epoch (`1!1.0 > 2.0`).
-- **Load-time warnings:** Versions containing epochs or unknown suffix qualifiers
-  that cannot be ordered deterministically under standard ordering produce a
-  warning in the worker and refresher logs at load time.
+- **Pre-release and numeric-suffix limits:** All pre-release tags share a single
+  pre-release tier ordered lexicographically by tag name (`a < b < dev < rc`),
+  so `.dev` qualifiers (e.g. PyPI `2.0.0.dev1`) sort after `a1`/`alpha` rather
+  than before; numeric hyphenated suffixes (e.g. Maven `1.0-1`) are treated as
+  pre-release tags (`< 1.0`) rather than post-release qualifiers (`> 1.0`).
+- **Load-time warnings:** When the lenient fallback decides range order, unknown
+  suffix qualifiers that cannot be ordered deterministically produce a warning
+  in the worker and refresher logs at load time. Only advisory version strings
+  are checked at load time, not incoming package versions from SBOMs.
 - **Versionless packages:** An unbounded range containing only `{"introduced": "0"}`
   matches versionless PURLs (such as internal Go packages referenced by import path
   without a tag). Bounded ranges require a version on the package.
@@ -180,9 +186,10 @@ configured S3 credentials (`S3_ACCESS_KEY`, `S3_SECRET_KEY`, or IAM role) are re
 
 ## Reload Behavior
 
-The API Gateway, ingestion workers, and `cve-refresher` poll the configured source
-every `PRIVATE_VULNERABILITIES_REFRESH_INTERVAL` (default: `60s`). Setting the
-interval to `0` loads the file once at container startup.
+The API Gateway and `parsing-worker` poll the configured source every
+`PRIVATE_VULNERABILITIES_REFRESH_INTERVAL` (default: `60s`). Setting the interval
+to `0` loads the source once at startup. The `cve-refresher` job runs as a
+periodic one-shot batch and loads the configured source once per run.
 
 - **Digest caching:** Reloads verify the SHA-256 digest of the source content.
   Unchanged documents require no index rebuild.
