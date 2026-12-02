@@ -107,6 +107,7 @@ type Config struct {
 	CORSAllowCredentials bool   // Whether to set Access-Control-Allow-Credentials: true (not with wildcard "*") (#136)
 	CORSMaxAge           int    // Preflight cache duration in seconds (default: 86400) (#136)
 	RateLimitMax         int    // Requests per IP per 10s window; 0 disables the limiter
+	ShutdownTimeout      int    // Graceful shutdown deadline in seconds (default 30)
 
 	// Worker
 	WorkerID        string
@@ -284,6 +285,7 @@ func Load() (*Config, error) {
 		CORSAllowCredentials:      getEnvBool("CORS_ALLOW_CREDENTIALS", false),
 		CORSMaxAge:                parseCORSMaxAge(os.Getenv("CORS_MAX_AGE"), 86400),
 		RateLimitMax:              getEnvInt("RATE_LIMIT_MAX", 100),
+		ShutdownTimeout:           getEnvInt("SHUTDOWN_TIMEOUT_SECONDS", 30),
 		WorkerID:                  getEnv("WORKER_ID", ""),
 		WorkerBatchSize:           getEnvInt("WORKER_BATCH_SIZE", 10),
 		SkipOSV:                   getEnvBool("SKIP_OSV", false),
