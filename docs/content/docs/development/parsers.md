@@ -241,6 +241,7 @@ empty document, the absence of other algorithms, or post-quantum readiness.
 | `metadata.component.name` | `SBOM.DocumentName` | With version appended; unusable names use the shared fallback above |
 | `metadata.timestamp` | `SBOM.CreationDate` | RFC3339 |
 | `metadata.tools` | `SBOM.CreatorTools` | Accepts both legacy array (`tools[]`) and CycloneDX 1.5+ object (`tools.components[]`, `tools.services[]`); prefixed with `"Tool: "` |
+| `components[].type` | — | `file` components are skipped, with their dependency edges; files are not packages. The protobom backend skips file nodes the same way, including SPDX `files` |
 | `components[].bom-ref` | `PackageSPDXIDs` | Used as node identifier |
 | `components[].name` | `PackageNames` | |
 | `components[].version` | `PackageVersions` | |

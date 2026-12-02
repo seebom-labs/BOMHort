@@ -370,7 +370,15 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		if comp.Type == "cryptographic-asset" || (comp.Type == "application" && len(comp.Properties) != 0) {
 			needsCryptoAnalysis = true
 		}
-		if comp.Type != "cryptographic-asset" {
+		switch comp.Type {
+		case "file":
+			// Files are not packages. Syft lists every file it catalogued in an
+			// image as a component of type "file"; as packages they would have no
+			// PURL and an unknown license (#662). Edges to them are dropped below
+			// because their bom-ref never gets an index.
+		case "cryptographic-asset":
+			cryptoRefs = append(cryptoRefs, comp.BomRef)
+		default:
 			idx := uint32(len(names))
 			if comp.BomRef != "" {
 				bomRefToIndex[comp.BomRef] = idx
@@ -380,8 +388,6 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 			versions = append(versions, comp.Version)
 			purls = append(purls, comp.PURL)
 			licenses = append(licenses, extractLicense(comp.Licenses))
-		} else {
-			cryptoRefs = append(cryptoRefs, comp.BomRef)
 		}
 		for _, child := range comp.Components {
 			addComponent(child)
