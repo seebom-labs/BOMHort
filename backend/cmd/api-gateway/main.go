@@ -1245,7 +1245,6 @@ func main() {
 	} else {
 		log.Println("API authentication disabled (set AUTH_ENABLED=true to enforce)")
 	}
-	log.Printf("API Gateway listening on %s", addr)
 	// No WriteTimeout: it would also cap the body read of a slow upload of
 	// MaxUploadSizeMB. Slow queries are bounded by max_execution_time and
 	// the request context, which is cancelled when the client disconnects.
@@ -1255,36 +1254,24 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(stop)
+
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Printf("Server failed to listen on %s: %v", addr, err)
+		return
+	}
+	log.Printf("API Gateway listening on %s", addr)
 
 	shutdownTimeout := 30 * time.Second
 	if cfg.ShutdownTimeout > 0 {
 		shutdownTimeout = time.Duration(cfg.ShutdownTimeout) * time.Second
 	}
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-
-	serverErr := make(chan error, 1)
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serverErr <- err
-		}
-	}()
-
-	select {
-	case err := <-serverErr:
-		log.Fatalf("Server failed: %v", err)
-	case sig := <-stop:
-		log.Printf("Received signal %v, initiating graceful shutdown (deadline: %v)...", sig, shutdownTimeout)
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
-
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Printf("Graceful shutdown failed: %v", err)
-			_ = srv.Close()
-		} else {
-			log.Println("API Gateway stopped gracefully")
-		}
+	if err := serveHTTPWithSignals(srv, listener, stop, shutdownTimeout, handlerCleanupTimeout); err != nil {
+		log.Printf("API Gateway server stopped with an error: %v", err)
 	}
 }
 

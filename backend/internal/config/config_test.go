@@ -89,6 +89,7 @@ func TestLoad_CustomEnv(t *testing.T) {
 	t.Setenv("SBOM_LIMIT", "500")
 	t.Setenv("WORKER_ID", "test-worker-1")
 	t.Setenv("MAX_UPLOAD_SIZE_MB", "250")
+	t.Setenv("SHUTDOWN_TIMEOUT_SECONDS", "45")
 	t.Setenv("DEDUP_BY_IMAGE_DIGEST", "true")
 
 	cfg, err := Load()
@@ -125,6 +126,9 @@ func TestLoad_CustomEnv(t *testing.T) {
 	}
 	if cfg.MaxUploadSizeMB != 250 {
 		t.Errorf("expected 250, got %d", cfg.MaxUploadSizeMB)
+	}
+	if cfg.ShutdownTimeout != 45 {
+		t.Errorf("expected ShutdownTimeout 45, got %d", cfg.ShutdownTimeout)
 	}
 	if !cfg.DedupByImageDigest {
 		t.Error("expected DEDUP_BY_IMAGE_DIGEST=true")

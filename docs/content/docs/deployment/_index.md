@@ -271,6 +271,21 @@ apiGateway:
   maxUploadSizeMB: 25
 ```
 
+**Graceful termination.** On `SIGTERM` or `SIGINT`, the API Gateway stops
+accepting connections and drains in-flight requests for up to
+`SHUTDOWN_TIMEOUT_SECONDS` (default 30 seconds). If that deadline expires, it
+closes active connections and waits up to 15 more seconds for handler cleanup,
+including rollback of a persisted upload whose queue insert was interrupted.
+Leave at least another 15 seconds of container grace after those windows so
+the process can finish cleanup and exit:
+
+- Docker Compose sets `stop_grace_period` to 60 seconds by default. If you
+  increase `SHUTDOWN_TIMEOUT_SECONDS`, also increase
+  `API_GATEWAY_STOP_GRACE_PERIOD` to at least the timeout plus 30 seconds.
+- Helm exposes `apiGateway.shutdownTimeoutSeconds` and
+  `apiGateway.terminationGracePeriodSeconds`. The chart rejects a termination
+  grace period shorter than the shutdown timeout plus 30 seconds.
+
 Image-digest deduplication is opt-in. Set `apiGateway.dedupByImageDigest: true`
 to reuse an already-ingested digest on uploads that provide
 `?image=<ref>@sha256:<digest>`. Same-ownership uploads are acknowledged as
