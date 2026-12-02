@@ -227,8 +227,14 @@ func convertDocument(doc *sbom.Document, sourceFile, sha256Hash string) (*ParseR
 		licenses []string
 	)
 
-	for i, node := range doc.NodeList.GetNodes() {
-		idx := uint32(i)
+	for _, node := range doc.NodeList.GetNodes() {
+		// Files are not packages: protobom reads SPDX files and CycloneDX
+		// components of type "file" as file nodes. The built-in parsers skip
+		// them as well, and edges to them are dropped below (#662).
+		if node.GetType() == sbom.Node_FILE {
+			continue
+		}
+		idx := uint32(len(names))
 		nodeIDToIndex[node.GetId()] = idx
 
 		spdxIDs = append(spdxIDs, node.GetId())
