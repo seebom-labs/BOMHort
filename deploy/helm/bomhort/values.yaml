@@ -444,6 +444,10 @@ parsingWorker:
 apiGateway:
   replicas: 2
   port: 8080
+  # Maximum time for graceful HTTP request draining after SIGTERM/SIGINT.
+  shutdownTimeoutSeconds: 30
+  # Must allow shutdownTimeoutSeconds + 15s handler cleanup + 15s margin.
+  terminationGracePeriodSeconds: 60
   # Max accepted body size for POST /api/v1/sboms/upload (#135), in MB.
   # Injected as MAX_UPLOAD_SIZE_MB; leave empty to use the binary's own
   # default (50). Note that the gateway's rate limit is request-based

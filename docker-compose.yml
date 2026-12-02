@@ -41,6 +41,7 @@ services:
       target: api-gateway
     ports:
       - "8080:8080"
+    stop_grace_period: ${API_GATEWAY_STOP_GRACE_PERIOD:-60s}
     environment:
       CLICKHOUSE_HOST: clickhouse
       CLICKHOUSE_PORT: "9000"
@@ -52,6 +53,7 @@ services:
       CLICKHOUSE_MAX_MEMORY_USAGE: ${CLICKHOUSE_MAX_MEMORY_USAGE:-0}
       CLICKHOUSE_MAX_THREADS: ${CLICKHOUSE_MAX_THREADS:-0}
       API_PORT: "8080"
+      SHUTDOWN_TIMEOUT_SECONDS: ${SHUTDOWN_TIMEOUT_SECONDS:-30}
       # Requests per client IP per 10s; 0 disables (CI e2e only).
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
       SBOM_DIR: /data/sboms

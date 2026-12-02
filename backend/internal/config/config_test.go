@@ -12,6 +12,7 @@ func TestLoad_Defaults(t *testing.T) {
 		"SBOM_DIR", "API_PORT", "WORKER_BATCH_SIZE", "SKIP_OSV", "SBOM_LIMIT",
 		"S3_BUCKETS", "S3_BUCKET",
 		"DEDUP_BY_IMAGE_DIGEST",
+		"SHUTDOWN_TIMEOUT_SECONDS",
 		"ORIGIN",
 		"CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_METHODS", "CORS_ALLOWED_HEADERS",
 		"CORS_ALLOW_CREDENTIALS", "CORS_MAX_AGE",
@@ -54,6 +55,9 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.CORSMaxAge != 86400 {
 		t.Errorf("expected default CORSMaxAge 86400, got %d", cfg.CORSMaxAge)
 	}
+	if cfg.ShutdownTimeout != 30 {
+		t.Errorf("expected default ShutdownTimeout 30, got %d", cfg.ShutdownTimeout)
+	}
 	if cfg.SkipOSV != false {
 		t.Error("expected default SkipOSV=false")
 	}
@@ -85,6 +89,7 @@ func TestLoad_CustomEnv(t *testing.T) {
 	t.Setenv("SBOM_LIMIT", "500")
 	t.Setenv("WORKER_ID", "test-worker-1")
 	t.Setenv("MAX_UPLOAD_SIZE_MB", "250")
+	t.Setenv("SHUTDOWN_TIMEOUT_SECONDS", "45")
 	t.Setenv("DEDUP_BY_IMAGE_DIGEST", "true")
 
 	cfg, err := Load()
@@ -121,6 +126,9 @@ func TestLoad_CustomEnv(t *testing.T) {
 	}
 	if cfg.MaxUploadSizeMB != 250 {
 		t.Errorf("expected 250, got %d", cfg.MaxUploadSizeMB)
+	}
+	if cfg.ShutdownTimeout != 45 {
+		t.Errorf("expected ShutdownTimeout 45, got %d", cfg.ShutdownTimeout)
 	}
 	if !cfg.DedupByImageDigest {
 		t.Error("expected DEDUP_BY_IMAGE_DIGEST=true")

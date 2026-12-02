@@ -1,3 +1,17 @@
+{{- $shutdownTimeout := .Values.apiGateway.shutdownTimeoutSeconds }}
+{{- $terminationGrace := .Values.apiGateway.terminationGracePeriodSeconds }}
+{{- if not (or (kindIs "float64" $shutdownTimeout) (kindIs "int" $shutdownTimeout) (kindIs "int64" $shutdownTimeout)) }}
+{{- fail (printf "apiGateway.shutdownTimeoutSeconds must be a number (got %v)" $shutdownTimeout) }}
+{{- end }}
+{{- if not (or (kindIs "float64" $terminationGrace) (kindIs "int" $terminationGrace) (kindIs "int64" $terminationGrace)) }}
+{{- fail (printf "apiGateway.terminationGracePeriodSeconds must be a number (got %v)" $terminationGrace) }}
+{{- end }}
+{{- if lt (int64 $shutdownTimeout) 1 }}
+{{- fail "apiGateway.shutdownTimeoutSeconds must be positive" }}
+{{- end }}
+{{- if lt (int $terminationGrace) (add (int $shutdownTimeout) 30) }}
+{{- fail "apiGateway.terminationGracePeriodSeconds must be at least shutdownTimeoutSeconds + 30 (15s handler cleanup plus 15s margin)" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,6 +33,7 @@ spec:
         app.kubernetes.io/component: api-gateway
         {{- with include "bomhort.sbomSource.podLabel" (dict "root" . "originals" true) | trim }}{{ . | nindent 8 }}{{ end }}
     spec:
+      terminationGracePeriodSeconds: {{ $terminationGrace }}
       {{- if .Values.apiGateway.dedupByImageDigest }}
       serviceAccountName: {{ .Release.Name }}-api-gateway
       automountServiceAccountToken: true
@@ -57,12 +72,14 @@ spec:
           {{- end }}
           {{- end }}
           {{- $exceptionsEnv := include "bomhort.licenseExceptions.env" . }}
-          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled .Values.apiGateway.auth.enabled .Values.apiGateway.maxUploadSizeMB .Values.apiGateway.teaBaseUrl .Values.apiGateway.dedupByImageDigest $queryLimits $exceptionsEnv }}
+          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled .Values.apiGateway.auth.enabled .Values.apiGateway.maxUploadSizeMB .Values.apiGateway.teaBaseUrl .Values.apiGateway.dedupByImageDigest .Values.apiGateway.shutdownTimeoutSeconds $queryLimits $exceptionsEnv }}
           env:
             {{- if .Values.apiGateway.teaBaseUrl }}
             - name: TEA_BASE_URL
               value: {{ .Values.apiGateway.teaBaseUrl | quote }}
             {{- end }}
+            - name: SHUTDOWN_TIMEOUT_SECONDS
+              value: {{ $shutdownTimeout | quote }}
             {{- if .Values.clickhouse.userPasswordSecret.enabled }}
             - name: CLICKHOUSE_PASSWORD
               valueFrom:
