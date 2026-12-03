@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,6 +44,11 @@ var insertSourceFiles = []string{
 	"insert.go",
 	"queue.go",
 	"queries_document_store.go",
+	"queries_exploit.go",
+	"queries_github_cache.go",
+	"queries_registry_cache.go",
+	"tea_snapshots.go",
+	"queries_refresh.go",
 }
 
 // resolveStringExpr flattens a Go string expression into its literal value.
@@ -327,5 +333,77 @@ func TestExecPlaceholdersMatchArguments(t *testing.T) {
 
 	if checked < 2 {
 		t.Errorf("only %d Exec INSERT(s) checked — expected at least CompleteJob and FailJob", checked)
+	}
+}
+
+var insertSelectStmtRe = regexp.MustCompile(`(?is)INSERT\s+INTO\s+` + "`?([a-z_0-9]+)`?" + `\s*\(([^)]*)\)\s*SELECT\s+(.*?)\s+FROM\s+([a-z_0-9]+)`)
+
+func countTopLevelExprs(s string) int {
+	depth := 0
+	inQuote := false
+	count := 1
+	for _, r := range s {
+		switch r {
+		case '\'':
+			inQuote = !inQuote
+		case '(', '[', '{':
+			if !inQuote {
+				depth++
+			}
+		case ')', ']', '}':
+			if !inQuote {
+				depth--
+			}
+		case ',':
+			if !inQuote && depth == 0 {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// TestInsertSelectColumnsMatchProjection ensures that in queries_images.go,
+// every INSERT INTO table (columns...) SELECT expressions... statement has an
+// equal number of target columns and SELECT expressions. This statically prevents
+// runtime schema arity mismatches during SBOM cloning without requiring ClickHouse.
+func TestInsertSelectColumnsMatchProjection(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filepath.Join(".", "queries_images.go"), nil, 0)
+	if err != nil {
+		t.Fatalf("failed to parse queries_images.go: %v", err)
+	}
+
+	checked := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		raw, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			return true
+		}
+		for _, m := range insertSelectStmtRe.FindAllStringSubmatch(raw, -1) {
+			table := m[1]
+			var cols []string
+			for _, c := range strings.Split(m[2], ",") {
+				c = strings.TrimSpace(c)
+				if c != "" {
+					cols = append(cols, c)
+				}
+			}
+			exprs := countTopLevelExprs(m[3])
+			checked++
+			if len(cols) != exprs {
+				t.Errorf("queries_images.go: table %s INSERT names %d column(s) but SELECT projects %d expression(s)\n--- statement ---\n%s",
+					table, len(cols), exprs, strings.TrimSpace(m[0]))
+			}
+		}
+		return true
+	})
+
+	if checked < 6 {
+		t.Errorf("only %d INSERT...SELECT statement(s) checked — expected at least 6 in queries_images.go", checked)
 	}
 }
