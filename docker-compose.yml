@@ -237,6 +237,12 @@ services:
       PRIVATE_VULNERABILITIES_SOURCE: ${PRIVATE_VULNERABILITIES_SOURCE:-}
       PRIVATE_VULNERABILITIES_SOURCE_TOKEN: ${PRIVATE_VULNERABILITIES_SOURCE_TOKEN:-}
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
+      NOTIFICATION_RULES_FILE: /data/config/notification-rules.json
+      NOTIFICATION_RULES_SOURCE: ${NOTIFICATION_RULES_SOURCE:-}
+      NOTIFICATION_RULES_SOURCE_TOKEN: ${NOTIFICATION_RULES_SOURCE_TOKEN:-}
+      NOTIFICATION_RULES_REFRESH_INTERVAL: ${NOTIFICATION_RULES_REFRESH_INTERVAL:-60s}
+      NOTIFICATION_DRY_RUN: ${NOTIFICATION_DRY_RUN:-false}
+      NOTIFICATION_ALLOW_INSECURE_HTTP: ${NOTIFICATION_ALLOW_INSECURE_HTTP:-false}
       LICENSE_POLICY_FILE: /data/config/license-policy.json
       # strict (default) | permissive-wins | off — how compound SPDX expressions
       # ("Apache-2.0 AND MIT") are classified. Overrides the policy file.
@@ -260,6 +266,7 @@ services:
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro
       - ./sboms/license-exceptions.json:/data/config/license-exceptions.json:ro
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
+      - ./sboms/notification-rules.json:/data/config/notification-rules.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
       - originals_data:/data/originals
     depends_on:
@@ -308,12 +315,19 @@ services:
       PRIVATE_VULNERABILITIES_SOURCE: ${PRIVATE_VULNERABILITIES_SOURCE:-}
       PRIVATE_VULNERABILITIES_SOURCE_TOKEN: ${PRIVATE_VULNERABILITIES_SOURCE_TOKEN:-}
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
+      NOTIFICATION_RULES_FILE: /data/config/notification-rules.json
+      NOTIFICATION_RULES_SOURCE: ${NOTIFICATION_RULES_SOURCE:-}
+      NOTIFICATION_RULES_SOURCE_TOKEN: ${NOTIFICATION_RULES_SOURCE_TOKEN:-}
+      NOTIFICATION_RULES_REFRESH_INTERVAL: ${NOTIFICATION_RULES_REFRESH_INTERVAL:-60s}
+      NOTIFICATION_DRY_RUN: ${NOTIFICATION_DRY_RUN:-false}
+      NOTIFICATION_ALLOW_INSECURE_HTTP: ${NOTIFICATION_ALLOW_INSECURE_HTTP:-false}
       SKIP_EXPLOIT_REFS: ${SKIP_EXPLOIT_REFS:-false}
       EXPLOIT_SOURCES: ${EXPLOIT_SOURCES:-nuclei,metasploit,exploitdb}
       SKIP_KEV: ${SKIP_KEV:-false}
       KEV_FEED_URL: ${KEV_FEED_URL:-}
     volumes:
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
+      - ./sboms/notification-rules.json:/data/config/notification-rules.json:ro
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro
     depends_on:
       clickhouse:

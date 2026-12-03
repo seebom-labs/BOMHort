@@ -1,0 +1,24 @@
+{{- include "bomhort.notificationRules.validate" . }}
+{{- $nr := .Values.notificationRules | default dict }}
+{{- if include "bomhort.notificationRules.mounted" . }}
+{{- if not $nr.existingConfigMap }}
+{{- $doc := dict "rules" (list) }}
+{{- if include "bomhort.notificationRules.customSet" . }}
+{{- if kindIs "string" $nr.custom }}
+{{- $doc = mustFromJson $nr.custom }}
+{{- else }}
+{{- $doc = $nr.custom }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-notification-rules
+  labels:
+    app.kubernetes.io/name: bomhort
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  notification-rules.json: |-
+    {{- $doc | mustToPrettyJson | nindent 4 }}
+{{- end }}
+{{- end }}
