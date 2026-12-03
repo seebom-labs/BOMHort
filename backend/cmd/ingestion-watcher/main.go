@@ -14,6 +14,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
 	"github.com/seebom-labs/bomhort/backend/internal/repo"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	tagpkg "github.com/seebom-labs/bomhort/backend/internal/tags"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
@@ -179,7 +180,7 @@ func ingestLocalFiles(ctx context.Context, cfg *config.Config, chClient *clickho
 
 		if _, exists := known[f.SHA256Hash]; exists {
 			if _, thisScan := seen[f.SHA256Hash]; thisScan {
-				log.Printf("Local: skipping %s, same content as an earlier file in this scan (first path's ownership wins)", f.RelPath)
+				log.Printf("Local: skipping %s, same content as an earlier file in this scan (first path's ownership wins)", sanitize.LogParamLimit(f.RelPath, 0))
 			}
 			continue
 		}
@@ -298,7 +299,7 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 	objCh := s3c.ListObjects(ctx)
 	for result := range objCh {
 		if result.Err != nil {
-			log.Printf("WARNING: %v", result.Err)
+			log.Printf("WARNING: %s", sanitize.LogParamLimit(result.Err.Error(), 0))
 			errors++
 			continue
 		}
@@ -317,7 +318,7 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 		// Dedup on the S3 ETag (changes when content changes).
 		if _, exists := known[obj.ETag]; exists {
 			if _, thisScan := seen[obj.ETag]; thisScan {
-				log.Printf("S3: skipping %s, same content as an earlier object in this scan (first object's ownership wins)", obj.URI())
+				log.Printf("S3: skipping %s, same content as an earlier object in this scan (first object's ownership wins)", sanitize.LogParamLimit(obj.URI(), 0))
 			}
 			continue
 		}
