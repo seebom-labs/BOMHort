@@ -203,6 +203,7 @@ func TestScanner_GenericJSON(t *testing.T) {
 		"license-exceptions.json":      `{"exceptions":[]}`,
 		"project-groups.json":          `{"groups":[]}`,
 		"private-vulnerabilities.json": `[]`,
+		"notification-rules.json":      `{"rules":[]}`,
 	}
 
 	for name, content := range testFiles {

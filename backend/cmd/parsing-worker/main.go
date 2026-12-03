@@ -22,6 +22,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/notify"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
@@ -204,6 +205,38 @@ func main() {
 		log.Printf("Private vulnerabilities reloaded from %s (%s)", s.Source, s.Digest[:12])
 	})
 
+	// Notification rules (#651): config-driven Slack, Teams, and HMAC webhook alerts.
+	notifyWatcher, err := notify.Watch(rulesource.Options{
+		Source: cfg.NotificationRulesSource,
+		Paths:  []string{cfg.NotificationRulesFile, cfg.SBOMDir + "/notification-rules.json"},
+		Token:  cfg.NotificationRulesSourceToken,
+		S3:     objectGetter(s3c),
+	}, notify.ParseOptions{
+		AllowInsecureHTTP: cfg.NotificationAllowInsecureHTTP,
+		ForceDryRun:       cfg.NotificationDryRun,
+	})
+	if err != nil {
+		log.Fatalf("Invalid notification rules source: %v", err)
+	}
+	if _, err := notifyWatcher.Refresh(ctx); err != nil {
+		log.Fatalf("Invalid notification rules configuration: %v", err)
+	}
+	if rs := notifyWatcher.Current().Value; rs != nil && len(rs.Rules) > 0 {
+		log.Printf("Loaded %d notification rule(s) (dry_run=%v)", len(rs.Rules), rs.DryRun || cfg.NotificationDryRun)
+	}
+	go notifyWatcher.Run(ctx, cfg.NotificationRulesRefreshInterval, func(s rulesource.Snapshot[*notify.RuleSet]) {
+		count := 0
+		if s.Value != nil {
+			count = len(s.Value.Rules)
+		}
+		log.Printf("Notification rules reloaded from %s (%d active rule(s))", s.Source, count)
+	})
+	notifier := notify.NewDispatcher(func() *notify.RuleSet {
+		return notifyWatcher.Current().Value
+	}, notify.DispatcherOptions{
+		ForceDryRun: cfg.NotificationDryRun,
+	})
+
 	// Handle graceful shutdown.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
@@ -269,7 +302,7 @@ func main() {
 		// by a cancelled write is never claimed again.
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
-			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
+			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, notifier, ghResolver, registryResolvers, s3c, originals, job); err != nil {
 				var deferErr *deferError
 				if errors.As(err, &deferErr) {
 					log.Printf("Deferred %s until %s: %v", job.SourceFile, deferErr.until.Format(time.RFC3339), deferErr.cause)
@@ -303,7 +336,7 @@ func main() {
 	}
 }
 
-func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
+func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, notifier *notify.Dispatcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
 	// Determine how to open the file: S3 URI or local path.
 	openFile := func() (io.ReadCloser, error) {
 		if strings.HasPrefix(job.SourceFile, "s3://") {
@@ -342,7 +375,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 		return pvtWatcher.Current().Value
 	}
 
-	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
+	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, notifier, ghResolver, registryResolvers, openFile, originals, job)
 }
 
 func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
@@ -444,7 +477,7 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 	return outNames, outLics
 }
 
-func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
+func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, notifier *notify.Dispatcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
 
 	// 1. Read the whole document once. The bytes are needed twice — for the
 	// parser and for the Tier-2 original capture (#256) — and sbom.Parse reads
@@ -608,8 +641,9 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// Read the rules here, not at job start: a long job must not store
 	// results against rules that a recheck has already moved past.
 	licResults := license.CheckWithExceptions(licNames, licLicenses, exceptions(), result.SBOM.DocumentName)
+	var licModels []models.LicenseCompliance
 	if len(licResults) > 0 {
-		licModels := make([]models.LicenseCompliance, len(licResults))
+		licModels = make([]models.LicenseCompliance, len(licResults))
 		for i, lr := range licResults {
 			nonCompliant := lr.NonCompliantPackages
 			if nonCompliant == nil {
@@ -649,7 +683,32 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// this point and VEX bookkeeping must not fail the job.
 	rescueUnscopedVEX(ctx, chClient, job.SourceFile)
 
+	// 8. Dispatch matching notification rules (#651). Best effort: the SBOM is
+	// already committed, so a transient webhook outage must never fail ingestion.
+	if notifier != nil {
+		events := buildSBOMNotificationEvents(result.SBOM, len(result.Packages.PackageNames), vulns, licModels)
+		notifier.Dispatch(ctx, events)
+	}
+
 	return nil
+}
+
+func buildSBOMNotificationEvents(s models.SBOM, packageCount int, vulns []models.Vulnerability, licModels []models.LicenseCompliance) []notify.Event {
+	events := make([]notify.Event, 0, 1+len(vulns)+len(licModels))
+	events = append(events, notify.EventForSBOMIngested(s, packageCount, len(vulns)))
+	for _, v := range vulns {
+		if v.AdvisoryStatus == advisory.StatusNotAffected {
+			continue
+		}
+		events = append(events, notify.EventsForVulnerability(v, s.Origin, false)...)
+	}
+	for _, lc := range licModels {
+		if len(lc.NonCompliantPackages) == 0 {
+			continue
+		}
+		events = append(events, notify.EventForLicenseViolation(lc, s.Origin))
+	}
+	return events
 }
 
 // captureOriginal stores the raw document bytes in the blob store and records

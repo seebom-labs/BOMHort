@@ -116,6 +116,36 @@ func (c *Client) QuerySBOMsByPURLs(ctx context.Context, purls []string) (map[str
 	return refs, nil
 }
 
+// QuerySBOMOrigins returns the stored origin for each given SBOM ID (#651).
+func (c *Client) QuerySBOMOrigins(ctx context.Context, sbomIDs []uuid.UUID) (map[uuid.UUID]string, error) {
+	if len(sbomIDs) == 0 {
+		return map[uuid.UUID]string{}, nil
+	}
+	rows, err := c.Conn.Query(ctx, `
+		SELECT sbom_id, origin
+		FROM sboms FINAL
+		WHERE sbom_id IN (?)
+	`, sbomIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query SBOM origins: %w", err)
+	}
+	defer rows.Close()
+
+	origins := make(map[uuid.UUID]string, len(sbomIDs))
+	for rows.Next() {
+		var id uuid.UUID
+		var origin string
+		if err := rows.Scan(&id, &origin); err != nil {
+			return nil, fmt.Errorf("failed to scan SBOM origin: %w", err)
+		}
+		origins[id] = origin
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error: %w", err)
+	}
+	return origins, nil
+}
+
 // InsertRefreshLog writes a CVE refresh log entry.
 func (c *Client) InsertRefreshLog(ctx context.Context, log RefreshLog) error {
 	return c.Conn.Exec(ctx, `
