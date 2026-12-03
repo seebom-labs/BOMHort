@@ -2,6 +2,7 @@ package osv
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -196,5 +197,124 @@ func TestHydrateVulns_CachesPreviousResults(t *testing.T) {
 	}
 	if fetchCount != 1 {
 		t.Errorf("expected still 1 API fetch (deduped+cached), got %d", fetchCount)
+	}
+}
+
+func TestQueryBatch_PreservesIndexAlignmentWithEmptyPURLs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req BatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("failed to decode request: %v", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// Expect only non-empty queries to be sent to OSV API.
+		if len(req.Queries) != 2 {
+			t.Errorf("expected 2 queries sent to server, got %d", len(req.Queries))
+		}
+		if req.Queries[0].Package.PURL != "pkg:npm/vuln-pkg@1.0.0" {
+			t.Errorf("expected first query to be vuln-pkg, got %s", req.Queries[0].Package.PURL)
+		}
+		if req.Queries[1].Package.PURL != "pkg:npm/safe-pkg@1.0.0" {
+			t.Errorf("expected second query to be safe-pkg, got %s", req.Queries[1].Package.PURL)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"results": [
+				{
+					"vulns": [
+						{"id": "CVE-2024-9999", "summary": "Vulnerability in vuln-pkg"}
+					]
+				},
+				{
+					"vulns": []
+				}
+			]
+		}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	purls := []string{
+		"",
+		"pkg:npm/vuln-pkg@1.0.0",
+		"",
+		"pkg:npm/safe-pkg@1.0.0",
+		"",
+	}
+
+	resp, err := client.QueryBatch(context.Background(), purls)
+	if err != nil {
+		t.Fatalf("QueryBatch() returned unexpected error: %v", err)
+	}
+
+	if len(resp.Results) != len(purls) {
+		t.Fatalf("expected %d results matching input purls length, got %d", len(purls), len(resp.Results))
+	}
+
+	// Index 0: empty PURL -> zero vulns
+	if len(resp.Results[0].Vulns) != 0 {
+		t.Errorf("expected 0 vulns at index 0 (empty PURL), got %d", len(resp.Results[0].Vulns))
+	}
+
+	// Index 1: vuln-pkg -> 1 vuln (CVE-2024-9999)
+	if len(resp.Results[1].Vulns) != 1 || resp.Results[1].Vulns[0].ID != "CVE-2024-9999" {
+		t.Errorf("expected CVE-2024-9999 at index 1, got %+v", resp.Results[1].Vulns)
+	}
+
+	// Index 2: empty PURL -> zero vulns
+	if len(resp.Results[2].Vulns) != 0 {
+		t.Errorf("expected 0 vulns at index 2 (empty PURL), got %d", len(resp.Results[2].Vulns))
+	}
+
+	// Index 3: safe-pkg -> zero vulns
+	if len(resp.Results[3].Vulns) != 0 {
+		t.Errorf("expected 0 vulns at index 3 (safe-pkg), got %d", len(resp.Results[3].Vulns))
+	}
+
+	// Index 4: empty PURL -> zero vulns
+	if len(resp.Results[4].Vulns) != 0 {
+		t.Errorf("expected 0 vulns at index 4 (empty PURL), got %d", len(resp.Results[4].Vulns))
+	}
+}
+
+func TestQueryBatch_AllEmptyPURLs(t *testing.T) {
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	purls := []string{"", "", ""}
+	resp, err := client.QueryBatch(context.Background(), purls)
+	if err != nil {
+		t.Fatalf("QueryBatch() returned unexpected error: %v", err)
+	}
+	if called {
+		t.Errorf("expected no HTTP request when all PURLs are empty")
+	}
+	if len(resp.Results) != 3 {
+		t.Fatalf("expected 3 results, got %d", len(resp.Results))
+	}
+	for i, r := range resp.Results {
+		if len(r.Vulns) != 0 {
+			t.Errorf("expected 0 vulns at index %d, got %d", i, len(r.Vulns))
+		}
 	}
 }

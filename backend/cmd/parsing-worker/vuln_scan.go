@@ -40,6 +40,9 @@ func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.
 			if j >= len(chunk) {
 				break
 			}
+			if chunk[j] == "" {
+				continue
+			}
 			for _, v := range qr.Vulns {
 				discovered = append(discovered, vulnPURL{id: v.ID, purl: chunk[j]})
 			}
