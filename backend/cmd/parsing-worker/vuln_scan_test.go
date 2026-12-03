@@ -191,3 +191,28 @@ func TestEvaluateWorkerVulnerabilities_PassesPrivateIndex(t *testing.T) {
 		t.Fatalf("expected 0 findings when privateVulns is nil, got %d", len(findingsNoPvt))
 	}
 }
+
+func TestScanVulnerabilitiesPreservesIndexWithEmptyPURLs(t *testing.T) {
+	src := fakeOSV{
+		byPURL: map[string][]string{
+			"pkg:npm/vuln@1.0.0": {"GHSA-test-vuln"},
+		},
+		full: map[string]*osv.VulnEntry{
+			"GHSA-test-vuln": {ID: "GHSA-test-vuln"},
+		},
+	}
+	input := []string{"", "pkg:npm/vuln@1.0.0", "", "pkg:npm/clean@1.0.0"}
+	got, err := scanVulnerabilities(context.Background(), src, nil, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 finding, got %d", len(got))
+	}
+	if got[0].PURL != "pkg:npm/vuln@1.0.0" {
+		t.Errorf("expected finding attributed to pkg:npm/vuln@1.0.0, got %s", got[0].PURL)
+	}
+	if got[0].Entry.ID != "GHSA-test-vuln" {
+		t.Errorf("expected GHSA-test-vuln, got %s", got[0].Entry.ID)
+	}
+}
