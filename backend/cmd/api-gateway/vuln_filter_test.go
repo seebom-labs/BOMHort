@@ -213,3 +213,45 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 		t.Fatalf("invalid source: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
 	}
 }
+
+func TestVulnListHandlerPassesKindFilter(t *testing.T) {
+	store := &fakeVulnLister{
+		resp: &dto.PaginatedResponse[dto.VulnerabilityListItem]{Data: []dto.VulnerabilityListItem{}},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/vulnerabilities", vulnListHandler(store, noParents, nil))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?kind=malicious", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if store.gotFilter.Kind != "malicious" {
+		t.Fatalf("gotFilter.Kind = %q, want \"malicious\"", store.gotFilter.Kind)
+	}
+}
+
+func TestSBOMVulnerabilitiesHandlerKindFilter(t *testing.T) {
+	const sbomID = "6f2b525a-fbde-5b43-aa92-ac06a3f7220d"
+	querier := &fakeSBOMVulnQuerier{
+		items: []dto.VulnerabilityListItem{{VulnID: "MAL-2026-0001", FindingKind: "malicious"}},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?kind=malicious", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if querier.gotKind != "malicious" {
+		t.Fatalf("gotKind = %q, want \"malicious\"", querier.gotKind)
+	}
+
+	querier.called = false
+	recBad := httptest.NewRecorder()
+	mux.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?kind=invalid", nil))
+	if recBad.Code != http.StatusBadRequest || querier.called {
+		t.Fatalf("invalid kind: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
+	}
+}
