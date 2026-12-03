@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 )
 
 // FileInfo holds metadata about a discovered file.
@@ -51,7 +53,7 @@ func (s *Scanner) Scan() ([]FileInfo, error) {
 			}
 			// Permission denied or unreadable child entry (e.g. lost+found on ext4).
 			// Skip the directory/file and continue scanning.
-			log.Printf("Skipping unreadable path %s: %v", path, err)
+			log.Printf("Skipping unreadable path %s: %s", sanitize.LogParamLimit(path, 0), sanitize.LogParamLimit(err.Error(), 0))
 			if info != nil && info.IsDir() {
 				return filepath.SkipDir
 			}
