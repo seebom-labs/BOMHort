@@ -364,6 +364,32 @@ privateVulnerabilities:
     key: token
   refreshInterval: 60s
 
+# Notification rules for Slack, Teams, and generic HMAC webhooks (#651).
+# Store webhook URLs and HMAC secrets in a Kubernetes Secret and reference it
+# via secretsSecretName (never place secrets in ConfigMaps or values.yaml).
+notificationRules:
+  enabled: false
+  # File the worker and refresher read inside a directory of its own.
+  mountPath: /data/config/notification-rules/notification-rules.json
+  # Rules object (YAML map or JSON string). Leave empty when using existingConfigMap or source.
+  custom: ""
+  # Name of a ConfigMap managed outside the chart. Mutually exclusive with custom and source.
+  existingConfigMap: ""
+  existingConfigMapKey: notification-rules.json
+  # Read from an https:// URL or s3://bucket/key URI. Mutually exclusive with custom and existingConfigMap.
+  source: ""
+  sourceTokenSecret:
+    name: ""
+    key: token
+  refreshInterval: 60s
+  # Evaluate and log matching rules without sending outbound HTTP requests.
+  dryRun: false
+  # Permit http:// webhook targets (off by default; https:// required).
+  allowInsecureHTTP: false
+  # Existing Kubernetes Secret injected via envFrom into parsing-worker and
+  # cve-refresher (holds url_env / secret_env values referenced by rules).
+  secretsSecretName: ""
+
 # License policy – defines permissive/copyleft classification (ConfigMap, read-only)
 licensePolicy:
   enabled: true

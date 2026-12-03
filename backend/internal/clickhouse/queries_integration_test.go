@@ -120,6 +120,7 @@ func TestQueriesExecute(t *testing.T) {
 			return err
 		}},
 		{"QueryOrigins", func() error { _, err := c.QueryOrigins(ctx); return err }},
+		{"QuerySBOMOrigins", func() error { _, err := c.QuerySBOMOrigins(ctx, []uuid.UUID{uuid.New()}); return err }},
 		{"QuerySBOMs", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", 0); return err }},
 		{"QuerySBOMs/search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "test", "", "", 0); return err }},
 		{"QuerySBOMs/project", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "payment-api", "", 0); return err }},
