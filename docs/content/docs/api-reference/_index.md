@@ -262,6 +262,8 @@ Aggregated platform statistics for the dashboard view. Accepts the [ownership fi
   "last_cve_refresh": "2026-05-20T03:00:00Z",
   "new_vulns_since_refresh": 3,
   "archived_repos_count": 7
+  "archived_repos_count": 7,
+  "compromised_packages": 2
 }
 ```
 
@@ -668,6 +670,7 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 | `exploit` | string | all | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or an advisory feed name |
+| `kind` | string | all | Filter by finding kind: `vulnerability` or `malicious` (#531). |
 
 **Response:** `200 OK`
 ```json
@@ -677,6 +680,7 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
     "cve_id": "CVE-2023-44487",
     "aliases": ["CVE-2023-44487", "GO-2023-2102"],
     "cwe_ids": ["CWE-755"],
+    "finding_kind": "vulnerability",
     "severity": "HIGH",
     "purl": "pkg:golang/golang.org/x/net@v0.17.0",
     "summary": "HTTP/2 rapid reset vulnerability",
@@ -853,7 +857,7 @@ Dependency tree reconstructed as a flat array with parent→child index referenc
 
 The UI reconstructs the tree by following `children` indices. Root nodes are those not referenced as children by any other node. `dependency_scope` / `dependency_depth` are the stored [dependency scope](#dependency-scope) of each node — a package reachable through several paths carries the shortest.
 
-`license_source` says where `license` came from (`declared`, `github`, `npm`, `nuget`, `depsdev`, `packagist`, `pypi`, optionally with `+latest` / `+normalized`) or, when the license is still unknown, why (`first-party`, `not-published`, `no-license-upstream`, `no-purl`, `unsupported-ecosystem`, `unresolved`). It is omitted for SBOMs ingested before BOMHort recorded it. See [License Resolution](/docs/license-resolution/).
+`license_source` says where `license` came from (`declared`, `github`, `npm`, `nuget`, `depsdev`, `packagist`, `pypi`, optionally with `+latest` / `+normalized`) or, when the license is still unknown, why (`first-party`, `not-published`, `no-license-upstream`, `no-purl`, `unsupported-ecosystem`, `unresolved`). It is omitted for SBOMs ingested before BOMHort recorded it. See [License Resolution](/docs/license-resolution/). Nodes whose package name resembles higher-popularity packages in the same ecosystem also include `lookalike_of` (#531), omitted otherwise.
 
 An SBOM that exists but has no package rows yet (for example while it is being ingested) returns `200` with `[]`.
 
@@ -885,6 +889,7 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
+| `kind` | string | all | Filter by finding kind: `vulnerability` or `malicious` (#531). |
 
 The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
 
@@ -998,6 +1003,7 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
+| `kind` | string | all | Filter by finding kind: `vulnerability` or `malicious` (#531). |
 
 The ownership filters work as on the JSON listing.
 
@@ -1314,7 +1320,7 @@ One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
 among all statements scoped to any of the project's SBOMs that cover the pair,
 the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=`, `?exploit=available`, and `?source=` (e.g. `private` or `osv`) like `GET /api/v1/vulnerabilities`.
+project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), and `?kind=` like `GET /api/v1/vulnerabilities`.
 
 ### `GET /api/v1/projects/{name}/packages`
 
@@ -1651,6 +1657,7 @@ Detailed information about a specific package, listing all projects that use it.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `name` | string | ✅ | Exact package name |
+| `ecosystem` | string | — | Optional ecosystem filter (e.g. `npm`, `pypi`, alias `system`) used to disambiguate `lookalike_of` when a package name spans multiple ecosystems |
 | `page` | uint64 | — | Page number (default 1) |
 | `page_size` | uint64 | — | Items per page (default 50, max 500) |
 
@@ -1670,6 +1677,8 @@ Detailed information about a specific package, listing all projects that use it.
   "page_size": 50
 }
 ```
+
+When matching look-alike candidates exist (within a single resolved ecosystem), the response includes `lookalike_of` listing the similar upstream package names (#531).
 
 **Errors:**
 - `400` — Missing required query parameter `name`
