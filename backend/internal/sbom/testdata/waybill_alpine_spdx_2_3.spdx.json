@@ -1,0 +1,75 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "alpine-3.20",
+  "documentNamespace": "https://example.com/spdx/alpine-3.20",
+  "creationInfo": {
+    "created": "2026-11-01T12:00:00Z",
+    "creators": ["Tool: waybill-0.4.0"]
+  },
+  "annotations": [
+    {
+      "annotationDate": "2026-11-01T12:00:00Z",
+      "annotationType": "OTHER",
+      "annotator": "Tool: waybill-0.4.0",
+      "comment": "k8s_cluster=prod-eu-1"
+    },
+    {
+      "annotationDate": "2026-11-01T12:00:00Z",
+      "annotationType": "OTHER",
+      "annotator": "Tool: waybill-0.4.0",
+      "comment": "k8s_namespace=payments"
+    },
+    {
+      "annotationDate": "2026-11-01T12:00:00Z",
+      "annotationType": "OTHER",
+      "annotator": "Tool: waybill-0.4.0",
+      "comment": "k8s_workload_kind=Deployment"
+    },
+    {
+      "annotationDate": "2026-11-01T12:00:00Z",
+      "annotationType": "OTHER",
+      "annotator": "Tool: waybill-0.4.0",
+      "comment": "k8s_workload_name=checkout-api"
+    }
+  ],
+  "documentDescribes": ["SPDXRef-Image-alpine"],
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-Image-alpine",
+      "name": "alpine",
+      "versionInfo": "3.20",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:oci/alpine@sha256:0000000000000000000000000000000000000000000000000000000000000001?repository_url=index.docker.io/library/alpine&tag=3.20"
+        }
+      ],
+      "licenseDeclared": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-Package-musl",
+      "name": "musl",
+      "versionInfo": "1.2.5-r0",
+      "downloadLocation": "NOASSERTION",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:apk/alpine/musl@1.2.5-r0?arch=x86_64&distro=alpine-3.20"
+        }
+      ],
+      "licenseDeclared": "MIT"
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-Image-alpine",
+      "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-Package-musl"
+    }
+  ]
+}

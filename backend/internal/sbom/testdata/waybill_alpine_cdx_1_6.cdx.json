@@ -1,0 +1,54 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-01T12:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "waybill",
+          "version": "0.4.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "container",
+      "bom-ref": "pkg:oci/alpine@sha256:0000000000000000000000000000000000000000000000000000000000000001?repository_url=index.docker.io/library/alpine&tag=3.20",
+      "name": "alpine",
+      "version": "3.20",
+      "purl": "pkg:oci/alpine@sha256:0000000000000000000000000000000000000000000000000000000000000001?repository_url=index.docker.io/library/alpine&tag=3.20"
+    },
+    "properties": [
+      { "name": "k8s_cluster", "value": "prod-eu-1" },
+      { "name": "k8s_namespace", "value": "payments" },
+      { "name": "k8s_workload_kind", "value": "Deployment" },
+      { "name": "k8s_workload_name", "value": "checkout-api" },
+      { "name": "k8s_workload_uid", "value": "11111111-2222-3333-4444-555555555555" },
+      { "name": "image", "value": "index.docker.io/library/alpine:3.20@sha256:0000000000000000000000000000000000000000000000000000000000000001" }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:apk/alpine/musl@1.2.5-r0?arch=x86_64&distro=alpine-3.20",
+      "name": "musl",
+      "version": "1.2.5-r0",
+      "purl": "pkg:apk/alpine/musl@1.2.5-r0?arch=x86_64&distro=alpine-3.20",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "evidence": {
+        "occurrences": [{ "location": "/lib/apk/db/installed" }]
+      }
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:apk/alpine/busybox@1.36.1-r29?arch=x86_64&distro=alpine-3.20",
+      "name": "busybox",
+      "version": "1.36.1-r29",
+      "purl": "pkg:apk/alpine/busybox@1.36.1-r29?arch=x86_64&distro=alpine-3.20",
+      "licenses": [{ "license": { "id": "GPL-2.0-only" } }]
+    }
+  ]
+}
