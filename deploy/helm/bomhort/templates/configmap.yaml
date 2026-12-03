@@ -67,6 +67,9 @@ data:
   EXCEPTIONS_FILE: {{ include "bomhort.licenseExceptions.file" . | quote }}
   EXCEPTIONS_SOURCE: {{ include "bomhort.licenseExceptions.source" . | quote }}
   EXCEPTIONS_REFRESH_INTERVAL: {{ include "bomhort.licenseExceptions.refreshInterval" . | quote }}
+  PRIVATE_VULNERABILITIES_FILE: {{ include "bomhort.privateVulnerabilities.file" . | quote }}
+  PRIVATE_VULNERABILITIES_SOURCE: {{ include "bomhort.privateVulnerabilities.source" . | quote }}
+  PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: {{ include "bomhort.privateVulnerabilities.refreshInterval" . | quote }}
   {{- /* projectGroups may be absent on `helm upgrade --reuse-values` from a
        chart that predates it; treat that as disabled (automatic grouping
        still works without a mapping file). */}}
@@ -93,6 +96,12 @@ data:
   ORIGINAL_STORE_FS_PATH: {{ .fs.mountPath | quote }}
   {{- end }}
   {{- end }}
+  {{- $cors := .Values.apiGateway.cors | default dict }}
+  CORS_ALLOWED_ORIGINS: {{ if hasKey $cors "allowedOrigins" }}{{ $cors.allowedOrigins | quote }}{{ else }}"*"{{ end }}
+  CORS_ALLOWED_METHODS: {{ if hasKey $cors "allowedMethods" }}{{ $cors.allowedMethods | quote }}{{ else }}""{{ end }}
+  CORS_ALLOWED_HEADERS: {{ if hasKey $cors "allowedHeaders" }}{{ $cors.allowedHeaders | quote }}{{ else }}""{{ end }}
+  CORS_ALLOW_CREDENTIALS: {{ if hasKey $cors "allowCredentials" }}{{ $cors.allowCredentials | quote }}{{ else }}"false"{{ end }}
+  CORS_MAX_AGE: {{ if hasKey $cors "maxAge" }}{{ $cors.maxAge | quote }}{{ else }}"86400"{{ end }}
   {{- if .Values.s3.buckets }}
   {{- if kindIs "string" .Values.s3.buckets }}
   S3_BUCKETS: {{ .Values.s3.buckets | quote }}

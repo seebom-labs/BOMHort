@@ -99,9 +99,14 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 	}
 }
 
+// vulnLister queries paginated vulnerability listings.
+type vulnLister interface {
+	QueryVulnerabilities(ctx context.Context, page, pageSize uint64, scope string, filter clickhouse.VulnFilter) (*dto.PaginatedResponse[dto.VulnerabilityListItem], error)
+}
+
 // vulnListHandler serves a paginated vulnerability listing; preset pins the
 // filter dimension taken from the URL path (cluster or namespace routes).
-func vulnListHandler(chClient *clickhouse.Client, filter vulnFilterFunc, preset func(r *http.Request, f *clickhouse.VulnFilter) string) http.HandlerFunc {
+func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *http.Request, f *clickhouse.VulnFilter) string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		page := parseUint64(r.URL.Query().Get("page"), 1)
 		pageSize := clampPageSize(parseUint64(r.URL.Query().Get("page_size"), 50))
@@ -120,9 +125,15 @@ func vulnListHandler(chClient *clickhouse.Client, filter vulnFilterFunc, preset 
 			writeError(w, http.StatusBadRequest, invalidExploitMsg)
 			return
 		}
+		source, ok := parseSource(r.URL.Query().Get("source"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
+		f.Source = source
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest
@@ -201,6 +212,74 @@ func onlyExploitable(items []dto.VulnerabilityListItem) []dto.VulnerabilityListI
 	return out
 }
 
+// onlySource keeps the findings matching the given advisory source, for
+// listings assembled in full before they are returned.
+func onlySource(items []dto.VulnerabilityListItem, source string) []dto.VulnerabilityListItem {
+	if source == "" {
+		return items
+	}
+	out := make([]dto.VulnerabilityListItem, 0, len(items))
+	for _, it := range items {
+		if strings.EqualFold(it.AdvisorySource, source) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// sbomVulnQuerier loads findings for one SBOM.
+type sbomVulnQuerier interface {
+	QuerySBOMVulnerabilities(ctx context.Context, sbomID, scope, reachability, cwe string) ([]dto.VulnerabilityListItem, error)
+}
+
+// sbomVulnerabilitiesHandler serves findings for a specific SBOM with optional
+// scope, reachability, exploit, CWE and advisory source filtering.
+func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sbomID := r.PathValue("id")
+		if !isValidUUID(sbomID) {
+			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
+			return
+		}
+		scope, ok := parseScope(r.URL.Query().Get("scope"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
+			return
+		}
+		reachability, ok := parseReachability(r.URL.Query().Get("reachability"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid reachability (expected reachable, not_reachable, or unknown)")
+			return
+		}
+		exploitOnly, ok := parseExploit(r.URL.Query().Get("exploit"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidExploitMsg)
+			return
+		}
+		cwe, ok := parseCWE(r.URL.Query().Get("cwe"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)")
+			return
+		}
+		source, ok := parseSource(r.URL.Query().Get("source"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
+			return
+		}
+		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
+		if err != nil {
+			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
+			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM vulnerabilities")
+			return
+		}
+		if exploitOnly {
+			vulns = onlyExploitable(vulns)
+		}
+		vulns = onlySource(vulns, source)
+		writeJSON(w, http.StatusOK, vulns)
+	}
+}
+
 // parseCWE validates and normalises the ?cwe= parameter (#409): one weakness
 // class, case-insensitive, stored as CWE-<number> — the form ExtractCWEs
 // writes and the SQL backfill kept from the OSV records.
@@ -223,4 +302,21 @@ func parseCWE(raw string) (string, bool) {
 		}
 	}
 	return upper, true
+}
+
+// parseSource validates the optional ?source= filter ("private", "osv", or feed name).
+func parseSource(raw string) (string, bool) {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	if raw == "" {
+		return "", true
+	}
+	if len(raw) > 64 {
+		return "", false
+	}
+	for _, r := range raw {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '_' && r != '.' {
+			return "", false
+		}
+	}
+	return raw, true
 }
