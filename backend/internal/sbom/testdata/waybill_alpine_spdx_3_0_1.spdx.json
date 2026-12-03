@@ -1,0 +1,44 @@
+{
+  "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+  "@graph": [
+    {
+      "type": "CreationInfo",
+      "@id": "_:creationInfo_0",
+      "specVersion": "3.0.1",
+      "created": "2026-11-01T12:00:00Z",
+      "createdBy": ["urn:spdx:agent:waybill"]
+    },
+    {
+      "type": "SpdxDocument",
+      "spdxId": "urn:spdx:doc:alpine-3.20",
+      "creationInfo": "_:creationInfo_0",
+      "name": "alpine-3.20",
+      "rootElement": ["urn:spdx:pkg:alpine"],
+      "externalIdentifier": [
+        {
+          "type": "ExternalIdentifier",
+          "externalIdentifierType": "other",
+          "identifier": "k8s_cluster=prod-eu-1",
+          "identifierLocator": ["urn:k8s:cluster:prod-eu-1"]
+        }
+      ]
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "urn:spdx:pkg:alpine",
+      "creationInfo": "_:creationInfo_0",
+      "name": "alpine",
+      "software_packageVersion": "3.20",
+      "software_packageUrl": "pkg:oci/alpine@sha256:0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "urn:spdx:pkg:musl",
+      "creationInfo": "_:creationInfo_0",
+      "name": "musl",
+      "software_packageVersion": "1.2.5-r0",
+      "software_packageUrl": "pkg:apk/alpine/musl@1.2.5-r0?arch=x86_64&distro=alpine-3.20",
+      "software_copyrightText": "MIT"
+    }
+  ]
+}
