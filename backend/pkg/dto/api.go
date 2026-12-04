@@ -213,6 +213,18 @@ type VulnerabilityListItem struct {
 	ExploitAvailable bool         `json:"exploit_available"`
 	ExploitSources   []string     `json:"exploit_sources,omitempty"`
 	Exploits         []ExploitRef `json:"exploits,omitempty"`
+
+	// SSVC decision points from CVEProject/cvelistV5 CISA ADP (#527).
+	SSVCExploitation    string `json:"ssvc_exploitation,omitempty"`
+	SSVCAutomatable     string `json:"ssvc_automatable,omitempty"`
+	SSVCTechnicalImpact string `json:"ssvc_technical_impact,omitempty"`
+	SSVCTimestamp       string `json:"ssvc_timestamp,omitempty"`
+
+	// CVSS score/vector/version with fallback order OSV -> CNA -> ADP (#527, #408).
+	CVSSScore   float32 `json:"cvss_score,omitempty"`
+	CVSSVector  string  `json:"cvss_vector,omitempty"`
+	CVSSVersion string  `json:"cvss_version,omitempty"`
+	CVSSSource  string  `json:"cvss_source,omitempty"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).

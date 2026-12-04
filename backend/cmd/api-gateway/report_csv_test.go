@@ -66,6 +66,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			Reachability:                "not_reachable", EvidenceSource: "govulncheck v1.1.3",
 			EvidenceRef: "job-42", EvidenceAt: "2026-05-15T01:00:00Z",
 			ExploitAvailable: true, ExploitSources: []string{"nuclei", "exploitdb"},
+			SSVCExploitation: "active", SSVCAutomatable: "yes", SSVCTechnicalImpact: "total", SSVCTimestamp: "2026-05-15T01:30:00Z",
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
 	}}
@@ -102,6 +103,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"etcd.spdx.json", "2026-05-15T00:00:00Z", "direct", "1", "not_affected",
 		"not_reachable", "govulncheck v1.1.3", "job-42", "2026-05-15T01:00:00Z",
 		"true", "nuclei;exploitdb",
+		"active", "yes", "total", "2026-05-15T01:30:00Z",
 		"Upgrade to v0.33.0; then re-scan the fleet.\nFull plan follows.", "2026-05-15T02:00:00Z",
 		"Example Org Security Team"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
