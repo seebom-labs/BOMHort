@@ -144,11 +144,17 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 			writeError(w, http.StatusBadRequest, invalidStatusMsg)
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid ssvc_exploitation (expected active, poc, none, or unreported)")
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
 		f.Status = remStatus
+		f.SSVCExploitation = ssvcExp
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest
@@ -286,6 +292,11 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, optStatus, optMsg)
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid ssvc_exploitation (expected active, poc, none, or unreported)")
+			return
+		}
 		vulns, err := querier.QuerySBOMVulnerabilitiesWithOptions(r.Context(), sbomID, scope, reachability, cwe, opts)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
@@ -296,6 +307,7 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			vulns = onlyExploitable(vulns)
 		}
 		vulns = onlySource(vulns, source)
+		vulns = onlySSVCExploitation(vulns, ssvcExp)
 		writeJSON(w, http.StatusOK, vulns)
 	}
 }
@@ -371,6 +383,16 @@ func parseVulnSort(raw string) (string, bool) {
 	}
 }
 
+func parseSSVCExploitation(raw string) (string, bool) {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	switch raw {
+	case "", "active", "poc", "none", "unreported":
+		return raw, true
+	default:
+		return "", false
+	}
+}
+
 const invalidKEVMsg = "Invalid kev (expected true or false)"
 
 type kevStatusQuerier interface {
@@ -419,4 +441,23 @@ func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, str
 	opts.Sort = sortBy
 	opts.KEVOnly = kevOnly
 	return opts, 0, ""
+}
+
+func onlySSVCExploitation(items []dto.VulnerabilityListItem, val string) []dto.VulnerabilityListItem {
+	if val == "" {
+		return items
+	}
+	out := make([]dto.VulnerabilityListItem, 0, len(items))
+	for _, it := range items {
+		if val == "unreported" {
+			if it.SSVCExploitation == "" || strings.EqualFold(it.SSVCExploitation, "unreported") {
+				out = append(out, it)
+			}
+			continue
+		}
+		if strings.EqualFold(it.SSVCExploitation, val) {
+			out = append(out, it)
+		}
+	}
+	return out
 }

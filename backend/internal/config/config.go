@@ -147,6 +147,10 @@ type Config struct {
 	SkipEPSS    bool
 	EPSSFeedURL string
 
+	// CVEList (CVEProject/cvelistV5) enrichment (cve-refresher).
+	SkipCVEList   bool
+	CVEListSource string
+
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
 	DedupByImageDigest        bool     // Reuse existing image SBOMs when ?image= is supplied
@@ -428,6 +432,9 @@ func Load() (*Config, error) {
 		// reorder every finding listing sorted by EPSS.
 		return nil, fmt.Errorf("invalid EPSS_FEED_URL (want an https:// or file:// URL)")
 	}
+
+	cfg.SkipCVEList = getEnvBool("SKIP_CVELIST", false)
+	cfg.CVEListSource = strings.TrimSpace(getEnv("CVELIST_SOURCE", ""))
 
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:

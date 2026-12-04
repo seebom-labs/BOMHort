@@ -465,6 +465,8 @@ type VulnFilter struct {
 	// Status filters findings by derived remediation_status (#411):
 	// open, in_progress, mitigated, fixed, not_affected, or overdue.
 	Status string
+	// SSVCExploitation (?ssvc_exploitation=active) filters findings by CISA ADP SSVC exploitation value (#527).
+	SSVCExploitation string
 }
 
 // VulnListOptions carries optional CVSS and KEV filtering and ordering for
@@ -553,6 +555,12 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 	}
 	if f.KEVOnly {
 		preds = append(preds, kevPredicate)
+	}
+	if f.SSVCExploitation == "unreported" {
+		preds = append(preds, ssvcUnreportedPredicate)
+	} else if f.SSVCExploitation != "" {
+		preds = append(preds, ssvcPredicate)
+		args = append(args, f.SSVCExploitation, f.SSVCExploitation)
 	}
 	if len(preds) == 0 {
 		return "", nil
@@ -772,6 +780,10 @@ func (cur *VulnerabilityCursor) fill() bool {
 			return false
 		}
 		attachKEV(cur.buf, cur.kevEntries)
+		if err := cur.c.enrichCVERecords(cur.ctx, cur.buf); err != nil {
+			cur.err = err
+			return false
+		}
 	}
 	return true
 }
@@ -864,6 +876,9 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		return nil, err
 	}
 	if err := c.enrichKEV(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
 		return nil, err
 	}
 
