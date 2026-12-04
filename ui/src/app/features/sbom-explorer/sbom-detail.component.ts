@@ -52,10 +52,15 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
         <span *ngIf="detail.source_ref" class="source-ref" title="Source ref (branch, tag or commit)">@ {{ detail.source_ref }}</span>
       </div>
 
-      <div class="image-row" *ngIf="detail.image_ref || detail.image_digest">
-        <span class="image-label">Image:</span>
+      <div class="image-row" *ngIf="detail.image_ref || detail.image_digest || detail.attestation_predicate">
+        <span class="image-label" *ngIf="detail.image_ref || detail.image_digest">Image:</span>
         <span *ngIf="detail.image_ref" class="image-ref">{{ detail.image_ref }}</span>
         <code *ngIf="detail.image_digest" class="image-digest" [title]="detail.image_digest">{{ detail.image_digest }}</code>
+        <span *ngIf="detail.attestation_predicate" class="att-predicate" title="Attestation predicateType">{{ detail.attestation_predicate }}</span>
+        <span *ngIf="detail.builder_id" class="att-builder" title="SLSA builder ID">Builder: {{ detail.builder_id }}</span>
+        <span *ngIf="detail.attestation_predicate" class="att-badge" [class.att-verified]="detail.attestation_verified">
+          {{ detail.attestation_verified ? 'Verified' : 'Unverified' }}
+        </span>
       </div>
 
       <div class="stats-row">
@@ -324,6 +329,9 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
       background: var(--bg); border: 1px solid var(--border); border-radius: 2px;
       padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
+    .att-predicate, .att-builder { font-size: 0.72rem; color: var(--text-secondary); }
+    .att-badge { padding: 1px 6px; border-radius: 3px; font-size: 0.68rem; font-weight: 600; background: var(--severity-medium-bg, rgba(234, 179, 8, 0.14)); color: var(--severity-medium, #b45309); }
+    .att-badge.att-verified { background: var(--severity-low-bg, rgba(22, 163, 74, 0.14)); color: var(--severity-low, #15803d); }
     .stats-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
     .stat { background: var(--surface-alt); padding: 6px 14px; border-radius: 2px; font-size: 0.8rem; border: 1px solid var(--border); }
     .stat.quality.good { border-color: var(--status-success); color: var(--status-success); }

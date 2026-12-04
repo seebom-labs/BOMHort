@@ -100,6 +100,10 @@ func Parse(r io.Reader, sourceFile, sha256Hash string) (*ParseResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	var probe formatProbe
+	if json.Unmarshal(data, &probe) == nil && probe.PredicateType != "" {
+		result.SBOM.AttestationPredicate = probe.PredicateType
+	}
 	normalizeNPMIdentities(&result.Packages)
 	assignDepths(&result.Packages)
 	result.SBOM.QualityScore, result.SBOM.QualityFlags = EvaluateQuality(&result.SBOM, &result.Packages)
