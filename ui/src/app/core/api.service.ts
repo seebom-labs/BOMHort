@@ -168,6 +168,25 @@ export class ApiService {
     return `${this.baseUrl}/reports/vulnerabilities?${params.toString()}`;
   }
 
+  complianceReportUrl(owner: OwnerFilter = {}): string {
+    const params = ownerParams(owner).set('format', 'csv');
+    return `${this.baseUrl}/reports/compliance?${params.toString()}`;
+  }
+
+  sbomInventoryReportUrl(owner: OwnerFilter = {}): string {
+    const params = ownerParams(owner).set('format', 'csv');
+    return `${this.baseUrl}/reports/sbom-inventory?${params.toString()}`;
+  }
+
+  auditBundleReportUrl(scope = '', owner: OwnerFilter = {}): string {
+    let params = ownerParams(owner);
+    if (scope) {
+      params = params.set('scope', scope);
+    }
+    const qs = params.toString();
+    return qs ? `${this.baseUrl}/reports/bundle?${qs}` : `${this.baseUrl}/reports/bundle`;
+  }
+
   getVulnerabilities(page = 1, pageSize = 50, scope = '', owner: VulnListFilter = {}, reachability = ''): Observable<PaginatedResponse<VulnerabilityListItem>> {
     let params = ownerParams(owner)
       .set('page', page.toString())

@@ -31,6 +31,8 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
             </select>
           </label>
         }
+        <a class="export-btn" [href]="auditBundleUrl" download
+           title="Download auditor report bundle (ZIP with vulnerabilities, compliance, SBOM inventory, and manifest)">Export Audit Bundle</a>
       </header>
 
       <section class="description-banner">
@@ -167,7 +169,9 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
   `,
   styles: [`
     .dashboard { padding: 24px; max-width: 1400px; margin: 0 auto; }
-    .dash-header { margin-bottom: 24px; }
+    .dash-header { margin-bottom: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .export-btn { margin-left: auto; padding: 5px 10px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.78rem; color: var(--text); text-decoration: none; white-space: nowrap; }
+    .export-btn:hover { background: var(--surface-hover, rgba(128,128,128,0.08)); }
     .dash-header h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
     .subtitle { margin-top: 2px; color: var(--text-secondary); font-size: 0.8rem; }
     .cluster-filter { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.75rem; color: var(--text-secondary); }
@@ -288,6 +292,10 @@ export class DashboardComponent implements OnInit {
   dashSubtitle = '';
   dashDescription = '';
   dashDisclaimer = '';
+
+  get auditBundleUrl(): string {
+    return this.api.auditBundleReportUrl('', this.cluster ? { cluster: this.cluster } : {});
+  }
 
   constructor(
     private readonly api: ApiService,
