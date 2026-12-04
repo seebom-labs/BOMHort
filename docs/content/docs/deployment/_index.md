@@ -891,6 +891,27 @@ Only the gateway is limited. The parsing workers, the CVE refresher and the migr
 
 Outside Helm, set `CLICKHOUSE_MAX_EXECUTION_TIME`, `CLICKHOUSE_MAX_MEMORY_USAGE` and `CLICKHOUSE_MAX_THREADS` on the gateway only. An invalid or negative value stops the gateway at startup.
 
+### CORS configuration {#cors-configuration}
+
+When accessing the API Gateway directly from web applications on different origins (e.g. custom dashboards, external portals), configure Cross-Origin Resource Sharing (CORS):
+
+```yaml
+apiGateway:
+  cors:
+    allowedOrigins: "https://dashboard.example.com"  # default: "*"
+    allowedMethods: ""                               # default: route-scoped (GET, HEAD, OPTIONS, POST on upload/evidence, PATCH on /api/v1/sboms/{id})
+    allowedHeaders: ""                               # default: Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref
+    allowCredentials: false                          # default: false
+    maxAge: 86400                                    # preflight cache duration in seconds (0 disables caching, default: 86400)
+```
+
+Outside Helm (Docker Compose or bare metal), set the corresponding environment variables:
+- `CORS_ALLOWED_ORIGINS` (default `*`): Comma-separated list of allowed origins.
+- `CORS_ALLOWED_METHODS` (default route-scoped): Comma-separated list of allowed HTTP methods (`GET, POST, PATCH, OPTIONS`). Setting this overrides the route-scoped defaults globally.
+- `CORS_ALLOWED_HEADERS` (default standard headers): Comma-separated list of allowed request headers. Setting this overrides the standard defaults globally.
+- `CORS_ALLOW_CREDENTIALS` (default `false`): When `true`, emits `Access-Control-Allow-Credentials: true` for matched origins. Note: browsers disallow credentials with wildcard (`*`) origins.
+- `CORS_MAX_AGE` (default `86400`): Seconds browsers may cache preflight responses. Setting `0` disables preflight caching.
+
 ---
 
 ## 8. GitHub Token (License Resolution)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
+	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
 )
 
 // osvChunkSize is the most PURLs one /v1/querybatch request takes.
@@ -46,6 +47,9 @@ func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.
 		for j, qr := range resp.Results {
 			if j >= len(chunk) {
 				break
+			}
+			if chunk[j] == "" {
+				continue
 			}
 			for _, v := range qr.Vulns {
 				discovered = append(discovered, vulnPURL{id: v.ID, purl: chunk[j]})
@@ -111,6 +115,34 @@ func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.
 			return nil, fmt.Errorf("OSV snapshot severity lookup: %w", err)
 		}
 		log.Printf("  WARNING: severity lookup for advisory-feed findings failed: %v", err)
+	}
+	return findings, nil
+}
+
+// evaluateWorkerVulnerabilities resolves the private vulnerability index from
+// privateVulns and evaluates both public OSV and private findings. strict is
+// passed to scanVulnerabilities.
+func evaluateWorkerVulnerabilities(ctx context.Context, skipOSV bool, src vulnSource, matcher *advisory.Matcher, privateVulns func() *privatevuln.Index, purls []string, strict bool) ([]advisory.Finding, error) {
+	var pvtIdx *privatevuln.Index
+	if privateVulns != nil {
+		pvtIdx = privateVulns()
+	}
+	return collectVulnerabilityFindings(ctx, skipOSV, src, matcher, pvtIdx, purls, strict)
+}
+
+// collectVulnerabilityFindings gathers public OSV and advisory-feed findings
+// (unless skipOSV is set) and always merges active private vulnerability advisories.
+func collectVulnerabilityFindings(ctx context.Context, skipOSV bool, src vulnSource, matcher *advisory.Matcher, pvtIdx *privatevuln.Index, purls []string, strict bool) ([]advisory.Finding, error) {
+	var findings []advisory.Finding
+	if !skipOSV {
+		var err error
+		findings, err = scanVulnerabilities(ctx, src, matcher, purls, strict)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if pvtIdx != nil {
+		findings = append(findings, pvtIdx.Match(purls)...)
 	}
 	return findings, nil
 }

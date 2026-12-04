@@ -717,6 +717,7 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 | `reachability` | string | all | Filter by reachability evidence: `reachable`, `not_reachable`, or `unknown` (#535) |
 | `exploit` | string | all | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
+| `source` | string | all | Filter by advisory source: `private`, `osv`, or an advisory feed name |
 
 **Response:** `200 OK`
 ```json
@@ -933,6 +934,7 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `reachability` | string | all | Filter by reachability evidence: `reachable`, `not_reachable`, or `unknown` (#535) |
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
+| `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 
 The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
 
@@ -1045,6 +1047,7 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `reachability` | string | all | Filter by reachability evidence: `reachable`, `not_reachable`, or `unknown` (#535) |
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
+| `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 
 The ownership filters work as on the JSON listing.
 
@@ -1361,7 +1364,7 @@ One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
 among all statements scoped to any of the project's SBOMs that cover the pair,
 the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=` and `?exploit=available` like `GET /api/v1/vulnerabilities`.
+project's SBOMs. Accepts `?scope=`, `?exploit=available`, and `?source=` (e.g. `private` or `osv`) like `GET /api/v1/vulnerabilities`.
 
 ### `GET /api/v1/projects/{name}/packages`
 
@@ -1517,6 +1520,59 @@ outage keeps serving it. Missing optional files return an empty document. An
 existing empty primary file takes precedence over any fallback file. Stored
 compliance results follow configuration changes automatically: the workers
 re-check them in the background ([Retroactive application](/docs/license-exceptions/#retroactive-application)).
+
+### `GET /api/v1/private-vulnerabilities`
+
+Configured active private vulnerability advisories (read-only, loaded from the configured
+`PRIVATE_VULNERABILITIES_FILE` or `PRIVATE_VULNERABILITIES_SOURCE` in OSV schema and
+reloaded every `PRIVATE_VULNERABILITIES_REFRESH_INTERVAL`).
+
+Advisory entries use the OSV format with IDs matching `^[A-Za-z0-9._-]{1,100}$` (e.g.
+`BOMHORT-2024-001`, `ORG-SEC-123`) and never public OSV prefixes such as `CVE-`, `GHSA-`,
+`PYSEC-`, `GO-`, `RUSTSEC-`, `MAL-`, or `DSA-`. Entries with `withdrawn` set are excluded
+from active evaluation and from this endpoint. Both `parsing-worker` (even when `SKIP_OSV=true`)
+and `cve-refresher` evaluate private advisories; `cve-refresher` closes removed or withdrawn
+findings (including when the local file is removed) and propagates summary, severity, fixed
+version, and alias updates.
+
+**Response:** `200 OK`
+```json
+[
+  {
+    "id": "BOMHORT-2024-001",
+    "summary": "Internal flaw in custom authentication middleware",
+    "details": "A timing vulnerability exists in internal token verification.",
+    "references": [
+      {
+        "type": "ADVISORY",
+        "url": "https://security.example.com/advisories/BOMHORT-2024-001"
+      }
+    ],
+    "affected": [
+      {
+        "package": {
+          "name": "internal-auth",
+          "ecosystem": "npm",
+          "purl": "pkg:npm/internal-auth"
+        },
+        "ranges": [
+          {
+            "type": "SEMVER",
+            "events": [
+              {"introduced": "0"},
+              {"fixed": "2.1.0"}
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]
+```
+
+**Configuration errors:** `500 Internal Server Error` when the configured
+private-vulnerabilities document is invalid or malformed (even if an earlier
+version loaded); `503 Service Unavailable` when no valid version has been read yet.
 
 ### `GET /api/v1/license-policy`
 
@@ -2096,12 +2152,21 @@ All responses include:
 
 ## CORS
 
-Configured via `CORS_ALLOWED_ORIGINS` environment variable.
+Configured via environment variables for cross-origin web clients and dashboards (#136):
 
-- Default: `*` (development)
-- Production: Set to your frontend domain(s)
-- Allowed methods: `GET`, `OPTIONS` on every endpoint; `POST` is additionally advertised only on [`/api/v1/sboms/upload`](#post-apiv1sbomsupload)
-- Allowed headers: `Content-Type`, `Authorization`, `X-Service-Token`, `X-API-Key`, `X-Filename`
+| Environment Variable | Default | Description |
+|---|---|---|
+| `CORS_ALLOWED_ORIGINS` | `*` | Comma-separated list of allowed origins (e.g. `https://dashboard.example.com`). Set to specific origins in production. |
+| `CORS_ALLOWED_METHODS` | _(route defaults)_ | Comma-separated allowed HTTP methods (e.g. `GET,POST,PATCH,OPTIONS`). When unset, defaults to route-scoped methods: `GET, HEAD, OPTIONS`, with `POST` on upload/evidence endpoints and `PATCH` on `/api/v1/sboms/{id}`. Setting this replaces the defaults globally across all routes. |
+| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
+| `CORS_ALLOW_CREDENTIALS` | `false` | When `true`, emits `Access-Control-Allow-Credentials: true` for matched origins. Per W3C CORS specifications, credentials are never sent with wildcard `*` origins. |
+| `CORS_MAX_AGE` | `86400` | Preflight cache duration in seconds (`Access-Control-Max-Age`). Set to `0` to disable preflight caching. |
+
+{{% alert title="Important" color="info" %}}
+Configuring `CORS_ALLOWED_METHODS` or `CORS_ALLOWED_HEADERS` **replaces** the built-in defaults globally rather than appending to them:
+- If `CORS_ALLOWED_METHODS` is set to `GET,POST,OPTIONS`, browser `PATCH` requests to `/api/v1/sboms/{id}` will be blocked by CORS preflight. Include `PATCH` if browser clients need to update SBOM metadata.
+- If `CORS_ALLOWED_HEADERS` is configured with a custom header list that omits `X-API-Key` or `Authorization`, authenticated browser requests using those headers will be rejected during preflight.
+{{% /alert %}}
 
 ---
 

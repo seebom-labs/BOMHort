@@ -383,6 +383,23 @@ licenseExceptions:
   # rules are then read once at startup.
   refreshInterval: 60s
 
+# Private vulnerability advisories in OSV schema (#515).
+privateVulnerabilities:
+  enabled: true
+  # File the pods read inside a directory of its own.
+  mountPath: /data/config/private-vulnerabilities/private-vulnerabilities.json
+  # Array of OSV VulnEntry objects (YAML list or JSON string). Leave empty when using existingConfigMap or source.
+  custom: ""
+  # Name of a ConfigMap managed outside the chart. Mutually exclusive with custom and source.
+  existingConfigMap: ""
+  existingConfigMapKey: private-vulnerabilities.json
+  # Read from an https:// URL or s3://bucket/key URI. Mutually exclusive with custom and existingConfigMap.
+  source: ""
+  sourceTokenSecret:
+    name: ""
+    key: token
+  refreshInterval: 60s
+
 # License policy – defines permissive/copyleft classification (ConfigMap, read-only)
 licensePolicy:
   enabled: true
@@ -493,6 +510,13 @@ apiGateway:
   # Reuse parsed SBOM data for repeated image digests (#457). Uploads must
   # provide ?image=<ref>@sha256:<digest>; disabled by default.
   dedupByImageDigest: false
+  # CORS configuration (#136) for cross-origin browser requests.
+  cors:
+    allowedOrigins: "*"
+    allowedMethods: ""
+    allowedHeaders: ""
+    allowCredentials: false
+    maxAge: 86400
   # Per-query ClickHouse limits for the API gateway only (#344-I), sent as
   # session settings with every query. One heavy interactive query should
   # fail on its own instead of starving every other page and the ingestion

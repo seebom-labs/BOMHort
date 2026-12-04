@@ -202,25 +202,30 @@ type Event struct {
 // PURLs are sent in chunks of maxBatchSize to respect API limits.
 // Includes rate limiting and exponential backoff retry for transient errors.
 // NOTE: The batch endpoint returns minimal data (id + modified only).
+// The returned Results slice preserves 1:1 positional alignment with the input
+// purls slice, even if some input PURLs are empty strings.
 // Use HydrateVulns() to fetch full details (severity, affected, etc.).
 func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse, error) {
 	if len(purls) == 0 {
 		return &BatchResponse{}, nil
 	}
 
-	// Build the batch request.
+	// Build the batch request while tracking non-empty query indices so that
+	// the returned Results slice maintains 1:1 positional alignment with purls.
 	queries := make([]BatchQuery, 0, len(purls))
-	for _, purl := range purls {
+	nonEmptyIndices := make([]int, 0, len(purls))
+	for idx, purl := range purls {
 		if purl == "" {
 			continue
 		}
+		nonEmptyIndices = append(nonEmptyIndices, idx)
 		queries = append(queries, BatchQuery{
 			Package: PackageQuery{PURL: purl},
 		})
 	}
 
 	if len(queries) == 0 {
-		return &BatchResponse{}, nil
+		return &BatchResponse{Results: make([]QueryResult, len(purls))}, nil
 	}
 
 	req := BatchRequest{Queries: queries}
@@ -274,7 +279,20 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 				return nil, fmt.Errorf("failed to decode OSV response: %w", decErr)
 			}
 			resp.Body.Close()
-			return &batchResp, nil
+
+			if len(nonEmptyIndices) == len(purls) {
+				return &batchResp, nil
+			}
+
+			// Map query results back to original positional indices so that
+			// the returned Results slice maintains 1:1 positional alignment with purls.
+			results := make([]QueryResult, len(purls))
+			for i, qr := range batchResp.Results {
+				if i < len(nonEmptyIndices) {
+					results[nonEmptyIndices[i]] = qr
+				}
+			}
+			return &BatchResponse{Results: results}, nil
 		}
 
 		respBody, _ := io.ReadAll(resp.Body)
