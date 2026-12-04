@@ -223,7 +223,7 @@ func TestDocsScannerConformanceInSync(t *testing.T) {
 			}
 			upload := func(value string) (int, int) {
 				store := &fakeUploadStore{}
-				h := authMiddleware(true, false, serviceToken, []string{apiKey}, localUploadHandler(testUploadConfig(t), store))
+				h := authMiddleware(true, false, serviceToken, []string{apiKey}, nil, localUploadHandler(testUploadConfig(t), store))
 				req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload", bytes.NewReader([]byte(`{"spdxVersion":"SPDX-2.3"}`)))
 				req.Header.Set("X-Filename", conformanceSample["X-Filename"].value)
 				if value != "" {
