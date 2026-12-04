@@ -95,6 +95,12 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     expect(client.getSbomDownloadUrl('abc')).toBe(service.getSbomDownloadUrl('abc'));
     expect(client.vulnerabilityReportUrl('direct')).toBe(service.vulnerabilityReportUrl('direct'));
     expect(client.vulnerabilityReportUrl()).toBe(service.vulnerabilityReportUrl());
+    expect(client.complianceReportUrl({ cluster: 'prod' })).toBe(service.complianceReportUrl({ cluster: 'prod' }));
+    expect(client.complianceReportUrl()).toBe(service.complianceReportUrl());
+    expect(client.sbomInventoryReportUrl({ project: 'app' })).toBe(service.sbomInventoryReportUrl({ project: 'app' }));
+    expect(client.sbomInventoryReportUrl()).toBe(service.sbomInventoryReportUrl());
+    expect(client.auditBundleReportUrl('direct', { cluster: 'prod' })).toBe(service.auditBundleReportUrl('direct', { cluster: 'prod' }));
+    expect(client.auditBundleReportUrl()).toBe(service.auditBundleReportUrl());
     expect(client.getSbomNoticesUrl('abc')).toBe(service.getSbomNoticesUrl('abc'));
     expect(client.getProjectNoticesUrl('prj', 'v1')).toBe(service.getProjectNoticesUrl('prj', 'v1'));
     expect(client.getProjectNoticesUrl('prj')).toBe(service.getProjectNoticesUrl('prj'));
@@ -102,7 +108,16 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
 
   it('every ApiService method has a counterpart', () => {
     const own = Object.getOwnPropertyNames(ApiService.prototype).filter((n) => n !== 'constructor');
-    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl']);
+    const covered = new Set([
+      ...Object.keys(calls),
+      'getSbomDownloadUrl',
+      'vulnerabilityReportUrl',
+      'complianceReportUrl',
+      'sbomInventoryReportUrl',
+      'auditBundleReportUrl',
+      'getSbomNoticesUrl',
+      'getProjectNoticesUrl',
+    ]);
     expect(own.filter((n) => !covered.has(n))).toEqual([]);
     for (const n of own) expect(typeof (BomhortApiClient.prototype as never)[n]).toBe('function');
   });

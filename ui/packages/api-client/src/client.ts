@@ -228,6 +228,18 @@ export class BomhortApiClient {
     return `${this.baseUrl}/reports/vulnerabilities${query({ format: 'csv', scope, reachability, ...owner })}`;
   }
 
+  complianceReportUrl(owner: OwnerFilter = {}): string {
+    return `${this.baseUrl}/reports/compliance${query({ ...owner, format: 'csv' })}`;
+  }
+
+  sbomInventoryReportUrl(owner: OwnerFilter = {}): string {
+    return `${this.baseUrl}/reports/sbom-inventory${query({ ...owner, format: 'csv' })}`;
+  }
+
+  auditBundleReportUrl(scope = '', owner: OwnerFilter = {}): string {
+    return `${this.baseUrl}/reports/bundle${query({ ...owner, scope })}`;
+  }
+
   getVulnerabilities(page?: number, pageSize?: number, scope?: string, signal?: AbortSignal): Promise<PaginatedResponse<VulnerabilityListItem>>;
   getVulnerabilities(page?: number, pageSize?: number, scope?: string, origin?: string, signal?: AbortSignal): Promise<PaginatedResponse<VulnerabilityListItem>>;
   getVulnerabilities(page?: number, pageSize?: number, scope?: string, owner?: VulnListFilter, signal?: AbortSignal): Promise<PaginatedResponse<VulnerabilityListItem>>;

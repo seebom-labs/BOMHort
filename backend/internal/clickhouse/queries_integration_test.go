@@ -166,6 +166,8 @@ func TestQueriesExecute(t *testing.T) {
 		// License provenance (#439, migration 024) and the unapproved category.
 		{"QueryLicenseCompliance", func() error { _, err := c.QueryLicenseCompliance(ctx, ""); return err }},
 		{"QueryLicenseCompliance(license)", func() error { _, err := c.QueryLicenseCompliance(ctx, "MIT"); return err }},
+		{"QueryComplianceReport", func() error { _, err := c.QueryComplianceReport(ctx, VulnFilter{}); return err }},
+		{"QuerySBOMInventoryReport", func() error { _, err := c.QuerySBOMInventoryReport(ctx, VulnFilter{}); return err }},
 		{"QueryLicenseSources", func() error { _, err := c.QueryLicenseSources(ctx); return err }},
 		{"QueryProjectsWithLicenseViolations", func() error { _, err := c.QueryProjectsWithLicenseViolations(ctx, nil); return err }},
 		{"QueryProjectLicenseViolationSummaries", func() error { _, err := c.QueryProjectLicenseViolationSummaries(ctx, nil, ""); return err }},

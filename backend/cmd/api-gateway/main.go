@@ -336,6 +336,22 @@ func main() {
 		},
 		time.Now,
 	))
+	mux.HandleFunc("GET /api/v1/reports/compliance", complianceReportHandler(vulnFilter, chClient.QueryComplianceReport, time.Now))
+	mux.HandleFunc("GET /api/v1/reports/sbom-inventory", sbomInventoryReportHandler(vulnFilter, chClient.QuerySBOMInventoryReport, time.Now))
+	mux.HandleFunc("GET /api/v1/reports/bundle", auditBundleReportHandler(
+		vulnFilter,
+		func(ctx context.Context, scope string, f clickhouse.VulnFilter) (vulnerabilityRows, error) {
+			cur, err := chClient.StreamVulnerabilities(ctx, scope, f)
+			if err != nil {
+				return nil, err
+			}
+			return cur, nil
+		},
+		chClient.QueryComplianceReport,
+		chClient.QuerySBOMInventoryReport,
+		chClient.QueryLastRefreshTime,
+		time.Now,
+	))
 
 	// License compliance overview.
 	// ?license=<id> returns that one license with its affected_sboms; the
