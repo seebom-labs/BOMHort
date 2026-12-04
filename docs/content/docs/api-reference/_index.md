@@ -411,6 +411,8 @@ Unlike the bucket/directory ingestion path, the server cannot infer these from a
 
 With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, default `false`), an upload with `?image=<ref>@sha256:<digest>` returns `200` with `"duplicate": true` if the digest already exists for the same cluster/namespace/project. For a different ownership tuple, BOMHort clones the existing parsed SBOM data and returns `"reused": true`; the uploaded document is not stored or parsed again. If identical content is still queued but has not yet been ingested, the upload returns `409` and can be retried after ingestion.
 
+Sending an empty body with `?image=<ref>@sha256:<digest>` (or `?image=<ref>:<tag>`) fetches the SPDX or CycloneDX in-toto attestation directly from the OCI registry over HTTPS (referrers API or `.att` tag fallback) and enqueues it with `origin=registry`.
+
 **Errors:**
 - `400` — Missing `X-Filename` header, unsupported file extension, empty body, malformed image/source metadata, or content that fails validation (SBOM uploads must be a single well-formed JSON object; VEX uploads must be a valid OpenVEX document — see below)
 - `403` — `AUTH_ENABLED` is not `true` on this instance

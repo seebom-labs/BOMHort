@@ -328,11 +328,13 @@ func (c *Client) resolvePackagesByLicense(ctx context.Context, sbomID string) (m
 func (c *Client) QuerySBOMDetail(ctx context.Context, sbomID string) (*dto.SBOMDetail, error) {
 	var detail dto.SBOMDetail
 	var ingestedAt time.Time
+	var attested uint8
 
 	err := c.Conn.QueryRow(ctx, `
 		SELECT
 			s.sbom_id, s.source_file, s.spdx_version, s.document_name, s.document_version, s.ingested_at,
 			s.source_repo, s.source_ref, s.image_ref, s.image_digest,
+			s.attestation_predicate, s.builder_id, s.attestation_verified,
 			s.cluster, s.namespace, s.project, s.origin,
 			ifNull(p.pkg_count, 0) AS package_count,
 			s.quality_score, s.quality_flags
@@ -347,6 +349,7 @@ func (c *Client) QuerySBOMDetail(ctx context.Context, sbomID string) (*dto.SBOMD
 		&detail.SBOMID, &detail.SourceFile, &detail.SPDXVersion,
 		&detail.DocumentName, &detail.DocumentVersion, &ingestedAt,
 		&detail.SourceRepo, &detail.SourceRef, &detail.ImageRef, &detail.ImageDigest,
+		&detail.AttestationPredicate, &detail.BuilderID, &attested,
 		&detail.Cluster, &detail.Namespace, &detail.Project, &detail.Origin,
 		&detail.PackageCount,
 		&detail.QualityScore, &detail.QualityFlags,
@@ -361,6 +364,7 @@ func (c *Client) QuerySBOMDetail(ctx context.Context, sbomID string) (*dto.SBOMD
 		return nil, fmt.Errorf("failed to query sbom detail for %s: %w", sbomID, err)
 	}
 	detail.IngestedAt = ingestedAt.Format(time.RFC3339)
+	detail.AttestationVerified = attested == 1
 
 	// Severity breakdown for this SBOM, split by dependency scope.
 	sevRows, err := c.Conn.Query(ctx,

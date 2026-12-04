@@ -19,6 +19,7 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 			creation_date, creator_tools, cluster, namespace, project,
 			source_repo, source_ref, document_version, tags,
 			parent, root_purl, supplier, origin, image_ref, image_digest,
+			attestation_predicate, builder_id, attestation_verified,
 			quality_score, quality_flags
 		)`)
 	if err != nil {
@@ -28,6 +29,11 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 	qualityFlags := sbom.QualityFlags
 	if qualityFlags == nil {
 		qualityFlags = []string{}
+	}
+
+	var verified uint8
+	if sbom.AttestationVerified {
+		verified = 1
 	}
 
 	if err := batch.Append(
@@ -53,6 +59,9 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 		sbom.Origin,
 		sbom.ImageRef,
 		sbom.ImageDigest,
+		sbom.AttestationPredicate,
+		sbom.BuilderID,
+		verified,
 		sbom.QualityScore,
 		qualityFlags,
 	); err != nil {

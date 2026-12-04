@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log"
 	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -12,6 +17,8 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
+	"github.com/seebom-labs/bomhort/backend/internal/ociregistry"
+	"github.com/seebom-labs/bomhort/backend/internal/origin"
 	"github.com/seebom-labs/bomhort/backend/internal/repo"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
@@ -129,6 +136,12 @@ func main() {
 	if cfg.HasS3Sources() {
 		s3Enqueued := ingestS3Buckets(ctx, cfg, chClient, known, &sbomCount)
 		totalEnqueued += s3Enqueued
+	}
+
+	// ── Source 3: OCI registry attestations ────────────────────────────
+	if len(cfg.IngestRegistryRefs) > 0 {
+		regEnqueued := ingestRegistryRefs(ctx, cfg, chClient, known, &sbomCount)
+		totalEnqueued += regEnqueued
 	}
 
 	if totalEnqueued == 0 {
@@ -384,4 +397,107 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 // isS3URI returns true if the source file path is an S3 URI.
 func isS3URI(sourceFile string) bool {
 	return strings.HasPrefix(sourceFile, "s3://")
+}
+
+func ingestRegistryRefs(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, known map[string]struct{}, sbomCount *int) int {
+	var s3c *s3client.Client
+	var pushBucket config.S3BucketConfig
+	useS3 := cfg.HasS3Sources()
+	if useS3 {
+		pushBucket = cfg.S3Buckets[0]
+		var err error
+		s3c, err = s3client.NewClient([]s3client.BucketConfig{{
+			Name:         pushBucket.Name,
+			Endpoint:     pushBucket.Endpoint,
+			Region:       pushBucket.Region,
+			AccessKey:    pushBucket.AccessKey,
+			SecretKey:    pushBucket.SecretKey,
+			Prefix:       pushBucket.Prefix,
+			UsePathStyle: pushBucket.UsePathStyle,
+			UseSSL:       pushBucket.UseSSL,
+			SkipScan:     pushBucket.SkipScan,
+		}})
+		if err != nil {
+			log.Printf("WARNING: Registry S3 client init failed: %v", err)
+			return 0
+		}
+	} else {
+		if cfg.SBOMDir == "" {
+			log.Println("Registry: neither S3 nor SBOM_DIR is configured, skipping registry ingestion")
+			return 0
+		}
+		regDir := filepath.Join(cfg.SBOMDir, "registry")
+		if err := os.MkdirAll(regDir, 0o755); err != nil {
+			log.Printf("WARNING: Registry mkdir %s: %v", regDir, err)
+			return 0
+		}
+	}
+
+	client := ociregistry.NewClient(nil)
+	var batch []models.IngestionJob
+	for _, ref := range cfg.IngestRegistryRefs {
+		if cfg.SBOMLimit > 0 && *sbomCount >= cfg.SBOMLimit {
+			log.Printf("Registry: SBOM_LIMIT=%d reached", cfg.SBOMLimit)
+			break
+		}
+		att, err := client.FetchSBOMAttestation(ctx, ref)
+		if err != nil {
+			log.Printf("WARNING: Registry fetch %s: %v", ref, err)
+			continue
+		}
+		sum := sha256.Sum256(att.EnvelopeBytes)
+		hash := hex.EncodeToString(sum[:])
+		if _, exists := known[hash]; exists {
+			continue
+		}
+		known[hash] = struct{}{}
+		*sbomCount++
+
+		var sourceFile string
+		if useS3 {
+			key := path.Join(pushBucket.Prefix, "registry", hash+".json")
+			if err := s3c.PutObject(ctx, pushBucket.Name, key, bytes.NewReader(att.EnvelopeBytes), int64(len(att.EnvelopeBytes))); err != nil {
+				log.Printf("WARNING: Registry S3 put %s/%s: %v", pushBucket.Name, key, err)
+				continue
+			}
+			sourceFile = "s3://" + pushBucket.Name + "/" + key
+		} else {
+			relPath := filepath.Join("registry", hash+".json")
+			absPath := filepath.Join(cfg.SBOMDir, relPath)
+			if err := os.WriteFile(absPath, att.EnvelopeBytes, 0o644); err != nil {
+				log.Printf("WARNING: Registry write %s: %v", absPath, err)
+				continue
+			}
+			if att.BuilderID != "" {
+				_ = os.WriteFile(absPath+".builder", []byte(att.BuilderID), 0o644)
+			}
+			sourceFile = relPath
+		}
+
+		batch = append(batch, models.IngestionJob{
+			JobID:       uuid.New(),
+			CreatedAt:   time.Now(),
+			SourceFile:  sourceFile,
+			SHA256Hash:  hash,
+			Status:      models.JobStatusPending,
+			JobType:     models.JobTypeSBOM,
+			Cluster:     cfg.ClusterName,
+			Namespace:   cfg.Namespace,
+			Project:     cfg.Project,
+			Tags:        cfg.Tags,
+			Parent:      cfg.Parent,
+			Origin:      origin.Registry,
+			ImageRef:    att.ImageRef,
+			ImageDigest: att.Digest,
+		})
+	}
+	if len(batch) == 0 {
+		return 0
+	}
+	if err := chClient.EnqueueJobs(ctx, batch); err != nil {
+		log.Printf("ERROR: Failed to enqueue registry jobs: %v", err)
+		return 0
+	}
+	log.Printf("Registry: enqueued %d new attestation job(s)", len(batch))
+	return len(batch)
 }

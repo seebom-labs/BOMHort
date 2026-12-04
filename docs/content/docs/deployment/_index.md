@@ -277,6 +277,8 @@ to reuse an already-ingested digest on uploads that provide
 duplicates; a different ownership tuple gets a metadata/package/vulnerability
 clone without parsing the document again.
 
+To ingest SBOM attestations directly from OCI registries in `ingestion-watcher`, set `INGEST_REGISTRY_REFS` to a comma-separated list of image references (or use empty-body `POST /api/v1/sboms/upload?image=<ref>@<digest>`). Set `ATTESTATION_PUBLIC_KEY` (PEM string or file path) on `parsing-worker` to verify DSSE signatures and subject digests.
+
 ### Original Document Store (Tier-2 Fidelity) {#original-document-store}
 
 From v0.7 the parsing worker keeps the **original bytes** of every ingested SBOM so it can be reproduced byte-for-byte later (download, enriched export, re-signing — see [Architecture](/docs/architecture/#original-document-store-tier-2-fidelity)). ClickHouse only stores a reference and `sha256`; the bytes go to a blob store selected by `originalStore.backend`:
