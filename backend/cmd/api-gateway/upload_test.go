@@ -18,6 +18,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/claimlock"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
+	"github.com/seebom-labs/bomhort/backend/internal/ociregistry"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -681,6 +682,38 @@ func TestUploadHandler_EmptyBody_Returns400(t *testing.T) {
 		t.Errorf("empty body must not enqueue a job")
 	}
 	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_EmptyBodyWithImage_FetchesRegistryAttestation(t *testing.T) {
+	cfg := testUploadConfig(t)
+	store := &fakeUploadStore{}
+	digest := "sha256:" + strings.Repeat("c", 64)
+	h := uploadHandler(uploadDeps{
+		cfg:            cfg,
+		store:          store,
+		imageDedupLock: claimlock.LocalKeyed(),
+		localWritable:  true,
+		fetchAttestation: func(_ context.Context, imageRef string) (*ociregistry.Attestation, error) {
+			return &ociregistry.Attestation{
+				ImageRef:      imageRef,
+				Digest:        digest,
+				EnvelopeBytes: []byte(`{"predicateType":"https://spdx.dev/Document","predicate":{"spdxVersion":"SPDX-2.3","name":"att-app"}}`),
+				PredicateType: ociregistry.PredicateSPDX,
+			}, nil
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?image=ghcr.io/org/app@"+digest, bytes.NewReader(nil))
+	req.Header.Set("X-Filename", "att.spdx.json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(store.enqueuedJobs) != 1 || store.enqueuedJobs[0].Origin != "registry" || store.enqueuedJobs[0].ImageDigest != digest {
+		t.Fatalf("enqueuedJobs = %+v", store.enqueuedJobs)
+	}
 }
 
 func TestUploadHandler_EnqueueFailure_CleansUpFile(t *testing.T) {

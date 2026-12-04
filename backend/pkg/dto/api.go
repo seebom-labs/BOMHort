@@ -67,8 +67,11 @@ type SBOMListItem struct {
 	IngestedAt      string `json:"ingested_at"`
 	SourceRepo      string `json:"source_repo,omitempty"`
 	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
@@ -360,8 +363,11 @@ type SBOMDetail struct {
 	IngestedAt      string `json:"ingested_at"`
 	SourceRepo      string `json:"source_repo,omitempty"`
 	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
 	Cluster         string `json:"cluster,omitempty"`
 	Namespace       string `json:"namespace,omitempty"`
 	Project         string `json:"project,omitempty"`
