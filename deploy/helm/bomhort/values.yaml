@@ -469,6 +469,7 @@ projectGroups:
 ingestionWatcher:
   schedule: "0 */6 * * *"  # Every 6 hours
   sbomLimit: 0              # 0 = unlimited
+  registryRefs: []          # OCI image references/digests for attestation ingestion (INGEST_REGISTRY_REFS)
   resources:
     requests:
       cpu: 100m
@@ -493,6 +494,7 @@ parsingWorker:
   # 0 = unlimited. Also caps API uploads when lower than apiGateway.maxUploadSizeMB.
   maxDocumentSizeMB: 50
   privatePackagePrefixes: "" # Comma-separated private package PURL prefixes excluded from public resolvers
+  attestationPublicKey: ""   # Optional PEM public key or path for DSSE verification (ATTESTATION_PUBLIC_KEY)
   resources:
     requests:
       cpu: 250m

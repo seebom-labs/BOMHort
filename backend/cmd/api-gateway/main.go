@@ -38,6 +38,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/metrics"
+	"github.com/seebom-labs/bomhort/backend/internal/ociregistry"
 	originpkg "github.com/seebom-labs/bomhort/backend/internal/origin"
 	"github.com/seebom-labs/bomhort/backend/internal/repo"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
@@ -2146,6 +2147,8 @@ type uploadDeps struct {
 	// uploadBodyIdleTimeout; each successful read resets the deadline so a large
 	// upload that continues to make progress is not capped by a total duration.
 	bodyReadTimeout time.Duration
+
+	fetchAttestation func(ctx context.Context, imageRef string) (*ociregistry.Attestation, error)
 }
 
 const uploadBodyIdleTimeout = 2 * time.Minute
@@ -2347,9 +2350,43 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "Failed to read upload body")
 			return
 		}
+		var attBuilderID string
 		if n == 0 {
-			writeError(w, http.StatusBadRequest, "Empty request body")
-			return
+			if rawImage := strings.TrimSpace(r.URL.Query().Get("image")); rawImage != "" && fileType != models.JobTypeVEX {
+				fetch := deps.fetchAttestation
+				if fetch == nil {
+					fetch = ociregistry.NewClient(nil).FetchSBOMAttestation
+				}
+				att, err := fetch(r.Context(), rawImage)
+				if err != nil {
+					log.Printf("ERROR: registry attestation fetch for %s: %v", sanitizeLogParam(rawImage), err)
+					writeError(w, http.StatusBadGateway, "Failed to fetch attestation from registry")
+					return
+				}
+				attBuilderID = att.BuilderID
+				if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+					writeError(w, http.StatusInternalServerError, "Failed to reset upload buffer")
+					return
+				}
+				if err := tmp.Truncate(0); err != nil {
+					writeError(w, http.StatusInternalServerError, "Failed to reset upload buffer")
+					return
+				}
+				hasher.Reset()
+				wn, err := io.MultiWriter(tmp, hasher).Write(att.EnvelopeBytes)
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, "Failed to buffer registry attestation")
+					return
+				}
+				n = int64(wn)
+				imageDigest = att.Digest
+				if uploadOrigin == "" {
+					uploadOrigin = originpkg.Registry
+				}
+			} else {
+				writeError(w, http.StatusBadRequest, "Empty request body")
+				return
+			}
 		}
 
 		hash := hex.EncodeToString(hasher.Sum(nil))
@@ -2720,6 +2757,9 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					logRequestErrorf(r, "ERROR: upload rename %s -> %s: %v", sanitizeLogParam(tmpPath), sanitizeLogParam(relPath), err)
 					writeError(w, http.StatusInternalServerError, "Failed to store upload")
 					return
+				}
+				if attBuilderID != "" {
+					_ = os.WriteFile(absPath+".builder", []byte(attBuilderID), 0o644)
 				}
 				sourceFile = relPath
 			}
