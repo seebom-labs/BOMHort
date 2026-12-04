@@ -15,6 +15,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/exploit"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
 	"github.com/seebom-labs/bomhort/backend/internal/origin"
+	"github.com/seebom-labs/bomhort/backend/internal/osvsnapshot"
 	"github.com/seebom-labs/bomhort/backend/internal/tags"
 )
 
@@ -231,6 +232,32 @@ type Config struct {
 	OriginalStoreS3Prefix string
 	OriginalStoreFSPath   string
 
+	// OSV evaluation (#547).
+	//   OSVMode: "remote" (default) asks api.osv.dev; "local" evaluates
+	//     against OSV export snapshots and never falls back to the API.
+	//   OSVSnapshotDir: the snapshot directory. Shared by the cve-refresher
+	//     and its readers, or, with OSVSnapshotS3Bucket set, each process's
+	//     own copy of the snapshot published there.
+	//   OSVSnapshotSource: https:// base laid out like osv.dev's bucket, or a
+	//     file:// directory of manually provisioned exports.
+	//   OSVSnapshotEcosystems: OSV export names; empty derives them from the
+	//     stored PURLs, "all" takes the global export.
+	//   OSVSnapshotMaxAge: age after which the snapshot is reported stale.
+	//   OSVSnapshotMaxDownloadMB / OSVSnapshotMaxUncompressedMB: per-export
+	//     size limits of a sync.
+	//   OSVSnapshotS3Bucket / OSVSnapshotS3Prefix: S3 store the refresher
+	//     publishes snapshots to, for consumers without a shared filesystem.
+	//     The bucket must be one of S3Buckets.
+	OSVMode                      string
+	OSVSnapshotDir               string
+	OSVSnapshotSource            string
+	OSVSnapshotEcosystems        []string
+	OSVSnapshotMaxAge            time.Duration
+	OSVSnapshotMaxDownloadMB     int
+	OSVSnapshotMaxUncompressedMB int
+	OSVSnapshotS3Bucket          string
+	OSVSnapshotS3Prefix          string
+
 	// MCP server (#399). The MCP server is a *consumer* of the REST contract,
 	// not a second reader of ClickHouse: it holds no database credentials and
 	// can therefore only expose what the API already exposes.
@@ -265,6 +292,12 @@ type Config struct {
 const (
 	MCPTransportStdio = "stdio"
 	MCPTransportHTTP  = "http"
+)
+
+// OSV evaluation modes (#547).
+const (
+	OSVModeRemote = "remote"
+	OSVModeLocal  = "local"
 )
 
 // Original-store backend identifiers (mirrors internal/docstore constants so
@@ -332,6 +365,15 @@ func Load() (*Config, error) {
 		OriginalStoreS3Bucket: getEnv("ORIGINAL_STORE_S3_BUCKET", ""),
 		OriginalStoreS3Prefix: getEnv("ORIGINAL_STORE_S3_PREFIX", "_bomhort/originals/"),
 		OriginalStoreFSPath:   getEnv("ORIGINAL_STORE_FS_PATH", ""),
+
+		OSVMode:                      strings.ToLower(strings.TrimSpace(getEnv("OSV_MODE", OSVModeRemote))),
+		OSVSnapshotDir:               getEnv("OSV_SNAPSHOT_DIR", "./osv-snapshots"),
+		OSVSnapshotSource:            strings.TrimSpace(getEnv("OSV_SNAPSHOT_SOURCE", osvsnapshot.DefaultSource)),
+		OSVSnapshotEcosystems:        parseCSV(getEnv("OSV_SNAPSHOT_ECOSYSTEMS", "")),
+		OSVSnapshotMaxDownloadMB:     getEnvInt("OSV_SNAPSHOT_MAX_DOWNLOAD_MB", 4096),
+		OSVSnapshotMaxUncompressedMB: getEnvInt("OSV_SNAPSHOT_MAX_UNCOMPRESSED_MB", 32768),
+		OSVSnapshotS3Bucket:          strings.TrimSpace(getEnv("OSV_SNAPSHOT_S3_BUCKET", "")),
+		OSVSnapshotS3Prefix:          getEnv("OSV_SNAPSHOT_S3_PREFIX", "_bomhort/osv-snapshots/"),
 
 		MCPTransport:      strings.ToLower(strings.TrimSpace(getEnv("MCP_TRANSPORT", MCPTransportStdio))),
 		MCPHTTPAddr:       getEnv("MCP_HTTP_ADDR", "127.0.0.1:8081"),
@@ -496,8 +538,55 @@ func Load() (*Config, error) {
 		}
 	}
 
+	if err := loadOSV(cfg); err != nil {
+		return nil, err
+	}
+
 	return cfg, nil
 }
+
+// loadOSV validates the OSV evaluation settings (#547). A local-mode
+// misconfiguration fails at startup rather than at the first sync, when the
+// workers would already be deferring every job.
+func loadOSV(cfg *Config) error {
+	switch cfg.OSVMode {
+	case OSVModeRemote, OSVModeLocal:
+	default:
+		return fmt.Errorf("invalid OSV_MODE %q (want remote|local)", cfg.OSVMode)
+	}
+	raw := getEnv("OSV_SNAPSHOT_MAX_AGE", "48h")
+	maxAge, err := time.ParseDuration(raw)
+	if err != nil || maxAge <= 0 {
+		return fmt.Errorf("invalid OSV_SNAPSHOT_MAX_AGE %q (want a positive duration such as 48h)", raw)
+	}
+	cfg.OSVSnapshotMaxAge = maxAge
+	if cfg.OSVSnapshotMaxDownloadMB <= 0 || cfg.OSVSnapshotMaxUncompressedMB <= 0 {
+		return fmt.Errorf("OSV_SNAPSHOT_MAX_DOWNLOAD_MB and OSV_SNAPSHOT_MAX_UNCOMPRESSED_MB must be positive")
+	}
+	if cfg.OSVMode != OSVModeLocal {
+		return nil
+	}
+	if strings.TrimSpace(cfg.OSVSnapshotDir) == "" {
+		return fmt.Errorf("OSV_MODE=local needs OSV_SNAPSHOT_DIR")
+	}
+	if !strings.HasPrefix(cfg.OSVSnapshotSource, "https://") && !strings.HasPrefix(cfg.OSVSnapshotSource, "file://") {
+		return fmt.Errorf("invalid OSV_SNAPSHOT_SOURCE %q (want https:// or file://)", cfg.OSVSnapshotSource)
+	}
+	if b := cfg.OSVSnapshotS3Bucket; b != "" {
+		found := false
+		for _, s := range cfg.S3Buckets {
+			found = found || s.Name == b
+		}
+		if !found {
+			return fmt.Errorf("OSV_SNAPSHOT_S3_BUCKET %q is not one of the buckets in S3_BUCKETS", b)
+		}
+	}
+	return nil
+}
+
+// LocalOSV reports whether vulnerabilities are evaluated against OSV
+// snapshots instead of api.osv.dev.
+func (c *Config) LocalOSV() bool { return c.OSVMode == OSVModeLocal }
 
 // IngestLayout returns the parsed instance-wide ingestion path layout.
 // Load() already rejects a malformed layout, so the parse cannot fail here;

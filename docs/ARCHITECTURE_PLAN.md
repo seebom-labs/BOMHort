@@ -66,7 +66,8 @@ bomhort/
 │   │   ├── npm/ nuget/ depsdev/ packagist/ pypi/ # Registry license resolvers (see docs: License Resolution)
 │   │   ├── osv/               # OSV API client (rate-limited, exponential backoff retry)
 │   │   ├── osvutil/           # Shared OSV helpers (severity, fixed version, affected versions)
-│   │   ├── advisory/          # OSV-format advisory feeds (ADVISORY_SOURCES): sync, apk/dpkg/rpm version order, feed-first matching
+│   │   ├── advisory/          # OSV-format advisory feeds (ADVISORY_SOURCES): sync, apk/dpkg/rpm version order, feed-first matching; strict local evaluation (local.go)
+│   │   ├── osvsnapshot/       # OSV_MODE=local: export sync + validation, immutable snapshots, local provider, S3 publish/pull
 │   │   ├── exploit/           # Public exploit-code indexes (Nuclei, Metasploit, Exploit-DB): fetch, parse, snapshot sync
 │   │   ├── s3/                # S3-compatible bucket client (AWS S3, MinIO, GCS)
 │   │   ├── license/           # License compliance + externalized policy + exceptions (+ Reevaluate)
@@ -543,6 +544,21 @@ cloned image identity, so separate sources remain distinguishable.
 
 Operator documentation: `docs/content/docs/advisory-feeds/_index.md`.
 
+### 6b. Local OSV Evaluation (`internal/osvsnapshot`, #547)
+
+**Problem:** `querybatch` sends every PURL with its exact version to api.osv.dev, at ingest and daily. Some organisations cannot disclose that inventory.
+
+**Solution:** `OSV_MODE=local` evaluates against a snapshot of OSV's `{ecosystem}/all.zip` exports. No new service, no persistent watcher and no ClickHouse advisory schema: the snapshot is files.
+
+- **Sync** (`osvsnapshot.Sync`, cve-refresher step 0b): downloads each export into `staging/` (or copies it from a `file://` source), enforces download and uncompressed size limits, reads every record (zip CRC, OSV JSON with an id), builds a per-export package index (`advisory.LocalKeys` → ids, plus the distro releases present) and writes a manifest with sizes and SHA-256s. Only then is `current.json` renamed into place; any failure keeps the active snapshot. Unchanged exports are recognised by ETag or SHA-256 and reused; an unchanged sync is a success (`status.json.last_success_at`), so age is not inflated. Required ecosystems default to `osvsnapshot.RequiredEcosystems(distinct PURLs)`.
+- **Evaluation** (`osvsnapshot.Provider` → `Scan`): each job / refresh run pins one snapshot (reference-counted, so a sync never closes it under a running scan) and answers `QueryBatch` and `HydrateVulns` from it — the same two calls the remote client answers, so `scanVulnerabilities`, the refresher and `advisory.Enrich` are unchanged in shape. Matching is `advisory.EvaluateLocal`: the feed matcher's range evaluator and version orders, but strict — an entry it cannot evaluate makes the PURL incomplete instead of being left to osv.dev. PURLs are grouped by package key so each candidate record is read once per batch and not retained.
+- **Identity** (`advisory.LocalIdentity`): Syft's `distro` qualifier gives the release (`debian-12.7` → `Debian:12`, codenames matched against the record's purl), `upstream` the source package for Debian/Ubuntu/Alpine (their records are per source package), `epoch` is folded into rpm versions; Syft's `rpm/rocky` maps to OSV's `rocky-linux`. Red Hat (variant + stream ecosystems) is `unsupported-identity`. A version with a vendor repository's marker (PGDG's `pgdg`, MariaDB's `+maria`) is `vendor-build`, not matched against the distro's records. A distro release the snapshot has no records for is `missing-release`.
+- **Fail closed:** no snapshot or a corrupt one defers the parsing job (`deferError`, 5 min) before anything is written; in strict mode a failed batch, a failed hydration or a matched id without a record fails the job/run instead of the remote path's log-and-continue. A refresh that could not evaluate every PURL logs `incomplete`, not `completed`, in `cve_refresh_log`.
+- **Distribution:** Compose shares one volume (refresher rw, worker and gateway ro). Kubernetes pods share no filesystem, so the refresher publishes the snapshot to `OSV_SNAPSHOT_S3_BUCKET` (files, then `current.json`) and every consumer pulls the active one into its own directory, verifying each file; the chart refuses local mode without a bucket.
+- **Status:** `GET /api/v1/osv/status` (authenticated, counts only) and a dashboard strip; `/livez` / `/readyz` are unaffected.
+
+Operator documentation: `docs/content/docs/local-osv/_index.md`.
+
 ## 7. License Policy (see Section 10)
 
 Moved to Section 10 for comprehensive coverage including exemptions and visual representation.
@@ -590,6 +606,7 @@ Moved to Section 10 for comprehensive coverage including exemptions and visual r
 
 **Flow:**
 0. With `ADVISORY_SOURCES` set: sync the feeds into `advisory_records` (Section 6a), then (step 1b) close stored findings the authoritative feeds now report as fixed or not affected
+0b. With `OSV_MODE=local`: sync the OSV snapshot (Section 6b) and run steps 2–5 against it instead of the API; a failed sync keeps the last valid snapshot, the refresh still runs, and the job exits non-zero
 1. `SELECT DISTINCT purl FROM sbom_packages` → ~20k unique PURLs
 2. OSV `QueryBatch` in 1000-item chunks → ~20 API requests (~2-5s)
 3. Dedup: filter against existing `(vuln_id, purl)` combinations in ClickHouse

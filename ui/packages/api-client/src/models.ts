@@ -374,6 +374,48 @@ export interface QualityStatsResponse {
   score_distribution: Record<string, number>;
 }
 
+/** Where vulnerability data comes from (GET /osv/status, #547). */
+export type OSVMode = 'remote' | 'local';
+
+/**
+ * Local snapshot state, most severe first. Empty in remote mode.
+ * missing: no snapshot yet; sync_failed: the last sync failed and an older
+ * snapshot is in use; stale: older than max_age_seconds; incomplete: the
+ * last refresh could not evaluate every package.
+ */
+export type OSVState = 'missing' | 'sync_failed' | 'stale' | 'incomplete' | 'ok';
+
+export interface OSVStatus {
+  mode: OSVMode;
+  state?: OSVState;
+  snapshot?: {
+    id: string;
+    created_at: string;
+    global: boolean;
+    ecosystems: string[];
+    records: number;
+  };
+  sync?: {
+    last_attempt_at: string;
+    last_result: 'updated' | 'unchanged' | 'failed';
+    last_error?: string;
+    last_success_at?: string;
+    last_updated_at?: string;
+  };
+  age_seconds?: number;
+  max_age_seconds?: number;
+  stale: boolean;
+  /** Counts only: the status never names a package. */
+  coverage?: {
+    at: string;
+    snapshot_id: string;
+    checked: number;
+    incomplete: number;
+    reasons: Record<string, number>;
+    missing_ecosystems: string[];
+  };
+}
+
 export interface SBOMLicenseBreakdownItem {
   license_id: string;
   category: string;

@@ -45,7 +45,7 @@ func TestScanVulnerabilitiesWithoutFeeds(t *testing.T) {
 		byPURL: map[string][]string{"pkg:npm/a@1": {"GHSA-1", "GHSA-lost"}},
 		full:   map[string]*osv.VulnEntry{"GHSA-1": {ID: "GHSA-1"}},
 	}
-	got, err := scanVulnerabilities(context.Background(), src, nil, []string{"pkg:npm/a@1", "pkg:npm/b@1"})
+	got, err := scanVulnerabilities(context.Background(), src, nil, []string{"pkg:npm/a@1", "pkg:npm/b@1"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestScanVulnerabilitiesBackport(t *testing.T) {
 		[]advisory.Source{{Name: "wolfi", Index: "https://feed.example/all.json", Prefixes: []string{"pkg:apk/wolfi"}}},
 		feedStore{recs: []advisory.StoredRecord{{Source: "wolfi", Record: rec}}},
 	)
-	got, err := scanVulnerabilities(context.Background(), src, m, []string{fixed, old})
+	got, err := scanVulnerabilities(context.Background(), src, m, []string{fixed, old}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCollectVulnerabilityFindings_SkipOSVStillMatchesPrivate(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 
-	got, err := collectVulnerabilityFindings(context.Background(), true, failOnCallOSV{t}, nil, pvtIdx, []string{"pkg:npm/internal-lib@1.2.3", "pkg:npm/other@1.0.0"})
+	got, err := collectVulnerabilityFindings(context.Background(), true, failOnCallOSV{t}, nil, pvtIdx, []string{"pkg:npm/internal-lib@1.2.3", "pkg:npm/other@1.0.0"}, false)
 	if err != nil {
 		t.Fatalf("collectVulnerabilityFindings: %v", err)
 	}
@@ -141,6 +141,7 @@ func TestCollectJobFindings_SkipOSVStillMatchesPrivate(t *testing.T) {
 		nil,
 		idx,
 		[]string{"pkg:npm/express@4.18.2"},
+		false,
 	)
 	if err != nil {
 		t.Fatalf("collectVulnerabilityFindings: %v", err)
@@ -171,7 +172,7 @@ func TestEvaluateWorkerVulnerabilities_PassesPrivateIndex(t *testing.T) {
 	}
 
 	purls := []string{"pkg:npm/worker-lib@1.0.0"}
-	findings, err := evaluateWorkerVulnerabilities(context.Background(), true, fakeOSV{}, nil, privateVulns, purls)
+	findings, err := evaluateWorkerVulnerabilities(context.Background(), true, fakeOSV{}, nil, privateVulns, purls, false)
 	if err != nil {
 		t.Fatalf("evaluateWorkerVulnerabilities: %v", err)
 	}
@@ -183,7 +184,7 @@ func TestEvaluateWorkerVulnerabilities_PassesPrivateIndex(t *testing.T) {
 	}
 
 	// When privateVulns is nil, no private findings are gathered
-	findingsNoPvt, err := evaluateWorkerVulnerabilities(context.Background(), true, fakeOSV{}, nil, nil, purls)
+	findingsNoPvt, err := evaluateWorkerVulnerabilities(context.Background(), true, fakeOSV{}, nil, nil, purls, false)
 	if err != nil {
 		t.Fatalf("evaluateWorkerVulnerabilities nil: %v", err)
 	}
@@ -202,7 +203,7 @@ func TestScanVulnerabilitiesPreservesIndexWithEmptyPURLs(t *testing.T) {
 		},
 	}
 	input := []string{"", "pkg:npm/vuln@1.0.0", "", "pkg:npm/clean@1.0.0"}
-	got, err := scanVulnerabilities(context.Background(), src, nil, input)
+	got, err := scanVulnerabilities(context.Background(), src, nil, input, false)
 	if err != nil {
 		t.Fatal(err)
 	}

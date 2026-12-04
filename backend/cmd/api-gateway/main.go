@@ -874,6 +874,9 @@ func main() {
 		writeJSON(w, http.StatusOK, license.GetPolicy())
 	})
 
+	// ── OSV source and snapshot status (#547) ──────────────────────────
+	mux.HandleFunc("GET /api/v1/osv/status", osvStatusHandler(cfg.OSVMode, cfg.OSVSnapshotMaxAge, newOSVStatusReader(cfg, s3c), time.Now))
+
 	// ── Archived GitHub Packages ───────────────────────────────────────
 	mux.HandleFunc("GET /api/v1/packages/archived", archivedPackagesHandler(chClient.QueryArchivedPackages))
 	mux.HandleFunc("GET /api/v1/packages/archived/repos", func(w http.ResponseWriter, r *http.Request) {
