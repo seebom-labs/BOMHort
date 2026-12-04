@@ -993,7 +993,7 @@ osv:
     ecosystems: [Debian, Alpine]  # [] derives them from stored package URLs, [all] the global export
 ```
 
-The license resolvers still contact their registries unless switched off. [Local OSV Scanning](/docs/local-osv/) covers the guarantees, the matching rules, sizing and the remaining outbound lookups.
+Whoever can write under `osv.snapshot.s3Prefix` controls the findings, so keep SBOM uploaders out of it with a separate bucket or a bucket policy. The license resolvers still contact their registries unless switched off. [Local OSV Scanning](/docs/local-osv/) covers the guarantees, the matching rules, sizing and the remaining outbound lookups.
 
 ## 9. Full Deployment Example
 

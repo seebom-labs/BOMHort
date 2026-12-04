@@ -102,6 +102,24 @@ func (m Manifest) Ecosystems() []string {
 	return out
 }
 
+// validate checks the file names before any of them is joined to a path. A
+// manifest comes from the snapshot directory or, on Kubernetes, from the
+// bucket, so a name like "../../x" must not reach the filesystem. Each name
+// must be the one Sync gives its ecosystem; the index name follows from it.
+func (m Manifest) validate() error {
+	seen := map[string]bool{}
+	for _, f := range m.Files {
+		if f.Ecosystem == "" || f.Name != fileName(f.Ecosystem) {
+			return fmt.Errorf("manifest of %s: file %q does not match ecosystem %q", m.ID, f.Name, f.Ecosystem)
+		}
+		if seen[f.Name] {
+			return fmt.Errorf("manifest of %s: file %q is listed twice", m.ID, f.Name)
+		}
+		seen[f.Name] = true
+	}
+	return nil
+}
+
 func (m Manifest) file(ecosystem string) (File, bool) {
 	for _, f := range m.Files {
 		if f.Ecosystem == ecosystem {
@@ -171,7 +189,7 @@ func readManifest(dir, id string) (Manifest, error) {
 	if m.ID != id {
 		return m, fmt.Errorf("manifest of %s names snapshot %q", id, m.ID)
 	}
-	return m, nil
+	return m, m.validate()
 }
 
 // ActiveManifest returns the manifest of the active snapshot, nil when none

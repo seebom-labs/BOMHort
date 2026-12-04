@@ -282,7 +282,9 @@ osv:
     maxDownloadMB: 4096
     maxUncompressedMB: 32768
     # Required in local mode. Must be one of s3.buckets; the prefix lies under
-    # "_bomhort/", which the ingestion watcher skips.
+    # "_bomhort/", which the ingestion watcher skips. Whoever can write under
+    # the prefix controls the findings: keep SBOM uploaders out of it (a
+    # separate bucket, or a bucket policy). See docs "Local OSV Scanning".
     s3Bucket: ""
     s3Prefix: "_bomhort/osv-snapshots/"
     # Each pod's own copy of the snapshot, in its container filesystem. Size

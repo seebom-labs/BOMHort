@@ -180,6 +180,9 @@ func Pull(ctx context.Context, dir string, l *Location) (changed bool, err error
 	if m.ID != remote.ID {
 		return false, fmt.Errorf("%w: manifest of %s names snapshot %q", ErrUnavailable, remote.ID, m.ID)
 	}
+	if err := m.validate(); err != nil {
+		return false, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
 	for _, d := range []string{snapshotsDir, stagingDir} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
 			return false, err

@@ -86,7 +86,7 @@ excluding withdrawn records from new matches does not solve it.
 | `OSV_SNAPSHOT_MAX_AGE` | `48h` | The snapshot is reported stale after this long without a successful sync. |
 | `OSV_SNAPSHOT_MAX_DOWNLOAD_MB` | `4096` | Largest export a sync downloads. |
 | `OSV_SNAPSHOT_MAX_UNCOMPRESSED_MB` | `32768` | Largest uncompressed size of one export's records. |
-| `OSV_SNAPSHOT_S3_BUCKET` | *(empty)* | S3 bucket the refresher publishes snapshots to and every other component pulls them from. Must be one of `S3_BUCKETS`. Required on Kubernetes. |
+| `OSV_SNAPSHOT_S3_BUCKET` | *(empty)* | S3 bucket the refresher publishes snapshots to and every other component pulls them from. Must be one of `S3_BUCKETS`. Required on Kubernetes. Write access here is control over findings, see [Kubernetes](#kubernetes). |
 | `OSV_SNAPSHOT_S3_PREFIX` | `_bomhort/osv-snapshots/` | Key prefix in that bucket. `_bomhort/` is skipped by the ingestion watcher. |
 
 With the empty default for `OSV_SNAPSHOT_ECOSYSTEMS` a fresh installation has
@@ -149,6 +149,15 @@ osv:
     s3Bucket: bomhort-data
     ecosystems: [Debian, Alpine, npm]   # [] derives them, [all] is the global export
 ```
+
+**Write access to the snapshot is control over findings.** The pods trust
+what is published under `osv.snapshot.s3Prefix`: they check each file against
+the manifest's hashes, but whoever can write there can also write a manifest
+that matches. Anyone with write access to that prefix can hide findings or
+add false ones. Because the bucket must be one of `s3.buckets`, this includes
+whoever uploads SBOMs to it. Use a separate bucket for the snapshot, or a
+bucket policy that allows writes under the prefix only with BOMHort's own
+credentials, not with the ones your pipelines use to upload SBOMs.
 
 Each pod keeps its copy in its container filesystem (`osv.snapshot.dir`,
 `/tmp/bomhort-osv`), so size the ephemeral storage of the parsing workers and
