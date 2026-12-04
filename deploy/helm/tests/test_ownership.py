@@ -14,6 +14,17 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "deploy/helm/bomhort"
+COMPOSE = ROOT / "docker-compose.yml"
+
+
+def compose_service(name):
+    """The text of one service block in docker-compose.yml."""
+    match = re.search(
+        r"^  %s:\n(.*?)(?=^  \S|^\S|\Z)" % re.escape(name),
+        COMPOSE.read_text(), re.M | re.S,
+    )
+    assert match, "service %s not found in docker-compose.yml" % name
+    return match.group(1)
 
 
 class OwnershipTemplatesTest(unittest.TestCase):
@@ -96,6 +107,27 @@ class OwnershipTemplatesTest(unittest.TestCase):
                 any("test-config" in d for d in docs),
                 "%s does not consume the config ConfigMap" % name,
             )
+
+
+class ComposeOwnershipTest(unittest.TestCase):
+    """docker-compose.yml must hand the ownership defaults to the services
+    that read them, like the chart's ConfigMap does.
+
+    ORIGIN (#455) was documented in .env.example but never passed to a
+    container, so setting it had no effect under Compose.
+    """
+
+    VARS = ("CLUSTER_NAME", "NAMESPACE", "PROJECT", "PARENT", "ORIGIN",
+            "INGEST_PATH_LAYOUT", "TAGS")
+
+    def test_gateway_and_watcher_receive_every_ownership_default(self):
+        # The watcher stamps these onto queue rows; the gateway uses them as
+        # the upload defaults.
+        for service in ("api-gateway", "ingestion-watcher"):
+            block = compose_service(service)
+            for var in self.VARS:
+                with self.subTest(service=service, var=var):
+                    self.assertIn("%s: ${%s:-}" % (var, var), block)
 
 
 class MigrationConfigMapTest(unittest.TestCase):
