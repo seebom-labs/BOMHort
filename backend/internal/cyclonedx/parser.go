@@ -346,8 +346,15 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		licenses []string
 	)
 
-	for i, comp := range doc.Components {
-		idx := uint32(i)
+	for _, comp := range doc.Components {
+		// Files are not packages. Syft lists every file it catalogued in an
+		// image as a component of type "file"; as packages they would have no
+		// PURL and an unknown license (#662). Edges to them are dropped below
+		// because their bom-ref never gets an index.
+		if comp.Type == "file" {
+			continue
+		}
+		idx := uint32(len(names))
 		if comp.BomRef != "" {
 			bomRefToIndex[comp.BomRef] = idx
 		}
