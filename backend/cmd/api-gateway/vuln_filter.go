@@ -130,10 +130,16 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid ssvc_exploitation (expected active, poc, none, or unreported)")
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.SSVCExploitation = ssvcExp
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest
@@ -266,6 +272,11 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid ssvc_exploitation (expected active, poc, none, or unreported)")
+			return
+		}
 		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
@@ -276,6 +287,7 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			vulns = onlyExploitable(vulns)
 		}
 		vulns = onlySource(vulns, source)
+		vulns = onlySSVCExploitation(vulns, ssvcExp)
 		writeJSON(w, http.StatusOK, vulns)
 	}
 }
@@ -319,4 +331,27 @@ func parseSource(raw string) (string, bool) {
 		}
 	}
 	return raw, true
+}
+
+func parseSSVCExploitation(raw string) (string, bool) {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	switch raw {
+	case "", "active", "poc", "none", "unreported":
+		return raw, true
+	default:
+		return "", false
+	}
+}
+
+func onlySSVCExploitation(items []dto.VulnerabilityListItem, val string) []dto.VulnerabilityListItem {
+	if val == "" {
+		return items
+	}
+	out := make([]dto.VulnerabilityListItem, 0, len(items))
+	for _, it := range items {
+		if strings.EqualFold(it.SSVCExploitation, val) {
+			out = append(out, it)
+		}
+	}
+	return out
 }

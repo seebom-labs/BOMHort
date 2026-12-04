@@ -707,6 +707,11 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid ssvc_exploitation (expected active, poc, none, or unreported)")
+			return
+		}
 		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope)
 		if err != nil {
 			log.Printf("ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
@@ -717,6 +722,7 @@ func main() {
 			items = onlyExploitable(items)
 		}
 		items = onlySource(items, source)
+		items = onlySSVCExploitation(items, ssvcExp)
 		writeJSON(w, http.StatusOK, items)
 	})
 

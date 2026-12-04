@@ -402,6 +402,8 @@ type VulnFilter struct {
 	CWE string
 	// Source filters findings by advisory_source ("private", "osv", etc.).
 	Source string
+	// SSVCExploitation (?ssvc_exploitation=active) filters findings by CISA ADP SSVC exploitation value (#527).
+	SSVCExploitation string
 }
 
 // ownerPredicate restricts sbom_id to the SBOMs matching f, or returns ""
@@ -475,6 +477,10 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 	}
 	if f.ExploitAvailable {
 		preds = append(preds, exploitPredicate)
+	}
+	if f.SSVCExploitation != "" {
+		preds = append(preds, ssvcPredicate)
+		args = append(args, f.SSVCExploitation, f.SSVCExploitation)
 	}
 	if len(preds) == 0 {
 		return "", nil
@@ -651,6 +657,10 @@ func (cur *VulnerabilityCursor) fill() bool {
 			cur.err = err
 			return false
 		}
+		if err := cur.c.enrichCVERecords(cur.ctx, cur.buf); err != nil {
+			cur.err = err
+			return false
+		}
 	}
 	return true
 }
@@ -719,6 +729,9 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		return nil, fmt.Errorf("failed to read vulnerability rows: %w", err)
 	}
 	if err := c.enrichExploits(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
 		return nil, err
 	}
 

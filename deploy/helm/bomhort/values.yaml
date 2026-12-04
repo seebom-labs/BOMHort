@@ -690,6 +690,10 @@ cveRefresher:
       nuclei: ""
       metasploit: ""
       exploitdb: ""
+  cveList:
+    enabled: true
+    # Override with an internal mirror or file:// path for air-gapped installs.
+    source: ""
   resources:
     requests:
       cpu: 100m

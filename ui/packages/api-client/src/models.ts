@@ -181,6 +181,14 @@ export interface VulnerabilityListItem {
   exploit_available?: boolean;
   exploit_sources?: ExploitSource[];
   exploits?: ExploitRef[];
+  ssvc_exploitation?: string;
+  ssvc_automatable?: string;
+  ssvc_technical_impact?: string;
+  ssvc_timestamp?: string;
+  cvss_score?: number;
+  cvss_vector?: string;
+  cvss_version?: string;
+  cvss_source?: string;
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
 }
@@ -759,6 +767,7 @@ export interface OwnerFilter {
 export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
+  ssvc_exploitation?: 'active' | 'poc' | 'none' | 'unreported' | '';
 }
 
 export interface ClusterListItem {

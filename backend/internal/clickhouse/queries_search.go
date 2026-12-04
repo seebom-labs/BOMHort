@@ -164,6 +164,9 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 	if err := c.enrichExploits(ctx, items); err != nil {
 		return nil, err
 	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
+		return nil, err
+	}
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}
 	}

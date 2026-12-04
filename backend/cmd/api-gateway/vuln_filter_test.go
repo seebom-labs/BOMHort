@@ -199,3 +199,42 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 		t.Fatalf("invalid source: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
 	}
 }
+
+func TestVulnListAndSBOMSSVCFilter(t *testing.T) {
+	store := &fakeVulnLister{
+		resp: &dto.PaginatedResponse[dto.VulnerabilityListItem]{Data: []dto.VulnerabilityListItem{}},
+	}
+	h := vulnListHandler(store, newVulnFilter(nil), nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?ssvc_exploitation=active", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if store.gotFilter.SSVCExploitation != "active" {
+		t.Fatalf("gotFilter.SSVCExploitation = %q, want active", store.gotFilter.SSVCExploitation)
+	}
+
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?ssvc_exploitation=bogus", nil))
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid ssvc_exploitation: status = %d, want 400", recBad.Code)
+	}
+
+	const sbomID = "6f2b525a-fbde-5b43-aa92-ac06a3f7220d"
+	querier := &fakeSBOMVulnQuerier{
+		items: []dto.VulnerabilityListItem{
+			{VulnID: "CVE-2024-0001", SSVCExploitation: "active"},
+			{VulnID: "CVE-2024-0002", SSVCExploitation: "none"},
+		},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
+	recSBOM := httptest.NewRecorder()
+	mux.ServeHTTP(recSBOM, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?ssvc_exploitation=active", nil))
+	if recSBOM.Code != http.StatusOK {
+		t.Fatalf("sbom status = %d, want 200", recSBOM.Code)
+	}
+	if !strings.Contains(recSBOM.Body.String(), "CVE-2024-0001") || strings.Contains(recSBOM.Body.String(), "CVE-2024-0002") {
+		t.Fatalf("unexpected sbom filtered body: %s", recSBOM.Body.String())
+	}
+}
