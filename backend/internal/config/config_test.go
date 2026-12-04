@@ -656,3 +656,40 @@ func TestLoad_CORS_MethodsNormalization(t *testing.T) {
 		t.Errorf("CORSAllowedMethods = %q, want 'GET, PATCH, OPTIONS'", cfg.CORSAllowedMethods)
 	}
 }
+
+func TestLoad_ScanConfigValidation(t *testing.T) {
+	t.Run("defaults", func(t *testing.T) {
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.ScanTimeout != 60 {
+			t.Errorf("ScanTimeout = %d, want 60", cfg.ScanTimeout)
+		}
+		if cfg.ScanMaxPURLs != 2000 {
+			t.Errorf("ScanMaxPURLs = %d, want 2000", cfg.ScanMaxPURLs)
+		}
+	})
+
+	t.Run("invalid_max_purls", func(t *testing.T) {
+		t.Setenv("SCAN_MAX_PURLS", "0")
+		if _, err := Load(); err == nil {
+			t.Error("expected error for SCAN_MAX_PURLS=0")
+		}
+		t.Setenv("SCAN_MAX_PURLS", "-10")
+		if _, err := Load(); err == nil {
+			t.Error("expected error for negative SCAN_MAX_PURLS")
+		}
+	})
+
+	t.Run("invalid_timeout", func(t *testing.T) {
+		t.Setenv("SCAN_TIMEOUT", "0")
+		if _, err := Load(); err == nil {
+			t.Error("expected error for SCAN_TIMEOUT=0")
+		}
+		t.Setenv("SCAN_TIMEOUT", "-5")
+		if _, err := Load(); err == nil {
+			t.Error("expected error for negative SCAN_TIMEOUT")
+		}
+	})
+}
