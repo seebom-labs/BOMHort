@@ -63,6 +63,7 @@ services:
       NAMESPACE: ${NAMESPACE:-}
       PROJECT: ${PROJECT:-}
       PARENT: ${PARENT:-}
+      ORIGIN: ${ORIGIN:-}
       INGEST_PATH_LAYOUT: ${INGEST_PATH_LAYOUT:-}
       # TAGS (#357) are deployment-neutral grouping labels applied to every
       # ingested document, e.g. TAGS=sandbox-applications. They group projects
@@ -138,6 +139,7 @@ services:
       NAMESPACE: ${NAMESPACE:-}
       PROJECT: ${PROJECT:-}
       PARENT: ${PARENT:-}
+      ORIGIN: ${ORIGIN:-}
       INGEST_PATH_LAYOUT: ${INGEST_PATH_LAYOUT:-}
       # TAGS (#357) are deployment-neutral grouping labels applied to every
       # ingested document, e.g. TAGS=sandbox-applications. They group projects
