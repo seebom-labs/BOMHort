@@ -288,6 +288,9 @@ it off, and which test pins it.
   different licenses in incidental files; recording discrepancies gives
   governance visibility into scanner findings without arbitrarily breaking
   compliance against the declared license.
+- **Coordinates:** Go modules use ClearlyDefined's `go` type, with the module
+  path before the last element as namespace
+  (`go/golang/github.com%2fgorilla/websocket/v1.5.3`).
 - **Switch:** `SKIP_CLEARLYDEFINED_RESOLVE=true`.
 - **Test:** `internal/clearlydefined/resolver_test.go`, `TestLicensePipelineGolden`
   (row `clearlydefined-pkg`).
