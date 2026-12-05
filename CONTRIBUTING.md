@@ -64,7 +64,7 @@ human approval, required CI, or the existing OWNERS/Prow merge gate.
 
 - Standard idiomatic Go with explicit error handling
 - HTTP routing via Go 1.22+ stdlib (`net/http` method-pattern registration)
-- Only 6 direct dependencies — keep it minimal; adding one is a maintainer decision
+- Only 7 direct dependencies (`clickhouse-go/v2`, `goccy/go-json`, `google/uuid`, `minio/minio-go/v7`, `protobom/protobom`, `modelcontextprotocol/go-sdk`, `k8s.io/client-go`). Adding an 8th is a maintainer decision
 - Use `goccy/go-json` for JSON parsing
 - All ClickHouse queries use parameterized queries (`?` placeholders)
 - License heuristics are documented decisions: a new or changed rule needs a decision-log entry and table row on the [License Resolution](https://docs.bomhort.dev/docs/license-resolution/) page plus a golden-fixture package — `TestLicensePipelineGolden` and `TestDocsLicenseResolutionInSync` fail otherwise
