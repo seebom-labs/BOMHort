@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -25,7 +26,9 @@ func TestScopeVEXStatements_ExplicitMapping(t *testing.T) {
 	r := &fakeSBOMResolver{}
 	job := models.IngestionJob{TargetSBOMID: "11111111-1111-1111-1111-111111111111"}
 
-	scopeVEXStatements(context.Background(), r, job, stmts)
+	if unresolved := scopeVEXStatements(context.Background(), r, job, stmts); len(unresolved) != 0 {
+		t.Errorf("unresolved = %v, want none with an explicit mapping", unresolved)
+	}
 
 	for i, s := range stmts {
 		if s.SBOMID != job.TargetSBOMID {
@@ -47,8 +50,11 @@ func TestScopeVEXStatements_AutoResolve(t *testing.T) {
 		"https://github.com/example-org/example-app": "22222222-2222-2222-2222-222222222222",
 	}}
 
-	scopeVEXStatements(context.Background(), r, models.IngestionJob{}, stmts)
+	unresolved := scopeVEXStatements(context.Background(), r, models.IngestionJob{}, stmts)
 
+	if !reflect.DeepEqual(unresolved, []string{"pkg:oci/unknown@1"}) {
+		t.Errorf("unresolved = %v, want only the unknown product", unresolved)
+	}
 	if stmts[0].SBOMID != "22222222-2222-2222-2222-222222222222" || stmts[1].SBOMID != stmts[0].SBOMID {
 		t.Errorf("auto-resolve failed: %q / %q", stmts[0].SBOMID, stmts[1].SBOMID)
 	}
@@ -74,5 +80,22 @@ func TestScopeVEXStatements_NormalisedRepoRetry(t *testing.T) {
 
 	if stmts[0].SBOMID != "33333333-3333-3333-3333-333333333333" {
 		t.Errorf("normalised retry failed, sbom_id = %q", stmts[0].SBOMID)
+	}
+}
+
+// Unresolved refs are returned once each and in a stable order, whatever the
+// statement order: the ingest logs one warning per product, not per statement.
+func TestScopeVEXStatements_UnresolvedSortedAndDeduplicated(t *testing.T) {
+	stmts := []models.VEXStatement{
+		{ProductRef: "pkg:oci/zeta@1"},
+		{ProductRef: "pkg:oci/alpha@1"},
+		{ProductRef: "pkg:oci/zeta@1"},
+		{ProductRef: ""}, // no product: skipped, not reported
+	}
+
+	unresolved := scopeVEXStatements(context.Background(), &fakeSBOMResolver{}, models.IngestionJob{}, stmts)
+
+	if want := []string{"pkg:oci/alpha@1", "pkg:oci/zeta@1"}; !reflect.DeepEqual(unresolved, want) {
+		t.Errorf("unresolved = %v, want %v", unresolved, want)
 	}
 }

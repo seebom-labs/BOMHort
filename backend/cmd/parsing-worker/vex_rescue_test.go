@@ -127,11 +127,22 @@ func TestRescueLeavesUnresolvableAlone(t *testing.T) {
 		resolves: map[string]string{},
 	}
 
+	var logs bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(origOut)
+
 	rescueUnscopedVEX(context.Background(), store, "x.spdx.json")
 
 	if len(store.inserted) != 0 || len(store.deleted) != 0 {
 		t.Errorf("inserted=%d deleted=%d, want 0/0 for an unresolvable ref",
 			len(store.inserted), len(store.deleted))
+	}
+	// The ingest of the VEX document already warned about this product. The
+	// rescue runs after every SBOM ingest, so warning here again would repeat
+	// it forever, without a file name, and claim a store that never happened.
+	if strings.Contains(logs.String(), "matches no SBOM") {
+		t.Errorf("rescue re-logged the unresolved product:\n%s", logs.String())
 	}
 }
 
@@ -175,15 +186,18 @@ func TestLogSanitization_RescueAndScope(t *testing.T) {
 	}
 	rescueUnscopedVEX(context.Background(), store, maliciousSource)
 
-	// 2. scopeVEXStatements: unresolved product logs job.SourceFile
-	scopeVEXStatements(
+	// 2. An unresolved product is reported at ingest with job.SourceFile.
+	warnUnresolvedVEXProducts(maliciousSource, scopeVEXStatements(
 		context.Background(),
 		&mockRescueStore{resolves: map[string]string{}},
 		models.IngestionJob{SourceFile: maliciousSource},
 		[]models.VEXStatement{{ProductRef: "pkg:npm/unknown@1.0.0"}},
-	)
+	))
 
 	logged := buf.String()
+	if !strings.Contains(logged, "matches no SBOM") {
+		t.Fatalf("the unresolved product was not reported: %q", logged)
+	}
 	if strings.Contains(logged, "ERROR: forged log line") && !strings.Contains(logged, "app.spdx.jsonERROR: forged log line") {
 		t.Errorf("log output contained unstripped newline/control chars: %q", logged)
 	}
