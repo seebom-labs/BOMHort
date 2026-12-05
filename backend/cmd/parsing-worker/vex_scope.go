@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"sort"
 
 	"github.com/seebom-labs/bomhort/backend/internal/sourcerepo"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -29,8 +30,12 @@ type sbomResolver interface {
 //     the OpenVEX spec "a valid statement MUST identify a product", so an
 //     unresolved product means the statement applies to no SBOM here: it is
 //     kept for audit/listing but never suppresses findings (the resolution
-//     queries only consider statements scoped to the SBOM being viewed). A
-//     warning is logged so the operator can re-upload with ?sbom_id=.
+//     queries only consider statements scoped to the SBOM being viewed). The
+//     unresolved product refs are returned, sorted and deduplicated, so the
+//     ingest can warn the operator to re-upload with ?sbom_id=. The rescue
+//     pass re-checks the same statements after every SBOM ingest and stays
+//     quiet about them: they were already reported when their document was
+//     ingested.
 //
 // Resolution results are memoised per product ref: documents typically repeat
 // the same product across statements.
@@ -40,7 +45,7 @@ type sbomResolver interface {
 // *is* the vulnerable purl: only the sboms table knows whether a ref names a
 // product. A ref that resolves is a product, so the statement covers every
 // component of it and ProductPURL becomes models.VEXProductWide.
-func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.IngestionJob, stmts []models.VEXStatement) {
+func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.IngestionJob, stmts []models.VEXStatement) []string {
 	if job.TargetSBOMID != "" {
 		for i := range stmts {
 			stmts[i].SBOMID = job.TargetSBOMID
@@ -50,7 +55,7 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 				stmts[i].ProductPURL = models.VEXProductWide
 			}
 		}
-		return
+		return nil
 	}
 
 	cache := make(map[string]string)
@@ -91,13 +96,16 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 		// The ref names a product, so a statement carrying no subcomponents
 		// applies to every component of that product. Left as the raw ref when
 		// unresolved: it is inert either way, and keeping the original value
-		// makes the warning above actionable.
+		// makes the ingest warning actionable.
 		if stmts[i].ProductWide {
 			stmts[i].ProductPURL = models.VEXProductWide
 		}
 	}
 
+	refs := make([]string, 0, len(unresolved))
 	for ref := range unresolved {
-		log.Printf("  WARNING: VEX %s: product %q matches no SBOM — statements stored unscoped and will not suppress any findings. Map explicitly with ?sbom_id= on upload.", job.SourceFile, ref)
+		refs = append(refs, ref)
 	}
+	sort.Strings(refs)
+	return refs
 }

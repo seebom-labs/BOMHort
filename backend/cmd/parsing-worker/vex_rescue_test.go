@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,11 +126,22 @@ func TestRescueLeavesUnresolvableAlone(t *testing.T) {
 		resolves: map[string]string{},
 	}
 
+	var logs bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(origOut)
+
 	rescueUnscopedVEX(context.Background(), store, "x.spdx.json")
 
 	if len(store.inserted) != 0 || len(store.deleted) != 0 {
 		t.Errorf("inserted=%d deleted=%d, want 0/0 for an unresolvable ref",
 			len(store.inserted), len(store.deleted))
+	}
+	// The ingest of the VEX document already warned about this product. The
+	// rescue runs after every SBOM ingest, so warning here again would repeat
+	// it forever, without a file name, and claim a store that never happened.
+	if strings.Contains(logs.String(), "matches no SBOM") {
+		t.Errorf("rescue re-logged the unresolved product:\n%s", logs.String())
 	}
 }
 
