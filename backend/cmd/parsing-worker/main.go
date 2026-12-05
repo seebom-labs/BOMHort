@@ -389,7 +389,9 @@ func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile fu
 	// explicit ?sbom_id= mapping first, then product-@id resolution, global
 	// fallback with a warning. A statement scoped to the wrong product would
 	// suppress real findings in unrelated projects.
-	scopeVEXStatements(ctx, chClient, job, result.Statements)
+	for _, ref := range scopeVEXStatements(ctx, chClient, job, result.Statements) {
+		log.Printf("  WARNING: VEX %s: product %q matches no SBOM — statements stored unscoped and will not suppress any findings. Map explicitly with ?sbom_id= on upload.", job.SourceFile, ref)
+	}
 
 	// Replace before insert: vex_ids are deterministic, but product_purl is
 	// part of the ORDER BY key and changes when a product-wide statement
