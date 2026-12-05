@@ -690,6 +690,13 @@ cveRefresher:
       nuclei: ""
       metasploit: ""
       exploitdb: ""
+  # Authoritative CVE List (CVEProject/cvelistV5): CISA SSVC decision points,
+  # CNA/ADP CVSS fallback and CVE 5.2 affected PURLs (#527).
+  cvelist:
+    enabled: true
+    # Override with an https:// mirror/zip or file:// path on a mounted
+    # volume for air-gapped installs. Empty = upstream GitHub repository.
+    source: ""
   resources:
     requests:
       cpu: 100m

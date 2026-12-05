@@ -51,6 +51,8 @@ func runReport(t *testing.T, url string, rows *fakeVulnRows, streamErr error) (*
 
 func depth(d uint16) *uint16 { return &d }
 
+func scorePtr(f float64) *float64 { return &f }
+
 func TestVulnerabilityReportCSV(t *testing.T) {
 	rows := &fakeVulnRows{items: []dto.VulnerabilityListItem{
 		{
@@ -66,6 +68,8 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			Reachability:                "not_reachable", EvidenceSource: "govulncheck v1.1.3",
 			EvidenceRef: "job-42", EvidenceAt: "2026-05-15T01:00:00Z",
 			ExploitAvailable: true, ExploitSources: []string{"nuclei", "exploitdb"},
+			CVSSScore: scorePtr(5.3), CVSSSource: "adp",
+			SSVCDecision: "Act", SSVCExploitation: "active",
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
 	}}
@@ -103,7 +107,8 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"not_reachable", "govulncheck v1.1.3", "job-42", "2026-05-15T01:00:00Z",
 		"true", "nuclei;exploitdb",
 		"Upgrade to v0.33.0; then re-scan the fleet.\nFull plan follows.", "2026-05-15T02:00:00Z",
-		"Example Org Security Team"}
+		"Example Org Security Team",
+		"5.3", "adp", "Act", "active"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)
 	}
@@ -219,5 +224,25 @@ func TestVulnerabilityReportPassesSourceFilter(t *testing.T) {
 	h(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&source=invalid%20name", nil))
 	if recBad.Code != http.StatusBadRequest {
 		t.Fatalf("status %d, want 400 for invalid source", recBad.Code)
+	}
+}
+
+func TestVulnerabilityReportPassesSSVCExploitationFilter(t *testing.T) {
+	var got clickhouse.VulnFilter
+	h := vulnerabilityReportHandler(noParents, func(_ context.Context, _ string, f clickhouse.VulnFilter) (vulnerabilityRows, error) {
+		got = f
+		return &fakeVulnRows{}, nil
+	}, fixedNow)
+
+	rec := httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&ssvc_exploitation=active", nil))
+	if rec.Code != http.StatusOK || got.SSVCExploitation != "active" {
+		t.Fatalf("status %d, filter %+v; want SSVCExploitation == active", rec.Code, got)
+	}
+
+	recBad := httptest.NewRecorder()
+	h(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&ssvc_exploitation=Active", nil))
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400 for invalid ssvc_exploitation", recBad.Code)
 	}
 }

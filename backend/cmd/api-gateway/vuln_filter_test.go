@@ -74,6 +74,8 @@ func TestVulnListHandlerRejects(t *testing.T) {
 		{"GET /x", "/x?source=invalid%20source"},
 		{"GET /x", "/x?source=invalid/slash"},
 		{"GET /x", "/x?source=" + strings.Repeat("s", 65)},
+		{"GET /x", "/x?ssvc_exploitation=Active"},
+		{"GET /x", "/x?ssvc_exploitation=invalid"},
 	} {
 		mux := http.NewServeMux()
 		// nil client: a request that reaches the query would panic.
@@ -197,5 +199,42 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 	mux.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=invalid%20src", nil))
 	if recBad.Code != http.StatusBadRequest || querier.called {
 		t.Fatalf("invalid source: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
+	}
+}
+
+func TestVulnListAndSBOMSSVCExploitationFilter(t *testing.T) {
+	store := &fakeVulnLister{
+		resp: &dto.PaginatedResponse[dto.VulnerabilityListItem]{Data: []dto.VulnerabilityListItem{}},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/vulnerabilities", vulnListHandler(store, noParents, nil))
+
+	for _, val := range []string{"active", "poc", "none"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?ssvc_exploitation="+val, nil))
+		if rec.Code != http.StatusOK || store.gotFilter.SSVCExploitation != val {
+			t.Fatalf("ssvc_exploitation=%s: code=%d got=%q", val, rec.Code, store.gotFilter.SSVCExploitation)
+		}
+	}
+
+	const sbomID = "6f2b525a-fbde-5b43-aa92-ac06a3f7220d"
+	querier := &fakeSBOMVulnQuerier{
+		items: []dto.VulnerabilityListItem{
+			{VulnID: "CVE-2024-0001", SSVCExploitation: "active"},
+			{VulnID: "CVE-2024-0002", SSVCExploitation: "poc"},
+		},
+	}
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?ssvc_exploitation=active", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "CVE-2024-0001") || strings.Contains(rec.Body.String(), "CVE-2024-0002") {
+		t.Fatalf("unexpected sbom ssvc filter response (%d): %s", rec.Code, rec.Body.String())
+	}
+
+	querier.called = false
+	recBad := httptest.NewRecorder()
+	mux.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?ssvc_exploitation=bogus", nil))
+	if recBad.Code != http.StatusBadRequest || querier.called {
+		t.Fatalf("invalid ssvc_exploitation: code=%d called=%v, want 400", recBad.Code, querier.called)
 	}
 }

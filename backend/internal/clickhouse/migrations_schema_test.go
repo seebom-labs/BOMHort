@@ -278,6 +278,7 @@ func TestInsertColumnsExistInSchema(t *testing.T) {
 
 	inserts := insertTargetsFromSource(t,
 		"insert.go",
+		"queries_cvelist.go",
 		"queries_exploit.go",
 		"queue.go",
 		"queries_images.go",
@@ -311,6 +312,7 @@ func TestInsertColumnsExistInSchema(t *testing.T) {
 func TestInsertsPersistOwnershipColumns(t *testing.T) {
 	inserts := insertTargetsFromSource(t,
 		"insert.go",
+		"queries_cvelist.go",
 		"queries_exploit.go",
 		"queue.go",
 		"queries_images.go",

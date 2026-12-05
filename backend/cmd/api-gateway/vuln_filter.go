@@ -130,10 +130,16 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidSSVCExploitationMsg)
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.SSVCExploitation = ssvcExp
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest
@@ -227,6 +233,31 @@ func onlySource(items []dto.VulnerabilityListItem, source string) []dto.Vulnerab
 	return out
 }
 
+const invalidSSVCExploitationMsg = "Invalid ssvc_exploitation (expected active, poc, or none)"
+
+func parseSSVCExploitation(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	switch raw {
+	case "", "active", "poc", "none":
+		return raw, true
+	default:
+		return "", false
+	}
+}
+
+func onlySSVCExploitation(items []dto.VulnerabilityListItem, exp string) []dto.VulnerabilityListItem {
+	if exp == "" {
+		return items
+	}
+	out := make([]dto.VulnerabilityListItem, 0, len(items))
+	for _, it := range items {
+		if it.SSVCExploitation == exp {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // sbomVulnQuerier loads findings for one SBOM.
 type sbomVulnQuerier interface {
 	QuerySBOMVulnerabilities(ctx context.Context, sbomID, scope, reachability, cwe string) ([]dto.VulnerabilityListItem, error)
@@ -266,6 +297,11 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(r.URL.Query().Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidSSVCExploitationMsg)
+			return
+		}
 		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
@@ -276,6 +312,7 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			vulns = onlyExploitable(vulns)
 		}
 		vulns = onlySource(vulns, source)
+		vulns = onlySSVCExploitation(vulns, ssvcExp)
 		writeJSON(w, http.StatusOK, vulns)
 	}
 }
