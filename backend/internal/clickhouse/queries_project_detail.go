@@ -290,7 +290,8 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 			ifNull(vx.vex_author, '')            AS vex_author,
 			ifNull(vx.vex_tooling, '')           AS vex_tooling,
 			f.has_no_dep_graph                   AS has_no_dep_graph,
-			f.reachability, f.evidence_source, f.evidence_ref, f.evidence_at
+			f.reachability, f.evidence_source, f.evidence_ref, f.evidence_at,
+			f.osv_severity
 		FROM (
 			SELECT
 				v.vuln_id AS vuln_id, v.purl AS purl,
@@ -310,7 +311,8 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 				argMax(v.reachability, (v.evidence_at, v.discovered_at)) AS reachability,
 				argMax(v.evidence_source, (v.evidence_at, v.discovered_at)) AS evidence_source,
 				argMax(v.evidence_ref, (v.evidence_at, v.discovered_at)) AS evidence_ref,
-				max(v.evidence_at)                       AS evidence_at
+				max(v.evidence_at)                       AS evidence_at,
+				argMax(JSONExtractRaw(v.osv_json, 'severity'), v.discovered_at) AS osv_severity
 			FROM (SELECT * FROM vulnerabilities FINAL) AS v
 			INNER JOIN scope AS sc ON sc.sbom_id = v.sbom_id
 			WHERE 1=1%s
@@ -354,6 +356,7 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 		var depth uint16
 		var aliases []string
 		var components string
+		var osvSeverity string
 		var hasNoDepGraph uint8
 		if err := rows.Scan(
 			&item.VulnID, &item.Severity, &item.PURL, &item.Summary, &item.FixedVersion,
@@ -366,9 +369,11 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 			&item.VEXStatementID, &item.VEXAuthor, &item.VEXTooling,
 			&hasNoDepGraph,
 			&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt,
+			&osvSeverity,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan project vulnerability row: %w", err)
 		}
+		applyOSVCVSS(&item, osvSeverity)
 		item.AdvisoryComponents = advisoryComponents(components)
 		item.Aliases, item.CVEID = identify(item.VulnID, aliases)
 		item.DiscoveredAt = discoveredAt.Format(time.RFC3339)
@@ -396,6 +401,9 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 		return nil, fmt.Errorf("rows error: %w", err)
 	}
 	if err := c.enrichExploits(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
 		return nil, err
 	}
 	if items == nil {

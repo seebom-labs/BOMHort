@@ -17,7 +17,7 @@ const calls: Record<string, unknown[]> = {
   getSbomVulnerabilities: ['id-1', 'direct'],
   getSbomVex: ['id-1'],
   getSbomLicenses: ['id-1'],
-  getVulnerabilities: [3, 10, 'transitive', { cluster: 'prod-eu,prod-us', tag: 'sandbox' }],
+  getVulnerabilities: [3, 10, 'transitive', { cluster: 'prod-eu,prod-us', tag: 'sandbox', ssvc_exploitation: 'active' }],
   getAffectedProjectsByCVE: ['CVE-2024-1', { namespace: 'payments' }],
   getLicenseCompliance: ['GPL-3.0-only'],
   getLicenseSources: [],

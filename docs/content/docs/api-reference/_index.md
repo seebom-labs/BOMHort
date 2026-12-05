@@ -167,6 +167,21 @@ Every finding says whether public exploit code exists for its CVE — the signal
 
 The fields appear on `/api/v1/vulnerabilities` (and its cluster/namespace variants), `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities` and the CSV report. Each of these accepts `?exploit=available` to keep only findings with public exploit code; any other value is a `400`. The signal is looked up at query time, so a template published today shows on findings ingested months ago without a re-scan, and an entry removed upstream disappears with the next refresh.
 
+### SSVC and authoritative CVE enrichment {#ssvc-enrichment}
+
+The `cve-refresher` projects `CVEProject/cvelistV5` records (release archive initial load plus `deltaLog.json` incremental sync) into `cve_records` (migration `038`). Findings join at query time by `cve_id` (via `vuln_id` or any alias):
+
+| Field | Description |
+|-------|-------------|
+| `cvss_score`, `cvss_vector`, `cvss_version`, `cvss_source` | Resolved CVSS score, vector, version and origin following `osv` → `cna` → `adp` (#408, #527). Omitted when no source carries CVSS. |
+| `ssvc_exploitation` | CISA ADP SSVC Exploitation value (`active`, `poc`, `none`). Omitted when no SSVC container is published. |
+| `ssvc_automatable` | CISA ADP SSVC Automatable value (`yes`, `no`). |
+| `ssvc_technical_impact` | CISA ADP SSVC Technical Impact value (`partial`, `total`). |
+| `ssvc_decision` | CISA Coordinator v2.0.3 triage level (`Act`, `Attend`, `Track*`, `Track`, assuming Medium Mission & Well-Being Impact baseline). |
+| `ssvc_timestamp` | RFC 3339 timestamp of the CISA ADP SSVC assessment. |
+
+When a finding's OSV entry omits CWEs (`cwe_ids`), `cve_records.cwe_ids` (CNA/ADP `problemTypes`) fills them in automatically. Finding listings also accept `?ssvc_exploitation=active|poc|none` (any other value is a `400`).
+
 ### Error Responses
 
 All errors return:
@@ -883,6 +898,7 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `tag` | string | — | Only findings of SBOMs carrying any of these tags |
 | `reachability` | string | all | Filter by reachability evidence: `reachable`, `not_reachable`, or `unknown` (#535) |
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
+| `ssvc_exploitation` | string | — | Filter by CISA SSVC exploitation status: `active`, `poc`, or `none` (#527) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 
@@ -996,6 +1012,7 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `tag` | string | — | Only findings of SBOMs carrying any of these tags |
 | `reachability` | string | all | Filter by reachability evidence: `reachable`, `not_reachable`, or `unknown` (#535) |
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
+| `ssvc_exploitation` | string | — | Filter by CISA SSVC exploitation status: `active`, `poc`, or `none` (#527) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 
@@ -1006,8 +1023,8 @@ A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 **Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
-cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author
-CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team
+cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_source,ssvc_decision,ssvc_exploitation
+CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,5.3,adp,Track,none
 ```
 
 - `cve_id` comes first because that is the id audit questionnaires ask for. It is empty when the flaw has no CVE (see [Vulnerability ids and aliases](#vulnerability-ids)). `aliases` are `;`-joined.
@@ -1314,7 +1331,7 @@ One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
 among all statements scoped to any of the project's SBOMs that cover the pair,
 the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=`, `?exploit=available`, and `?source=` (e.g. `private` or `osv`) like `GET /api/v1/vulnerabilities`.
+project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?ssvc_exploitation=active|poc|none`, and `?source=` (e.g. `private` or `osv`) like `GET /api/v1/vulnerabilities`.
 
 ### `GET /api/v1/projects/{name}/packages`
 

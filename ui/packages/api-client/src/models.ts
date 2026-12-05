@@ -178,12 +178,27 @@ export interface VulnerabilityListItem {
    * `exploits` links each one; both are absent when none is known.
    * Always sent by current gateways; optional for older ones.
    */
+  /** Exploit references (#528) */
   exploit_available?: boolean;
   exploit_sources?: ExploitSource[];
   exploits?: ExploitRef[];
+  /** CVSS score resolved via OSV -> CNA -> ADP fallback (#527, #408). */
+  cvss_score?: number;
+  cvss_vector?: string;
+  cvss_version?: string;
+  cvss_source?: 'osv' | 'cna' | 'adp' | string;
+  /** CISA ADP SSVC decision points and timestamp (#527). */
+  ssvc_exploitation?: SSVCExploitation;
+  ssvc_automatable?: 'yes' | 'no' | string;
+  ssvc_technical_impact?: 'partial' | 'total' | string;
+  ssvc_decision?: SSVCDecision;
+  ssvc_timestamp?: string;
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
 }
+
+export type SSVCExploitation = 'active' | 'poc' | 'none';
+export type SSVCDecision = 'Act' | 'Attend' | 'Track*' | 'Track';
 
 /** One image item in the container images list (#457). */
 export interface ImageListItem {
@@ -759,6 +774,7 @@ export interface OwnerFilter {
 export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
+  ssvc_exploitation?: SSVCExploitation | '';
 }
 
 export interface ClusterListItem {

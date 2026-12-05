@@ -52,12 +52,17 @@ var vulnerabilityCSVHeader = []string{
 	"reachability", "evidence_source", "evidence_ref", "evidence_at",
 	"exploit_available", "exploit_sources",
 	"action_statement", "action_statement_timestamp", "vex_author",
+	"cvss_score", "cvss_source", "ssvc_decision", "ssvc_exploitation",
 }
 
 func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	depth := ""
 	if v.DependencyDepth != nil {
 		depth = strconv.FormatUint(uint64(*v.DependencyDepth), 10)
+	}
+	cvssScore := ""
+	if v.CVSSScore != nil {
+		cvssScore = strconv.FormatFloat(*v.CVSSScore, 'f', 1, 64)
 	}
 	rec := []string{
 		v.CVEID, v.VulnID, strings.Join(v.Aliases, ";"), v.Severity, v.PURL, v.Summary,
@@ -66,6 +71,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.Reachability, v.EvidenceSource, v.EvidenceRef, v.EvidenceAt,
 		strconv.FormatBool(v.ExploitAvailable), strings.Join(v.ExploitSources, ";"),
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
+		cvssScore, v.CVSSSource, v.SSVCDecision, v.SSVCExploitation,
 	}
 	for i := range rec {
 		rec[i] = csvSafe(rec[i])
@@ -116,6 +122,11 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(q.Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidSSVCExploitationMsg)
+			return
+		}
 
 		f, status, msg := filter(r)
 		if status != 0 {
@@ -124,6 +135,7 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 		}
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.SSVCExploitation = ssvcExp
 
 		rows, err := stream(r.Context(), scope, f)
 		if err != nil {

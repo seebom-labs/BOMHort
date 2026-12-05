@@ -67,7 +67,8 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 			ifNull(vx.vex_author, '') AS vex_author,
 			ifNull(vx.vex_tooling, '') AS vex_tooling,
 			ifNull(q.has_no_dep_graph, 0) AS has_no_dep_graph,
-			v.reachability, v.evidence_source, v.evidence_ref, v.evidence_at
+			v.reachability, v.evidence_source, v.evidence_ref, v.evidence_at,
+			JSONExtractRaw(v.osv_json, 'severity') AS osv_severity
 		FROM (SELECT * FROM vulnerabilities FINAL) AS v
 		LEFT JOIN (
 			SELECT sbom_id, has(quality_flags, 'no-dependency-graph') AS has_no_dep_graph
@@ -111,6 +112,7 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 		var depth uint16
 		var aliases []string
 		var components string
+		var osvSeverity string
 		var hasNoDepGraph uint8
 		if err := rows.Scan(
 			&item.VulnID, &item.Severity, &item.PURL,
@@ -124,9 +126,11 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 			&vexTimestamp, &item.VEXStatementID,
 			&item.VEXAuthor, &item.VEXTooling, &hasNoDepGraph,
 			&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt,
+			&osvSeverity,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan vuln row: %w", err)
 		}
+		applyOSVCVSS(&item, osvSeverity)
 		item.AdvisoryComponents = advisoryComponents(components)
 		item.Aliases, item.CVEID = identify(item.VulnID, aliases)
 		item.DiscoveredAt = discoveredAt.Format(time.RFC3339)
@@ -162,6 +166,9 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 		return nil, fmt.Errorf("rows error: %w", err)
 	}
 	if err := c.enrichExploits(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
 		return nil, err
 	}
 	if items == nil {
