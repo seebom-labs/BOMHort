@@ -3,8 +3,10 @@
 Run with python3 -m unittest discover -s deploy/helm/tests -v (requires helm).
 """
 
+from collections import Counter
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -52,6 +54,28 @@ class OwnershipTemplatesTest(unittest.TestCase):
         self.assertIn('NAMESPACE: "team-a"', out)
         self.assertIn('CLUSTER_NAME: ""', out)
         self.assertIn('PROJECT: ""', out)
+
+    def test_configmap_data_keys_are_unique(self):
+        """ORIGIN was added twice, once by #455 and once by #457.
+
+        kubectl keeps the last value without a word, so nothing failed, but
+        YAML tools that reject duplicate keys refuse the whole manifest:
+        `kubectl kustomize` stops at "mapping key already defined". Check
+        every ConfigMap the chart renders, not only the ownership keys.
+        """
+        out = self.render({"ownership": {"origin": "ci"}})
+        for doc in out.split("\n---"):
+            if "\nkind: ConfigMap\n" not in doc:
+                continue
+            name = re.search(r"^  name: (\S+)", doc, re.M).group(1)
+            data = re.search(r"^data:\n(.*?)(?=^\S|\Z)", doc, re.M | re.S)
+            if not data:
+                continue
+            keys = re.findall(r"^  ([^\s:#][^:]*):", data.group(1), re.M)
+            duplicates = sorted(k for k, n in Counter(keys).items() if n > 1)
+            with self.subTest(configmap=name):
+                self.assertEqual(duplicates, [], "duplicate data keys in %s" % name)
+        self.assertEqual(out.count('ORIGIN: "ci"'), 1)
 
     def test_every_workload_sees_the_config(self):
         """All three binaries read these vars, so all must consume the ConfigMap.
