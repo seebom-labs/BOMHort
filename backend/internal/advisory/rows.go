@@ -35,6 +35,10 @@ func (f Finding) Vulnerability(sbomID uuid.UUID, sourceFile string, depth uint16
 		// ExtractFixedVersion returns the first fix across any release, and a
 		// release without a fix should keep "".
 		v.FixedVersion = f.FixedVersion
+	} else if fixed, ok := FixedVersionFor(f.Entry, f.PURL); ok {
+		// osv.dev's entry names the fixes of every package and release
+		// line it affects; only this package's version's fix applies.
+		v.FixedVersion = fixed
 	}
 	if len(f.Components) > 0 {
 		if raw, err := json.Marshal(f.Components); err == nil {
