@@ -26,6 +26,9 @@ const (
 	maxRetries = 5
 	// baseBackoff is the initial backoff duration.
 	baseBackoff = 500 * time.Millisecond
+	// maxPages bounds how many next_page_token rounds QueryBatch follows,
+	// so a server that keeps returning tokens cannot loop it forever.
+	maxPages = 100
 )
 
 // rateLimiter is a simple token-bucket limiter shared across all workers
@@ -116,8 +119,9 @@ func NewClient() *Client {
 
 // BatchQuery represents a single query in a batch request.
 type BatchQuery struct {
-	Package PackageQuery `json:"package"`
-	Version string       `json:"version,omitempty"`
+	Package   PackageQuery `json:"package"`
+	Version   string       `json:"version,omitempty"`
+	PageToken string       `json:"page_token,omitempty"`
 }
 
 // PackageQuery identifies a package by PURL or by ecosystem and name.
@@ -140,6 +144,9 @@ type BatchResponse struct {
 // QueryResult contains the vulnerabilities for a single query.
 type QueryResult struct {
 	Vulns []VulnEntry `json:"vulns"`
+	// NextPageToken is set when OSV capped this query's results (at 1000);
+	// QueryBatch follows it, so callers see the full list.
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
 
 // VulnEntry represents a single vulnerability from OSV.
@@ -322,6 +329,68 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 		return &BatchResponse{Results: make([]QueryResult, len(purls))}, nil
 	}
 
+	batchResp, err := c.postBatch(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.followPages(ctx, queries, batchResp.Results); err != nil {
+		return nil, err
+	}
+
+	if len(nonEmptyIndices) == len(purls) {
+		return batchResp, nil
+	}
+
+	// Map query results back to original positional indices so that
+	// the returned Results slice maintains 1:1 positional alignment with purls.
+	results := make([]QueryResult, len(purls))
+	for i, qr := range batchResp.Results {
+		if i < len(nonEmptyIndices) {
+			results[nonEmptyIndices[i]] = qr
+		}
+	}
+	return &BatchResponse{Results: results}, nil
+}
+
+// followPages re-queries every result that came back with a next_page_token
+// and appends the extra vulns to it, until no token is left. OSV returns at
+// most 1000 vulns per query, so kernel packages and the like need this.
+func (c *Client) followPages(ctx context.Context, queries []BatchQuery, results []QueryResult) error {
+	for page := 1; ; page++ {
+		var next []BatchQuery
+		var idx []int
+		for i := range results {
+			if i < len(queries) && results[i].NextPageToken != "" {
+				q := queries[i] // keep Version for ecosystem/name queries
+				q.PageToken = results[i].NextPageToken
+				next = append(next, q)
+				idx = append(idx, i)
+			}
+		}
+		if len(next) == 0 {
+			return nil
+		}
+		if page > maxPages {
+			log.Printf("  OSV: stopped after %d pages, results for %d queries are incomplete", maxPages, len(next))
+			return nil
+		}
+
+		resp, err := c.postBatch(ctx, next)
+		if err != nil {
+			return fmt.Errorf("OSV next page: %w", err)
+		}
+		for j, i := range idx {
+			results[i].NextPageToken = ""
+			if j < len(resp.Results) {
+				results[i].Vulns = append(results[i].Vulns, resp.Results[j].Vulns...)
+				results[i].NextPageToken = resp.Results[j].NextPageToken
+			}
+		}
+	}
+}
+
+// postBatch sends one /v1/querybatch request, with rate limiting and retries.
+func (c *Client) postBatch(ctx context.Context, queries []BatchQuery) (*BatchResponse, error) {
 	req := BatchRequest{Queries: queries}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -373,20 +442,7 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 				return nil, fmt.Errorf("failed to decode OSV response: %w", decErr)
 			}
 			resp.Body.Close()
-
-			if len(nonEmptyIndices) == len(purls) {
-				return &batchResp, nil
-			}
-
-			// Map query results back to original positional indices so that
-			// the returned Results slice maintains 1:1 positional alignment with purls.
-			results := make([]QueryResult, len(purls))
-			for i, qr := range batchResp.Results {
-				if i < len(nonEmptyIndices) {
-					results[nonEmptyIndices[i]] = qr
-				}
-			}
-			return &BatchResponse{Results: results}, nil
+			return &batchResp, nil
 		}
 
 		respBody, _ := io.ReadAll(resp.Body)
