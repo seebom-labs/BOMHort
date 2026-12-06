@@ -488,7 +488,7 @@ export class LicenseOverviewComponent implements OnInit {
           const eb = b.exempted_packages?.length ? 0.5 : 0;
           const da = sa + ea;
           const db = sb + eb;
-          return da !== db ? (da - db) * dir : (b.package_count - a.package_count);
+          return da !== db ? (db - da) * dir : (b.package_count - a.package_count);
         }
         case 'usages':
           return (a.package_count - b.package_count) * dir;
