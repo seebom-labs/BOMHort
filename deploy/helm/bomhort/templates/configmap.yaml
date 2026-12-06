@@ -69,6 +69,12 @@ data:
   PRIVATE_VULNERABILITIES_FILE: {{ include "bomhort.privateVulnerabilities.file" . | quote }}
   PRIVATE_VULNERABILITIES_SOURCE: {{ include "bomhort.privateVulnerabilities.source" . | quote }}
   PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: {{ include "bomhort.privateVulnerabilities.refreshInterval" . | quote }}
+  {{- $nr := .Values.notificationRules | default dict }}
+  NOTIFICATION_RULES_FILE: {{ include "bomhort.notificationRules.file" . | quote }}
+  NOTIFICATION_RULES_SOURCE: {{ include "bomhort.notificationRules.source" . | quote }}
+  NOTIFICATION_RULES_REFRESH_INTERVAL: {{ include "bomhort.notificationRules.refreshInterval" . | quote }}
+  NOTIFICATION_DRY_RUN: {{ $nr.dryRun | default false | quote }}
+  NOTIFICATION_ALLOW_INSECURE_HTTP: {{ $nr.allowInsecureHTTP | default false | quote }}
   {{- /* projectGroups may be absent on `helm upgrade --reuse-values` from a
        chart that predates it; treat that as disabled (automatic grouping
        still works without a mapping file). */}}

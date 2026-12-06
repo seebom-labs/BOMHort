@@ -158,6 +158,21 @@ type Config struct {
 	// PrivateVulnerabilitiesRefreshInterval is how often the private advisories
 	// are re-read. 0 disables polling.
 	PrivateVulnerabilitiesRefreshInterval time.Duration
+	// NotificationRulesFile is the path to notification-rules.json (#651).
+	NotificationRulesFile string
+	// NotificationRulesSource replaces NotificationRulesFile with an https://
+	// URL or s3://bucket/key URI.
+	NotificationRulesSource      string
+	NotificationRulesSourceToken string
+	// NotificationRulesRefreshInterval is how often notification rules are
+	// re-read. 0 disables polling.
+	NotificationRulesRefreshInterval time.Duration
+	// NotificationDryRun forces dry-run mode across all notification rules
+	// (evaluates and logs matching events without sending HTTP requests).
+	NotificationDryRun bool
+	// NotificationAllowInsecureHTTP permits http:// webhook target URLs (off by
+	// default; https:// is required unless enabled for internal/local targets).
+	NotificationAllowInsecureHTTP bool
 	// ProjectGroupsFile is the optional mapping file that assigns projects
 	// to parents explicitly (internal/projectgroup). A missing file means
 	// "no explicit rules"; the automatic grouping still applies.
@@ -279,54 +294,57 @@ const (
 // Load reads configuration from environment variables with sensible defaults.
 func Load() (*Config, error) {
 	cfg := &Config{
-		ClickHouseHost:             getEnv("CLICKHOUSE_HOST", "localhost"),
-		ClickHousePort:             getEnvInt("CLICKHOUSE_PORT", 9000),
-		ClickHouseDatabase:         getEnv("CLICKHOUSE_DATABASE", "bomhort"),
-		ClickHouseUser:             getEnv("CLICKHOUSE_USER", "default"),
-		ClickHousePassword:         getEnv("CLICKHOUSE_PASSWORD", ""),
-		SBOMDir:                    getEnv("SBOM_DIR", "./sboms"),
-		SBOMDirDisabled:            getEnvBool("SBOM_DIR_DISABLED", false),
-		APIPort:                    getEnvInt("API_PORT", 8080),
-		CORSAllowedOrigins:         getEnv("CORS_ALLOWED_ORIGINS", "*"),
-		CORSAllowedMethods:         normalizeCORSMethods(getEnv("CORS_ALLOWED_METHODS", "")),
-		CORSAllowedHeaders:         getEnv("CORS_ALLOWED_HEADERS", ""),
-		CORSAllowCredentials:       getEnvBool("CORS_ALLOW_CREDENTIALS", false),
-		CORSMaxAge:                 parseCORSMaxAge(os.Getenv("CORS_MAX_AGE"), 86400),
-		RateLimitMax:               getEnvInt("RATE_LIMIT_MAX", 100),
-		WorkerID:                   getEnv("WORKER_ID", ""),
-		WorkerBatchSize:            getEnvInt("WORKER_BATCH_SIZE", 10),
-		SkipOSV:                    getEnvBool("SKIP_OSV", false),
-		DedupByImageDigest:         getEnvBool("DEDUP_BY_IMAGE_DIGEST", false),
-		SkipGitHubResolve:          getEnvBool("SKIP_GITHUB_RESOLVE", false),
-		SkipNPMResolve:             getEnvBool("SKIP_NPM_RESOLVE", false),
-		SkipNuGetResolve:           getEnvBool("SKIP_NUGET_RESOLVE", false),
-		SkipDepsDevResolve:         getEnvBool("SKIP_DEPSDEV_RESOLVE", false),
-		SkipPackagistResolve:       getEnvBool("SKIP_PACKAGIST_RESOLVE", false),
-		SkipPyPIResolve:            getEnvBool("SKIP_PYPI_RESOLVE", false),
-		SkipClearlyDefinedResolve:  getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),
-		PrivatePackagePrefixes:     parseCSV(getEnv("PRIVATE_PACKAGE_PREFIXES", "")),
-		SBOMLimit:                  getEnvInt("SBOM_LIMIT", 0),
-		IgnorePrefix:               getEnv("SBOM_IGNORE_PREFIX", "_"),
-		ExceptionsFile:             getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
-		PrivateVulnerabilitiesFile: getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
-		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
-		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
-		LicenseExpressionMode:      strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
-		GitHubToken:                getEnv("GITHUB_TOKEN", ""),
-		ClusterName:                getEnv("CLUSTER_NAME", ""),
-		Namespace:                  getEnv("NAMESPACE", ""),
-		Project:                    getEnv("PROJECT", ""),
-		Origin:                     origin.Normalize(getEnv("ORIGIN", "")),
-		Parent:                     strings.TrimSpace(getEnv("PARENT", "")),
-		Tags:                       tags.Parse(getEnv("TAGS", "")),
-		IngestPathLayout:           getEnv("INGEST_PATH_LAYOUT", ""),
-		AuthEnabled:                getEnvBool("AUTH_ENABLED", false),
-		ServiceToken:               getEnv("SERVICE_TOKEN", ""),
-		APIKeys:                    parseAPIKeys(getEnv("API_KEYS", "")),
-		BadgesPublic:               getEnvBool("BADGES_PUBLIC", false),
-		BrandName:                  getEnv("BRAND_NAME", "BOMHort"),
-		MaxUploadSizeMB:            getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
-		TEABaseURL:                 strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
+		ClickHouseHost:                getEnv("CLICKHOUSE_HOST", "localhost"),
+		ClickHousePort:                getEnvInt("CLICKHOUSE_PORT", 9000),
+		ClickHouseDatabase:            getEnv("CLICKHOUSE_DATABASE", "bomhort"),
+		ClickHouseUser:                getEnv("CLICKHOUSE_USER", "default"),
+		ClickHousePassword:            getEnv("CLICKHOUSE_PASSWORD", ""),
+		SBOMDir:                       getEnv("SBOM_DIR", "./sboms"),
+		SBOMDirDisabled:               getEnvBool("SBOM_DIR_DISABLED", false),
+		APIPort:                       getEnvInt("API_PORT", 8080),
+		CORSAllowedOrigins:            getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		CORSAllowedMethods:            normalizeCORSMethods(getEnv("CORS_ALLOWED_METHODS", "")),
+		CORSAllowedHeaders:            getEnv("CORS_ALLOWED_HEADERS", ""),
+		CORSAllowCredentials:          getEnvBool("CORS_ALLOW_CREDENTIALS", false),
+		CORSMaxAge:                    parseCORSMaxAge(os.Getenv("CORS_MAX_AGE"), 86400),
+		RateLimitMax:                  getEnvInt("RATE_LIMIT_MAX", 100),
+		WorkerID:                      getEnv("WORKER_ID", ""),
+		WorkerBatchSize:               getEnvInt("WORKER_BATCH_SIZE", 10),
+		SkipOSV:                       getEnvBool("SKIP_OSV", false),
+		DedupByImageDigest:            getEnvBool("DEDUP_BY_IMAGE_DIGEST", false),
+		SkipGitHubResolve:             getEnvBool("SKIP_GITHUB_RESOLVE", false),
+		SkipNPMResolve:                getEnvBool("SKIP_NPM_RESOLVE", false),
+		SkipNuGetResolve:              getEnvBool("SKIP_NUGET_RESOLVE", false),
+		SkipDepsDevResolve:            getEnvBool("SKIP_DEPSDEV_RESOLVE", false),
+		SkipPackagistResolve:          getEnvBool("SKIP_PACKAGIST_RESOLVE", false),
+		SkipPyPIResolve:               getEnvBool("SKIP_PYPI_RESOLVE", false),
+		SkipClearlyDefinedResolve:     getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),
+		PrivatePackagePrefixes:        parseCSV(getEnv("PRIVATE_PACKAGE_PREFIXES", "")),
+		SBOMLimit:                     getEnvInt("SBOM_LIMIT", 0),
+		IgnorePrefix:                  getEnv("SBOM_IGNORE_PREFIX", "_"),
+		ExceptionsFile:                getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
+		PrivateVulnerabilitiesFile:    getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
+		NotificationRulesFile:         getEnv("NOTIFICATION_RULES_FILE", "/data/config/notification-rules.json"),
+		NotificationDryRun:            getEnvBool("NOTIFICATION_DRY_RUN", false),
+		NotificationAllowInsecureHTTP: getEnvBool("NOTIFICATION_ALLOW_INSECURE_HTTP", false),
+		ProjectGroupsFile:             getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
+		LicensePolicyFile:             getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
+		LicenseExpressionMode:         strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
+		GitHubToken:                   getEnv("GITHUB_TOKEN", ""),
+		ClusterName:                   getEnv("CLUSTER_NAME", ""),
+		Namespace:                     getEnv("NAMESPACE", ""),
+		Project:                       getEnv("PROJECT", ""),
+		Origin:                        origin.Normalize(getEnv("ORIGIN", "")),
+		Parent:                        strings.TrimSpace(getEnv("PARENT", "")),
+		Tags:                          tags.Parse(getEnv("TAGS", "")),
+		IngestPathLayout:              getEnv("INGEST_PATH_LAYOUT", ""),
+		AuthEnabled:                   getEnvBool("AUTH_ENABLED", false),
+		ServiceToken:                  getEnv("SERVICE_TOKEN", ""),
+		APIKeys:                       parseAPIKeys(getEnv("API_KEYS", "")),
+		BadgesPublic:                  getEnvBool("BADGES_PUBLIC", false),
+		BrandName:                     getEnv("BRAND_NAME", "BOMHort"),
+		MaxUploadSizeMB:               getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
+		TEABaseURL:                    strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
 
 		OriginalStoreBackend:  strings.ToLower(getEnv("ORIGINAL_STORE_BACKEND", OriginalStoreAuto)),
 		OriginalStoreS3Bucket: getEnv("ORIGINAL_STORE_S3_BUCKET", ""),
@@ -400,6 +418,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid PRIVATE_VULNERABILITIES_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("PRIVATE_VULNERABILITIES_REFRESH_INTERVAL"))
 	}
 	cfg.PrivateVulnerabilitiesRefreshInterval = pvtInterval
+
+	cfg.NotificationRulesSource = strings.TrimSpace(getEnv("NOTIFICATION_RULES_SOURCE", ""))
+	cfg.NotificationRulesSourceToken = getEnv("NOTIFICATION_RULES_SOURCE_TOKEN", "")
+	notifyInterval, err := time.ParseDuration(getEnv("NOTIFICATION_RULES_REFRESH_INTERVAL", "60s"))
+	if err != nil || notifyInterval < 0 {
+		return nil, fmt.Errorf("invalid NOTIFICATION_RULES_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("NOTIFICATION_RULES_REFRESH_INTERVAL"))
+	}
+	cfg.NotificationRulesRefreshInterval = notifyInterval
 
 	switch cfg.LicenseExpressionMode {
 	case "", "strict", "permissive-wins", "off":
