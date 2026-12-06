@@ -229,6 +229,7 @@ func onlySource(items []dto.VulnerabilityListItem, source string) []dto.Vulnerab
 
 // sbomVulnQuerier loads findings for one SBOM.
 type sbomVulnQuerier interface {
+	SBOMExists(ctx context.Context, sbomID interface{}) (bool, error)
 	QuerySBOMVulnerabilities(ctx context.Context, sbomID, scope, reachability, cwe string) ([]dto.VulnerabilityListItem, error)
 }
 
@@ -239,6 +240,21 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 		sbomID := r.PathValue("id")
 		if !isValidUUID(sbomID) {
 			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
+			return
+		}
+		exists, err := querier.SBOMExists(r.Context(), sbomID)
+		if err != nil {
+			log.Printf("ERROR: check sbom existence for %s: %v", sanitizeLogParam(sbomID), err)
+			writeError(w, http.StatusInternalServerError, "Failed to check SBOM existence")
+			return
+		}
+		if !exists {
+			writeError(w, http.StatusNotFound, "SBOM not found")
+			return
+		}
+		format := r.URL.Query().Get("format")
+		if format != "" && format != "sarif" {
+			writeError(w, http.StatusBadRequest, "Invalid format (expected sarif)")
 			return
 		}
 		scope, ok := parseScope(r.URL.Query().Get("scope"))
@@ -276,6 +292,10 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			vulns = onlyExploitable(vulns)
 		}
 		vulns = onlySource(vulns, source)
+		if format == "sarif" {
+			writeSARIF(w, http.StatusOK, vulns)
+			return
+		}
 		writeJSON(w, http.StatusOK, vulns)
 	}
 }

@@ -146,13 +146,55 @@ func (f *fakeVulnLister) QueryVulnerabilities(_ context.Context, _, _ uint64, _ 
 }
 
 type fakeSBOMVulnQuerier struct {
-	items  []dto.VulnerabilityListItem
-	called bool
+	items    []dto.VulnerabilityListItem
+	called   bool
+	notFound bool
+}
+
+func (f *fakeSBOMVulnQuerier) SBOMExists(_ context.Context, _ interface{}) (bool, error) {
+	return !f.notFound, nil
 }
 
 func (f *fakeSBOMVulnQuerier) QuerySBOMVulnerabilities(_ context.Context, _, _, _, _ string) ([]dto.VulnerabilityListItem, error) {
 	f.called = true
 	return f.items, nil
+}
+
+func TestSBOMVulnerabilitiesHandlerUnknownSBOMIs404(t *testing.T) {
+	querier := &fakeSBOMVulnQuerier{notFound: true}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/550e8400-e29b-41d4-a716-446655440000/vulnerabilities?format=sarif", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (%s)", rec.Code, rec.Body.String())
+	}
+	if querier.called {
+		t.Fatal("findings must not be queried for an unknown SBOM")
+	}
+}
+
+func TestSBOMVulnerabilitiesHandlerSARIFFormat(t *testing.T) {
+	querier := &fakeSBOMVulnQuerier{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
+	const path = "/api/v1/sboms/550e8400-e29b-41d4-a716-446655440000/vulnerabilities"
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?format=xml", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("format=xml status = %d, want 400", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?format=sarif", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("format=sarif status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "sarif") {
+		t.Fatalf("Content-Type = %q, want SARIF", ct)
+	}
 }
 
 func TestVulnListHandlerPassesSourceFilter(t *testing.T) {
