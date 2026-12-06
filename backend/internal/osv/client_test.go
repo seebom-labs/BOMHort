@@ -3,8 +3,10 @@ package osv
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 )
 
@@ -316,5 +318,146 @@ func TestQueryBatch_AllEmptyPURLs(t *testing.T) {
 		if len(r.Vulns) != 0 {
 			t.Errorf("expected 0 vulns at index %d, got %d", i, len(r.Vulns))
 		}
+	}
+}
+
+// pagedOSV serves /v1/querybatch from a per-PURL list of pages. A query
+// without page_token gets page 0; page_token "p<N>" gets page N. Every page
+// but the last carries next_page_token, like OSV past 1000 vulns (#687).
+func pagedOSV(t *testing.T, pages map[string][][]string, requests *[]BatchRequest) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req BatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		*requests = append(*requests, req)
+		var resp BatchResponse
+		for _, q := range req.Queries {
+			n := 0
+			if q.PageToken != "" {
+				if _, err := fmt.Sscanf(q.PageToken, "p%d", &n); err != nil {
+					t.Errorf("unexpected page_token %q", q.PageToken)
+				}
+			}
+			var qr QueryResult
+			if p := pages[q.Package.PURL]; n < len(p) {
+				for _, id := range p[n] {
+					qr.Vulns = append(qr.Vulns, VulnEntry{ID: id})
+				}
+				if n+1 < len(p) {
+					qr.NextPageToken = fmt.Sprintf("p%d", n+1)
+				}
+			}
+			resp.Results = append(resp.Results, qr)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+}
+
+func testClient(server *httptest.Server) *Client {
+	return &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    newTokenBucket(1000, 1000),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+}
+
+func vulnIDs(qr QueryResult) []string {
+	ids := make([]string, len(qr.Vulns))
+	for i, v := range qr.Vulns {
+		ids[i] = v.ID
+	}
+	return ids
+}
+
+func TestQueryBatch_FollowsNextPageToken(t *testing.T) {
+	const kernel = "pkg:rpm/redhat/kernel@4.18.0-80.el8"
+	const small = "pkg:npm/small@1.0.0"
+	pages := map[string][][]string{
+		kernel: {{"CVE-1", "CVE-2"}, {"CVE-3"}, {"CVE-4"}},
+		small:  {{"CVE-9"}},
+	}
+	var requests []BatchRequest
+	server := pagedOSV(t, pages, &requests)
+	defer server.Close()
+
+	purls := []string{"", kernel, small}
+	resp, err := testClient(server).QueryBatch(context.Background(), purls)
+	if err != nil {
+		t.Fatalf("QueryBatch() error: %v", err)
+	}
+	if len(resp.Results) != len(purls) {
+		t.Fatalf("expected %d results, got %d", len(purls), len(resp.Results))
+	}
+	if got := vulnIDs(resp.Results[1]); !reflect.DeepEqual(got, []string{"CVE-1", "CVE-2", "CVE-3", "CVE-4"}) {
+		t.Errorf("kernel vulns = %v, want all three pages", got)
+	}
+	if got := vulnIDs(resp.Results[2]); !reflect.DeepEqual(got, []string{"CVE-9"}) {
+		t.Errorf("small vulns = %v, want [CVE-9]", got)
+	}
+	if len(resp.Results[0].Vulns) != 0 {
+		t.Errorf("empty PURL got vulns: %v", vulnIDs(resp.Results[0]))
+	}
+	for i, r := range resp.Results {
+		if r.NextPageToken != "" {
+			t.Errorf("result %d still carries next_page_token %q", i, r.NextPageToken)
+		}
+	}
+
+	// Page 1 sends both queries; follow-ups re-send only the paged one.
+	if len(requests) != 3 {
+		t.Fatalf("expected 3 requests, got %d", len(requests))
+	}
+	if len(requests[0].Queries) != 2 || requests[0].Queries[0].PageToken != "" {
+		t.Errorf("first request = %+v, want both PURLs without page_token", requests[0].Queries)
+	}
+	for i, want := range []string{"p1", "p2"} {
+		q := requests[i+1].Queries
+		if len(q) != 1 || q[0].Package.PURL != kernel || q[0].PageToken != want {
+			t.Errorf("request %d = %+v, want only %s with page_token %s", i+2, q, kernel, want)
+		}
+	}
+}
+
+func TestQueryBatch_StopsOnRepeatedPageToken(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"results":[{"vulns":[{"id":"CVE-%d"}],"next_page_token":"same"}]}`, calls)))
+	}))
+	defer server.Close()
+
+	resp, err := testClient(server).QueryBatch(context.Background(), []string{"pkg:npm/loop@1.0.0"})
+	if err != nil {
+		t.Fatalf("QueryBatch() error: %v", err)
+	}
+	if calls != 2 {
+		t.Errorf("expected 2 requests before detecting the repeated token, got %d", calls)
+	}
+	if got := vulnIDs(resp.Results[0]); !reflect.DeepEqual(got, []string{"CVE-1", "CVE-2"}) {
+		t.Errorf("vulns = %v, want both pages kept", got)
+	}
+}
+
+func TestQueryBatch_PageErrorFailsBatch(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > 1 {
+			http.Error(w, "boom", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"CVE-1"}],"next_page_token":"p1"}]}`))
+	}))
+	defer server.Close()
+
+	if _, err := testClient(server).QueryBatch(context.Background(), []string{"pkg:npm/x@1.0.0"}); err == nil {
+		t.Error("expected an error when a follow-up page fails, got nil")
 	}
 }
