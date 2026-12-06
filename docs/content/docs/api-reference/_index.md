@@ -232,7 +232,7 @@ Readiness probe. Pings ClickHouse to verify database connectivity. Returns `503 
 
 ### `GET /api/v1/stats/dashboard`
 
-Aggregated platform statistics for the dashboard view. Accepts the [ownership filters](#get-apiv1vulnerabilities) (`cluster`, `namespace`, `project`, `parent`, `tag`, #459); every count is then limited to the matching SBOMs, except `new_vulns_since_refresh` and `archived_repos_count`, which are always instance-wide.
+Aggregated platform statistics for the dashboard view. Accepts the [ownership filters](#get-apiv1vulnerabilities) (`cluster`, `namespace`, `project`, `parent`, `tag`, #459) and `origin` (#455); every count is then limited to the matching SBOMs, except `new_vulns_since_refresh` and `archived_repos_count`, which are always instance-wide.
 
 **Response:** `200 OK`
 ```json
@@ -261,9 +261,18 @@ Aggregated platform statistics for the dashboard view. Accepts the [ownership fi
   "total_vex_statements": 42,
   "last_cve_refresh": "2026-05-20T03:00:00Z",
   "new_vulns_since_refresh": 3,
-  "archived_repos_count": 7
+  "archived_repos_count": 7,
+  "origin_breakdown": {
+    "cluster-scan": 98,
+    "ci": 40,
+    "vendor": 4
+  }
 }
 ```
+
+`origin_breakdown` counts the matching SBOMs per [origin](#post-apiv1sbomsupload)
+(#455). SBOMs without an origin are not listed, and the field is omitted when no
+matching SBOM has one.
 
 `scope_breakdown` splits the severity counts by dependency scope (`root`,
 `direct`, `transitive`, `unknown`); the UI's dashboard renders it as one
