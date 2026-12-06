@@ -113,9 +113,12 @@ stores its **shortest distance from the SBOM root** (`package_depths`,
   relationship arrays). Roots are the SPDX `DESCRIBES` targets or protobom
   root elements; for CycloneDX, whose product lives outside the component
   array in `metadata.component`, its `dependsOn` targets are seeded at depth 1.
-  Forward edges: `DEPENDS_ON`, `CONTAINS`, `*_DEPENDENCY`, `STATIC_LINK` /
+  Forward edges: `DEPENDS_ON`, `CONTAINS`, `HAS_PREREQUISITE`, `STATIC_LINK` /
   `DYNAMIC_LINK`; backward: `DEPENDENCY_OF`, `*_DEPENDENCY_OF`,
-  `CONTAINED_BY`, `PREREQUISITE_FOR`.
+  `OPTIONAL_COMPONENT_OF`, `PACKAGE_OF`, `CONTAINED_BY`, `PREREQUISITE_FOR`,
+  and protobom's scoped edges (`runtimeDependency`, `optionalComponent`,
+  `packages`, …), which point from the dependency to its parent — the way
+  protobom reads an SPDX 3 lifecycle-scoped `dependsOn`.
 - Without a declared root the single in-degree-0 package is used; several
   candidates or a flat list yield **unknown** (`65535`) for every package. The
   sentinel is the maximum so `min()` across SBOMs prefers a known depth.

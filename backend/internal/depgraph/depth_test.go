@@ -131,6 +131,28 @@ func TestCompute_ProtobomEdgeNames(t *testing.T) {
 	}
 }
 
+func TestCompute_ProtobomScopedEdgesPointAtTheParent(t *testing.T) {
+	// protobom writes "1 is a runtime dependency of 0" as source=1, target=0,
+	// and so on for the other scoped types; SPDX 2.3 PACKAGE_OF and
+	// OPTIONAL_COMPONENT_OF are written the same way round.
+	types := []string{
+		"runtimeDependency", "buildDependency", "devDependency", "testDependency",
+		"optionalDependency", "providedDependency", "optionalComponent", "packages",
+		"PACKAGE_OF", "OPTIONAL_COMPONENT_OF",
+	}
+	for _, relType := range types {
+		depths := Compute(3,
+			[]uint32{1, 2},
+			[]uint32{0, 1},
+			[]string{relType, relType},
+			[]uint32{0}, nil)
+		want := []uint16{0, 1, 2}
+		if !reflect.DeepEqual(depths, want) {
+			t.Errorf("%s: got %v, want %v", relType, depths, want)
+		}
+	}
+}
+
 func TestCompute_OutOfRangeIndicesAreSkipped(t *testing.T) {
 	depths := Compute(2,
 		[]uint32{0, 0, 7},

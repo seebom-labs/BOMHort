@@ -78,21 +78,27 @@ const (
 // classifyRelationship normalises an SPDX relationship type ("DEPENDS_ON"),
 // a protobom edge type ("dependsOn") or a CycloneDX dependsOn edge to a walk
 // direction. Case and underscores are insignificant.
+//
+// protobom's scoped edge types ("runtimeDependency", "optionalComponent",
+// "packages", …) carry the meaning of SPDX 2.3's "…_OF" types: the edge runs
+// from the dependency to the package that uses it. protobom reads an SPDX 3
+// lifecycle-scoped "app dependsOn lib" as "lib runtimeDependency app", so
+// these walk backward like their "…_OF" counterparts.
 func classifyRelationship(relType string) edgeDirection {
 	key := strings.ToLower(strings.ReplaceAll(relType, "_", ""))
 	switch key {
 	case "dependson",
 		"contains",
 		"hasprerequisite", "prerequisite",
-		"staticlink", "dynamiclink",
-		"runtimedependency", "builddependency", "devdependency",
-		"optionaldependency", "provideddependency", "testdependency",
-		"optionalcomponent",
-		"packageof", "packages":
+		"staticlink", "dynamiclink":
 		return forward
 	case "dependencyof",
 		"runtimedependencyof", "builddependencyof", "devdependencyof",
 		"optionaldependencyof", "provideddependencyof", "testdependencyof",
+		"runtimedependency", "builddependency", "devdependency",
+		"optionaldependency", "provideddependency", "testdependency",
+		"optionalcomponentof", "optionalcomponent",
+		"packageof", "packages",
 		"containedby",
 		"prerequisitefor":
 		return backward
