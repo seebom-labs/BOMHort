@@ -137,6 +137,27 @@ class MCPServerTest(unittest.TestCase):
         self.assertNotIn("test-mcp-auth", rendered)
 
 
+class MCPComposeTest(unittest.TestCase):
+    """Compose passes no env_file, so a setting reaches the mcp-server
+    container only if its service lists it. .env.example documents every
+    MCP_* variable as something to set in .env; one the service omits is
+    silently ignored. MCP_REQUEST_TIMEOUT_SECONDS was."""
+
+    def test_every_documented_mcp_variable_reaches_the_service(self):
+        documented = sorted(set(re.findall(
+            r"^#? ?(MCP_[A-Z0-9_]+)=", (ROOT / ".env.example").read_text(), re.M,
+        )))
+        self.assertIn("MCP_REQUEST_TIMEOUT_SECONDS", documented)
+        service = re.search(
+            r"^  mcp-server:\n(.*?)(?=^  \S|^\S|\Z)",
+            (ROOT / "docker-compose.yml").read_text(), re.M | re.S,
+        )
+        self.assertIsNotNone(service, "mcp-server service not found in docker-compose.yml")
+        for var in documented:
+            with self.subTest(var=var):
+                self.assertRegex(service.group(1), r"(?m)^      %s:" % var)
+
+
 if __name__ == "__main__":
     unittest.main()
 

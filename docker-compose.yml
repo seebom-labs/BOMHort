@@ -306,6 +306,7 @@ services:
       MCP_API_BASE_URL: http://api-gateway:8080
       MCP_SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       MCP_API_KEY: ${MCP_API_KEY:-}
+      MCP_REQUEST_TIMEOUT_SECONDS: ${MCP_REQUEST_TIMEOUT_SECONDS:-30}
     depends_on:
       - api-gateway
 
