@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -510,5 +511,80 @@ func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
 	}
 	if q := captured.Queries[3]; q.Package.PURL != "pkg:npm/lodash@4.17.21" || q.Package.Ecosystem != "" {
 		t.Errorf("NPM query = %+v, want raw PURL", q)
+	}
+}
+
+func TestQueryBatch_FollowsNextPageToken(t *testing.T) {
+	// OSV caps each query at 1000 vulns and returns next_page_token for the
+	// rest. Only the query that was cut short should be re-sent, with its
+	// token, and its pages should be appended in order.
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var req BatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		switch calls {
+		case 1:
+			if len(req.Queries) != 2 || req.Queries[0].PageToken != "" {
+				t.Errorf("first request: unexpected queries %+v", req.Queries)
+			}
+			_, _ = w.Write([]byte(`{"results": [
+				{"vulns": [{"id": "A"}], "next_page_token": "t1"},
+				{"vulns": [{"id": "B"}]}
+			]}`))
+		case 2:
+			// The next page must resend the same query (ecosystem, name and
+			// version), not just the package, or OSV returns every version.
+			want := PURLToQuery("pkg:deb/debian/linux@4.19.67-2?distro=debian-10")
+			want.PageToken = "t1"
+			if len(req.Queries) != 1 || req.Queries[0] != want {
+				t.Errorf("second request: unexpected queries %+v", req.Queries)
+			}
+			_, _ = w.Write([]byte(`{"results": [{"vulns": [{"id": "C"}], "next_page_token": "t2"}]}`))
+		case 3:
+			if len(req.Queries) != 1 || req.Queries[0].PageToken != "t2" {
+				t.Errorf("third request: unexpected queries %+v", req.Queries)
+			}
+			_, _ = w.Write([]byte(`{"results": [{"vulns": [{"id": "D"}]}]}`))
+		default:
+			t.Errorf("unexpected request %d", calls)
+		}
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	resp, err := client.QueryBatch(context.Background(), []string{"pkg:deb/debian/linux@4.19.67-2?distro=debian-10", "", "pkg:npm/test@1.0.0"})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if calls != 3 {
+		t.Fatalf("expected 3 requests, got %d", calls)
+	}
+
+	ids := func(r QueryResult) []string {
+		var out []string
+		for _, v := range r.Vulns {
+			out = append(out, v.ID)
+		}
+		return out
+	}
+	if got := ids(resp.Results[0]); !slices.Equal(got, []string{"A", "C", "D"}) {
+		t.Errorf("paged query: got %v, want [A C D]", got)
+	}
+	if got := ids(resp.Results[1]); len(got) != 0 {
+		t.Errorf("empty PURL slot: got %v, want none", got)
+	}
+	if got := ids(resp.Results[2]); !slices.Equal(got, []string{"B"}) {
+		t.Errorf("unpaged query: got %v, want [B]", got)
 	}
 }
