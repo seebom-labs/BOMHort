@@ -168,19 +168,26 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		return nil, fmt.Errorf("failed to query quality stats: %w", err)
 	}
 
-	// Origin breakdown (#455): how many SBOMs were produced under each provenance class.
+	// Origin breakdown (#455): how many SBOMs were produced under each
+	// provenance class. Scoped by the same filter as total_sboms, so the
+	// breakdown adds up to the SBOMs the rest of the response counts.
 	stats.OriginBreakdown = make(map[string]uint64)
 	originRows, err := c.Conn.Query(ctx,
-		"SELECT origin, count() AS cnt FROM sboms FINAL WHERE origin != '' GROUP BY origin")
-	if err == nil {
-		defer originRows.Close()
-		for originRows.Next() {
-			var o string
-			var cnt uint64
-			if err := originRows.Scan(&o, &cnt); err == nil {
-				stats.OriginBreakdown[o] = cnt
-			}
+		"SELECT origin, count() AS cnt FROM sboms FINAL"+w+" GROUP BY origin HAVING origin != ''", args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query origin breakdown: %w", err)
+	}
+	defer originRows.Close()
+	for originRows.Next() {
+		var o string
+		var cnt uint64
+		if err := originRows.Scan(&o, &cnt); err != nil {
+			return nil, fmt.Errorf("failed to scan origin row: %w", err)
 		}
+		stats.OriginBreakdown[o] = cnt
+	}
+	if err := originRows.Err(); err != nil {
+		return nil, fmt.Errorf("origin breakdown rows: %w", err)
 	}
 
 	return stats, nil
