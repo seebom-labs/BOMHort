@@ -124,14 +124,20 @@ func (c *Client) InsertRefreshLog(ctx context.Context, log RefreshLog) error {
 	`, log.RefreshID, log.StartedAt, log.FinishedAt, log.PURLsChecked, log.NewVulnsFound, log.Status)
 }
 
-// QueryLastRefreshTime returns the timestamp of the most recent completed CVE refresh.
+// QueryLastRefreshTime returns the timestamp of the most recent completed CVE
+// refresh, or the zero time when there has been none.
+//
+// cve_refresh_log is a plain MergeTree, so it is read without FINAL (#669).
 func (c *Client) QueryLastRefreshTime(ctx context.Context) (time.Time, error) {
 	var t time.Time
-	err := c.Conn.QueryRow(ctx, `
-		SELECT max(finished_at) FROM cve_refresh_log FINAL WHERE status = 'completed'
-	`).Scan(&t)
-	if err != nil {
-		return time.Time{}, nil // Not an error – just no refresh yet.
+	if err := c.Conn.QueryRow(ctx, `
+		SELECT max(finished_at) FROM cve_refresh_log WHERE status = 'completed'
+	`).Scan(&t); err != nil {
+		return time.Time{}, fmt.Errorf("query last refresh time: %w", err)
+	}
+	// max() over no rows is the DateTime default, 1970-01-01, not NULL.
+	if t.Unix() <= 0 {
+		return time.Time{}, nil
 	}
 	return t, nil
 }

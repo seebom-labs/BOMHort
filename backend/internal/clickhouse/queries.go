@@ -140,12 +140,15 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 
 	// Last CVE refresh info.
 	lastRefresh, err := c.QueryLastRefreshTime(ctx)
-	if err == nil && !lastRefresh.IsZero() {
+	if err != nil {
+		return nil, err
+	}
+	if !lastRefresh.IsZero() {
 		stats.LastCVERefresh = lastRefresh.Format(time.RFC3339)
 		// Count vulns found in the most recent refresh.
 		if err := c.Conn.QueryRow(ctx, `
 			SELECT ifNull(new_vulns_found, 0)
-			FROM cve_refresh_log FINAL
+			FROM cve_refresh_log
 			WHERE status = 'completed'
 			ORDER BY finished_at DESC
 			LIMIT 1
