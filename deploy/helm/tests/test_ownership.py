@@ -3,8 +3,10 @@
 Run with python3 -m unittest discover -s deploy/helm/tests -v (requires helm).
 """
 
+from collections import Counter
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +14,17 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 CHART = ROOT / "deploy/helm/bomhort"
+COMPOSE = ROOT / "docker-compose.yml"
+
+
+def compose_service(name):
+    """The text of one service block in docker-compose.yml."""
+    match = re.search(
+        r"^  %s:\n(.*?)(?=^  \S|^\S|\Z)" % re.escape(name),
+        COMPOSE.read_text(), re.M | re.S,
+    )
+    assert match, "service %s not found in docker-compose.yml" % name
+    return match.group(1)
 
 
 class OwnershipTemplatesTest(unittest.TestCase):
@@ -53,6 +66,28 @@ class OwnershipTemplatesTest(unittest.TestCase):
         self.assertIn('CLUSTER_NAME: ""', out)
         self.assertIn('PROJECT: ""', out)
 
+    def test_configmap_data_keys_are_unique(self):
+        """ORIGIN was added twice, once by #455 and once by #457.
+
+        kubectl keeps the last value without a word, so nothing failed, but
+        YAML tools that reject duplicate keys refuse the whole manifest:
+        `kubectl kustomize` stops at "mapping key already defined". Check
+        every ConfigMap the chart renders, not only the ownership keys.
+        """
+        out = self.render({"ownership": {"origin": "ci"}})
+        for doc in out.split("\n---"):
+            if "\nkind: ConfigMap\n" not in doc:
+                continue
+            name = re.search(r"^  name: (\S+)", doc, re.M).group(1)
+            data = re.search(r"^data:\n(.*?)(?=^\S|\Z)", doc, re.M | re.S)
+            if not data:
+                continue
+            keys = re.findall(r"^  ([^\s:#][^:]*):", data.group(1), re.M)
+            duplicates = sorted(k for k, n in Counter(keys).items() if n > 1)
+            with self.subTest(configmap=name):
+                self.assertEqual(duplicates, [], "duplicate data keys in %s" % name)
+        self.assertEqual(out.count('ORIGIN: "ci"'), 1)
+
     def test_every_workload_sees_the_config(self):
         """All three binaries read these vars, so all must consume the ConfigMap.
 
@@ -72,6 +107,27 @@ class OwnershipTemplatesTest(unittest.TestCase):
                 any("test-config" in d for d in docs),
                 "%s does not consume the config ConfigMap" % name,
             )
+
+
+class ComposeOwnershipTest(unittest.TestCase):
+    """docker-compose.yml must hand the ownership defaults to the services
+    that read them, like the chart's ConfigMap does.
+
+    ORIGIN (#455) was documented in .env.example but never passed to a
+    container, so setting it had no effect under Compose.
+    """
+
+    VARS = ("CLUSTER_NAME", "NAMESPACE", "PROJECT", "PARENT", "ORIGIN",
+            "INGEST_PATH_LAYOUT", "TAGS")
+
+    def test_gateway_and_watcher_receive_every_ownership_default(self):
+        # The watcher stamps these onto queue rows; the gateway uses them as
+        # the upload defaults.
+        for service in ("api-gateway", "ingestion-watcher"):
+            block = compose_service(service)
+            for var in self.VARS:
+                with self.subTest(service=service, var=var):
+                    self.assertIn("%s: ${%s:-}" % (var, var), block)
 
 
 class MigrationConfigMapTest(unittest.TestCase):
