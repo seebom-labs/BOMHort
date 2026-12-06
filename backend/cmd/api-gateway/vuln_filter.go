@@ -87,6 +87,11 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 			return f, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)"
 		}
 		f.CWE = cwe
+		kind, ok := parseKind(q.Get("kind"))
+		if !ok {
+			return f, http.StatusBadRequest, invalidKindMsg
+		}
+		f.Kind = kind
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
@@ -229,7 +234,7 @@ func onlySource(items []dto.VulnerabilityListItem, source string) []dto.Vulnerab
 
 // sbomVulnQuerier loads findings for one SBOM.
 type sbomVulnQuerier interface {
-	QuerySBOMVulnerabilities(ctx context.Context, sbomID, scope, reachability, cwe string) ([]dto.VulnerabilityListItem, error)
+	QuerySBOMVulnerabilities(ctx context.Context, sbomID, scope, reachability, cwe, kind string) ([]dto.VulnerabilityListItem, error)
 }
 
 // sbomVulnerabilitiesHandler serves findings for a specific SBOM with optional
@@ -266,7 +271,12 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
-		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
+		kind, ok := parseKind(r.URL.Query().Get("kind"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidKindMsg)
+			return
+		}
+		vulns, err := querier.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe, kind)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM vulnerabilities")

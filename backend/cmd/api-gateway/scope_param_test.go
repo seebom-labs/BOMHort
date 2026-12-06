@@ -24,3 +24,25 @@ func TestParseScope(t *testing.T) {
 		}
 	}
 }
+
+func TestParseKind(t *testing.T) {
+	cases := []struct {
+		raw  string
+		kind string
+		ok   bool
+	}{
+		{"", "", true},
+		{"  ", "", true},
+		{"vulnerability", "vulnerability", true},
+		{"malicious", "malicious", true},
+		{" malicious ", "malicious", true},
+		{"MALICIOUS", "", false},
+		{"bogus", "", false},
+	}
+	for _, c := range cases {
+		kind, ok := parseKind(c.raw)
+		if kind != c.kind || ok != c.ok {
+			t.Errorf("parseKind(%q) = (%q, %v), want (%q, %v)", c.raw, kind, ok, c.kind, c.ok)
+		}
+	}
+}

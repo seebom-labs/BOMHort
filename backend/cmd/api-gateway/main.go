@@ -707,7 +707,12 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
-		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope)
+		kind, ok := parseKind(r.URL.Query().Get("kind"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidKindMsg)
+			return
+		}
+		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope, kind)
 		if err != nil {
 			log.Printf("ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")
@@ -916,7 +921,11 @@ func main() {
 		page, _ := strconv.ParseUint(r.URL.Query().Get("page"), 10, 64)
 		pageSize, _ := strconv.ParseUint(r.URL.Query().Get("page_size"), 10, 64)
 		pageSize = clampPageSize(pageSize)
-		result, err := chClient.QueryPackageDetail(r.Context(), name, page, pageSize)
+		ecosystem := strings.TrimSpace(r.URL.Query().Get("ecosystem"))
+		if ecosystem == "" {
+			ecosystem = strings.TrimSpace(r.URL.Query().Get("system"))
+		}
+		result, err := chClient.QueryPackageDetail(r.Context(), name, ecosystem, page, pageSize)
 		if err != nil {
 			log.Printf("ERROR: package detail name=%s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch package detail")
@@ -1326,6 +1335,21 @@ func parseUint8(s string, fallback uint8) uint8 {
 }
 
 // clampPageSize enforces a maximum page size to prevent abusive queries.
+const invalidKindMsg = "Invalid kind (expected vulnerability or malicious)"
+
+// parseKind validates the optional ?kind= finding-kind filter (#531). "" means
+// no filter; anything outside vulnerability/malicious is rejected.
+func parseKind(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", true
+	}
+	if raw != models.FindingKindVulnerability && raw != models.FindingKindMalicious {
+		return "", false
+	}
+	return raw, true
+}
+
 // parseScope validates the optional ?scope= dependency filter. "" means no
 // filter; anything outside the depgraph vocabulary is rejected.
 func parseScope(raw string) (string, bool) {
