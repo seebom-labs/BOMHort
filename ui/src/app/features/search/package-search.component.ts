@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { DependencySearchResponse, DependencySearchResult } from '../../core/api.models';
-import { EMPTY, Subject } from 'rxjs';
+import { EMPTY, Subject, merge } from 'rxjs';
 import { catchError, debounceTime, distinctUntilChanged, map, switchMap } from 'rxjs/operators';
 
 @Component({
@@ -234,16 +234,15 @@ export class PackageSearchComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    this.searchSubject.pipe(
+    const debouncedSearch$ = this.searchSubject.pipe(
       debounceTime(300),
       distinctUntilChanged(),
-      map(query => ({ query, page: 1 })),
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe(req => this.pageSubject.next(req));
+      map(query => ({ query, page: 1 }))
+    );
 
-    // switchMap cancels the in-flight request so a slow older query can never
-    // overwrite the results of a newer one (#488).
-    this.pageSubject.pipe(
+    // Unify debounced search and pagination triggers into one stream; switchMap
+    // cancels any in-flight request so stale responses cannot overwrite newer ones (#488).
+    merge(debouncedSearch$, this.pageSubject).pipe(
       switchMap(({ query, page }) => {
         this.currentPage = page;
         if (!query || query.length < 2) {
