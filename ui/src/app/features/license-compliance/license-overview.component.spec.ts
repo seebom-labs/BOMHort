@@ -140,4 +140,38 @@ describe('LicenseOverviewComponent', () => {
     expect(fixture.componentInstance.loading).toBe(false);
     expect(el.querySelector('.list-state.error')?.textContent).toContain('Could not load license compliance data');
   });
+
+  it('sorts most severe licenses first by default and reverses when toggled', () => {
+    const fixture = TestBed.createComponent(LicenseOverviewComponent);
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/licenses/compliance').flush([
+      { license_id: 'MIT', category: 'permissive', package_count: 50, sbom_count: 10 },
+      { license_id: 'NOASSERTION', category: 'unknown', package_count: 5, sbom_count: 2 },
+      { license_id: 'Custom-1.0', category: 'unapproved', package_count: 3, sbom_count: 1 },
+      { license_id: 'LGPL-2.1-only', category: 'copyleft', package_count: 4, sbom_count: 2, exempted_packages: ['foo'] },
+      { license_id: 'GPL-3.0-only', category: 'copyleft', package_count: 2, sbom_count: 1 },
+    ]);
+    http.expectOne('/api/v1/licenses/sources').flush([]);
+    fixture.detectChanges();
+
+    const c = fixture.componentInstance;
+    expect(c.licenses.map((l) => l.license_id)).toEqual([
+      'GPL-3.0-only',
+      'LGPL-2.1-only',
+      'Custom-1.0',
+      'NOASSERTION',
+      'MIT',
+    ]);
+
+    c.toggleSort('severity');
+    expect(c.licenses.map((l) => l.license_id)).toEqual([
+      'MIT',
+      'NOASSERTION',
+      'Custom-1.0',
+      'LGPL-2.1-only',
+      'GPL-3.0-only',
+    ]);
+    http.verify();
+  });
 });
