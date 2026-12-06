@@ -573,3 +573,77 @@ func TestParse_OrderabilityWarnings(t *testing.T) {
 		t.Errorf("expected orderability warning for unknown lenient suffix, got:\n%s", logged)
 	}
 }
+
+// "Final", "GA" and "RELEASE" name the plain release: Maven's version order
+// treats them as aliases of the empty qualifier, so 1.5.0.Final and 1.5.0 are
+// the same version whichever side of a range event carries the qualifier.
+func TestMatch_FinalQualifierEqualsPlainRelease(t *testing.T) {
+	doc := `[
+		{
+			"id": "FINAL-LAST-AFFECTED",
+			"summary": "last_affected 1.5.0 covers 1.5.0.Final",
+			"affected": [{
+				"package": {"purl": "pkg:maven/org.example/pkg-a"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"last_affected": "1.5.0"}]}]
+			}]
+		},
+		{
+			"id": "FINAL-INTRODUCED",
+			"summary": "introduced 1.5.0.RELEASE covers 1.5.0.GA",
+			"affected": [{
+				"package": {"purl": "pkg:maven/org.example/pkg-b"},
+				"ranges": [{"type": "SEMVER", "events": [{"introduced": "1.5.0.RELEASE"}, {"fixed": "1.6.0.RELEASE"}]}]
+			}]
+		},
+		{
+			"id": "FINAL-FIXED",
+			"summary": "fixed 1.5.0.Final means 1.5.0 is fixed",
+			"affected": [{
+				"package": {"purl": "pkg:maven/org.example/pkg-c"},
+				"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.5.0.Final"}]}]
+			}]
+		}
+	]`
+
+	idx, err := Parse([]byte(doc), "final.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	findings := idx.Match([]string{
+		"pkg:maven/org.example/pkg-a@1.5.0.Final", // == last_affected 1.5.0 -> affected
+		"pkg:maven/org.example/pkg-b@1.5.0.GA",    // == introduced 1.5.0.RELEASE -> affected
+		"pkg:maven/org.example/pkg-c@1.5.0",       // == fixed 1.5.0.Final -> not affected
+	})
+	matched := make(map[string]bool, len(findings))
+	for _, f := range findings {
+		matched[f.Entry.ID] = true
+	}
+
+	if !matched["FINAL-LAST-AFFECTED"] {
+		t.Errorf("FINAL-LAST-AFFECTED: 1.5.0.Final should BE affected by last_affected 1.5.0")
+	}
+	if !matched["FINAL-INTRODUCED"] {
+		t.Errorf("FINAL-INTRODUCED: 1.5.0.GA should BE affected by introduced 1.5.0.RELEASE")
+	}
+	if matched["FINAL-FIXED"] {
+		t.Errorf("FINAL-FIXED: 1.5.0 should NOT be affected by fixed 1.5.0.Final")
+	}
+
+	// The qualifier must not disturb the order around the release.
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.5.0", "1.5.0.Final", 0},
+		{"1.5.0.Final", "1.5.0.GA", 0},
+		{"1.5.0.RC1", "1.5.0.Final", -1},
+		{"1.5.0.Final", "1.5.0.SP1", -1},
+		{"1.5.0.Final", "1.5.1", -1},
+	} {
+		got, ok := comparePrivateSemver(c.a, c.b)
+		if !ok || got != c.want {
+			t.Errorf("comparePrivateSemver(%q, %q) = %d, %v; want %d, true", c.a, c.b, got, ok, c.want)
+		}
+	}
+}
