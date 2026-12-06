@@ -2,7 +2,13 @@ package clickhouse
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"math/rand"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 // TestVulnerabilityOwnershipFilter checks the #459 filters against a real
@@ -90,5 +96,69 @@ func TestAffectedProjectsAndDashboardOwnership(t *testing.T) {
 	if stats.TotalSBOMs != 2 || stats.TotalPackages != 2 || stats.TotalVulnerabilities != 2 ||
 		stats.HighVulns != 2 || stats.SuppressedByVEX != 2 || stats.EffectiveVulnerabilities != 0 {
 		t.Fatalf("filtered dashboard = %+v", stats)
+	}
+}
+
+// origin_breakdown is part of the dashboard response, so it must be scoped by
+// the same filter as total_sboms. It used to count every SBOM of the instance,
+// whatever the request filtered on (#455, #459).
+func TestDashboardOriginBreakdownSeeded(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	n := rand.Intn(900000) + 100000
+	clusterA := fmt.Sprintf("fx-origin-a-%d", n)
+	clusterB := fmt.Sprintf("fx-origin-b-%d", n)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	var ids []string
+	for i, sb := range []struct{ cluster, origin string }{
+		{clusterA, "ci"},
+		{clusterA, "vendor"},
+		{clusterA, ""},
+		{clusterB, "ci"},
+		{clusterB, "registry"},
+	} {
+		id := uuid.New().String()
+		ids = append(ids, id)
+		name := fmt.Sprintf("fx-origin-%d-%d", n, i)
+		if err := c.Conn.Exec(ctx, `
+			INSERT INTO sboms (ingested_at, sbom_id, source_file, spdx_version, document_name,
+				document_namespace, sha256_hash, creation_date, creator_tools,
+				cluster, namespace, project, source_repo, source_ref, document_version, tags, origin)
+			VALUES (?, ?, ?, 'SPDX-2.3', ?, '', ?, ?, [], ?, '', ?, '', '', '1.0.0', [], ?)`,
+			now, id, "fixtures/"+name+".spdx.json", name, fmt.Sprintf("%064d", n*10+i), now,
+			sb.cluster, name, sb.origin); err != nil {
+			t.Fatalf("insert sbom fixture: %v", err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, id := range ids {
+			_ = c.Conn.Exec(ctx, "ALTER TABLE sboms DELETE WHERE toString(sbom_id) = ? SETTINGS mutations_sync = 1", id)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		f         VulnFilter
+		wantSBOMs uint64
+		want      map[string]uint64
+	}{
+		{"one cluster", VulnFilter{Clusters: []string{clusterA}}, 3, map[string]uint64{"ci": 1, "vendor": 1}},
+		{"both clusters", VulnFilter{Clusters: []string{clusterA, clusterB}}, 5, map[string]uint64{"ci": 2, "vendor": 1, "registry": 1}},
+		{"cluster and origin", VulnFilter{Clusters: []string{clusterB}, Origin: "registry"}, 1, map[string]uint64{"registry": 1}},
+		{"no match", VulnFilter{Clusters: []string{"no-such-cluster"}}, 0, map[string]uint64{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stats, err := c.QueryDashboardStats(ctx, tc.f)
+			if err != nil {
+				t.Fatalf("QueryDashboardStats: %v", err)
+			}
+			if stats.TotalSBOMs != tc.wantSBOMs {
+				t.Fatalf("total_sboms = %d, want %d", stats.TotalSBOMs, tc.wantSBOMs)
+			}
+			if !maps.Equal(stats.OriginBreakdown, tc.want) {
+				t.Fatalf("origin_breakdown = %v, want %v", stats.OriginBreakdown, tc.want)
+			}
+		})
 	}
 }
