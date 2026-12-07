@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -41,9 +42,10 @@ type vexRescuer interface {
 // lost. Failures only log; a VEX bookkeeping problem must not fail the SBOM
 // ingest that triggered it.
 func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string) {
+	safeSource := sanitize.LogParamLimit(sourceFile, 0)
 	stmts, err := store.QueryUnscopedVEXStatements(ctx)
 	if err != nil {
-		log.Printf("  WARNING: VEX rescue after %s: %v", sourceFile, err)
+		log.Printf("  WARNING: VEX rescue after %s: %v", safeSource, err)
 		return
 	}
 	if len(stmts) == 0 {
@@ -74,7 +76,7 @@ func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string)
 	}
 
 	if err := store.InsertVEXStatements(ctx, rescued); err != nil {
-		log.Printf("  WARNING: VEX rescue after %s: insert failed: %v", sourceFile, err)
+		log.Printf("  WARNING: VEX rescue after %s: insert failed: %v", safeSource, err)
 		return
 	}
 	for _, stmt := range rescued {
@@ -85,8 +87,8 @@ func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string)
 		}
 	}
 	if err := store.DeleteUnscopedVEXStatements(ctx, oldIDs); err != nil {
-		log.Printf("  WARNING: VEX rescue after %s: cleanup failed (scoped copies are in place, unscoped originals linger): %v", sourceFile, err)
+		log.Printf("  WARNING: VEX rescue after %s: cleanup failed (scoped copies are in place, unscoped originals linger): %v", safeSource, err)
 		return
 	}
-	log.Printf("  Rescued %d previously unscoped VEX statement(s) after ingesting %s", len(rescued), sourceFile)
+	log.Printf("  Rescued %d previously unscoped VEX statement(s) after ingesting %s", len(rescued), safeSource)
 }
