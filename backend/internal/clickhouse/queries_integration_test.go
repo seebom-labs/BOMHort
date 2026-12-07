@@ -187,8 +187,12 @@ func TestQueriesExecute(t *testing.T) {
 			_, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{MinCVSS: &min, Sort: "cvss_score"})
 			return err
 		}},
-		{"QueryVulnerabilitiesNeedingCVSSBackfill", func() error {
-			_, err := c.QueryVulnerabilitiesNeedingCVSSBackfill(ctx)
+		{"QueryVulnerabilitiesNeedingCVSSBackfillPage", func() error {
+			_, err := c.QueryVulnerabilitiesNeedingCVSSBackfillPage(ctx, nil, 10)
+			return err
+		}},
+		{"HasDataMigration", func() error {
+			_, err := c.HasDataMigration(ctx, "038_backfill_vulnerability_cvss_v4")
 			return err
 		}},
 		{"QueryVEXStatements", func() error { _, err := c.QueryVEXStatements(ctx, 1, 10); return err }},
