@@ -1,7 +1,7 @@
 # BOMHort – Helm values for local Kind deployment
 #
-# This file is an example. The actual file used at deploy time lives in
-# local/values-local.yaml (git-ignored, may contain site-specific tweaks).
+# `make kind-up` / `make kind-deploy` use this file, or local/values-local.yaml
+# instead if it exists (git-ignored, for site-specific tweaks).
 #
 # Usage:
 #   helm upgrade --install bomhort deploy/helm/bomhort/ \

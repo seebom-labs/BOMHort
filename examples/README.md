@@ -34,8 +34,8 @@ See [`kubernetes/README.md`](kubernetes/README.md) for full details on each meth
 ## Quick Start (Kind)
 
 ```bash
-# 1. Copy the example and fill in your secrets
-cp examples/kind/secrets.env.example local/secrets.env
+# 1. (Optional) copy the example and fill in your secrets
+mkdir -p local && cp examples/kind/secrets.env.example local/secrets.env
 vi local/secrets.env
 
 # 2. Deploy
