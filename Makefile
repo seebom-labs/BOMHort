@@ -108,6 +108,10 @@ re-scan: migrate ## Reset all data + queue, then re-ingest (e.g. after enabling 
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
 		--query "TRUNCATE TABLE sboms"
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
+		--query "TRUNCATE TABLE crypto_assets"
+	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
+		--query "TRUNCATE TABLE crypto_documents"
+	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
 		--query "TRUNCATE TABLE vex_statements" 2>/dev/null || true
 	@echo "♻️  Rebuilding services with latest code..."
 	@docker compose up --build -d api-gateway parsing-worker
@@ -132,7 +136,7 @@ DEMO_FLEET_ENV = SBOM_SOURCE_DIR=./examples/fleet \
 demo-fleet: migrate ## Wipe all data and ingest the bundled multi-cluster demo fleet (examples/fleet)
 	@echo "Clearing all data tables and queue..."
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort --multiquery --query \
-		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
+		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE crypto_assets; TRUNCATE TABLE crypto_documents; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
 	@echo "Starting stack against examples/fleet with INGEST_PATH_LAYOUT=cluster/namespace/project..."
 	@$(DEMO_FLEET_ENV) docker compose up --build -d --force-recreate api-gateway parsing-worker ui
 	@$(DEMO_FLEET_ENV) docker compose up --build --force-recreate ingestion-watcher
@@ -174,7 +178,7 @@ DEMO_CATALOGUE_ENV = INGEST_PATH_LAYOUT=project \
 demo-catalogue: migrate ## Wipe all data and ingest the bundled project catalogue (examples/catalogue)
 	@echo "Clearing all data tables and queue..."
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort --multiquery --query \
-		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
+		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE crypto_assets; TRUNCATE TABLE crypto_documents; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
 	@$(DEMO_CATALOGUE_ENV) docker compose up --build -d --force-recreate api-gateway ui
 	@for tier in sandbox:sandbox-applications incubating:incubating graduated:graduated; do \
 		dir=$${tier%%:*}; tag=$${tier##*:}; \
@@ -369,7 +373,7 @@ kind-reingest: ## Re-ingest all SBOMs in Kind (no re-download, truncates data + 
 	@source local/secrets.env 2>/dev/null; \
 	kubectl exec -n bomhort chi-bomhort-clickhouse-bomhort-cluster-0-0-0 -c clickhouse -- \
 		clickhouse-client --database=bomhort --password="$${CLICKHOUSE_PASSWORD:-bomhort}" --multiquery \
-		--query "TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE license_compliance; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE vex_statements;"
+		--query "TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE license_compliance; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE crypto_assets; TRUNCATE TABLE crypto_documents; TRUNCATE TABLE vex_statements;"
 	@echo "♻️  Triggering ingestion watcher..."
 	@kubectl create job --from=cronjob/bomhort-ingestion-watcher bomhort-reingest-$$(date +%s) -n bomhort
 	@echo "✅ Re-ingest started. Workers will re-process all SBOMs from the PVC."

@@ -1,0 +1,170 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	json "github.com/goccy/go-json"
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
+)
+
+type fakeCryptoReader struct {
+	result *clickhouse.CryptoDocument
+	err    error
+	page   uint64
+	size   uint64
+}
+
+func (f *fakeCryptoReader) QueryCryptoDocument(_ context.Context, _ string, page, size uint64) (*clickhouse.CryptoDocument, error) {
+	f.page, f.size = page, size
+	return f.result, f.err
+}
+
+func TestCryptoDocumentHandler(t *testing.T) {
+	tests := []struct {
+		name, path string
+		reader     fakeCryptoReader
+		status     int
+	}{
+		{"invalid UUID", "/api/v1/sboms/bad/crypto", fakeCryptoReader{}, http.StatusBadRequest},
+		{"unknown SBOM", "/api/v1/sboms/" + patchTestID + "/crypto", fakeCryptoReader{err: clickhouse.ErrSBOMNotFound}, http.StatusNotFound},
+		{"database error", "/api/v1/sboms/" + patchTestID + "/crypto", fakeCryptoReader{err: errors.New("db down")}, http.StatusInternalServerError},
+		{"uninspected", "/api/v1/sboms/" + patchTestID + "/crypto?page=2&page_size=1000", fakeCryptoReader{result: &clickhouse.CryptoDocument{Inspected: false, Data: []clickhouse.CryptoAsset{}}}, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(&tt.reader))
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if rec.Code != tt.status {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tt.status, rec.Body.String())
+			}
+			if tt.name == "uninspected" {
+				if tt.reader.page != 2 || tt.reader.size != 500 {
+					t.Errorf("pagination = %d/%d, want 2/500", tt.reader.page, tt.reader.size)
+				}
+				var response clickhouse.CryptoDocument
+				if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || response.Inspected || response.Data == nil {
+					t.Errorf("response = %+v, error %v", response, err)
+				}
+			}
+		})
+	}
+}
+
+type fakeCryptoProjectReader struct {
+	version string
+}
+
+func (f *fakeCryptoProjectReader) QueryProjectCrypto(_ context.Context, name, version string, page, size uint64) (*clickhouse.CryptoProject, error) {
+	f.version = version
+	if name == "missing" {
+		return nil, clickhouse.ErrSBOMNotFound
+	}
+	return &clickhouse.CryptoProject{Project: name, Version: version, Data: []clickhouse.CryptoProjectDocument{}, Page: page, PageSize: size}, nil
+}
+
+func TestCryptoProjectHandler(t *testing.T) {
+	reader := &fakeCryptoProjectReader{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/projects/{name}/crypto", cryptoProjectHandler(reader))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/projects/example/crypto?version=1.2", nil))
+	if rec.Code != http.StatusOK || reader.version != "1.2" {
+		t.Fatalf("status %d version %q", rec.Code, reader.version)
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/projects/missing/crypto", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing status %d", rec.Code)
+	}
+}
+
+type fakeCryptoInventoryReader struct {
+	project, class, search  string
+	cluster, namespace, tag string
+	historical              bool
+	page, size              uint64
+	err                     error
+}
+
+func (f *fakeCryptoInventoryReader) QueryCryptoInventoryFiltered(_ context.Context, filters clickhouse.CryptoInventoryFilters, page, size uint64) (*clickhouse.CryptoInventory, error) {
+	f.project, f.class, f.historical, f.page, f.size = filters.Project, filters.Class, filters.Historical, page, size
+	f.cluster, f.namespace, f.tag = filters.Cluster, filters.Namespace, filters.Tag
+	f.search = filters.Search
+	return &clickhouse.CryptoInventory{Data: []clickhouse.CryptoInventoryItem{}}, f.err
+}
+
+func TestCryptoInventoryHandler(t *testing.T) {
+	reader := &fakeCryptoInventoryReader{}
+	handler := cryptoInventoryHandler(reader)
+	tests := []struct {
+		query  string
+		status int
+	}{
+		{"?project=example&class=pqc&historical=true&page=2&page_size=1000&cluster=prod&namespace=ns&tag=cncf&q=+ML-KEM+", http.StatusOK},
+		{"?class=guessed", http.StatusBadRequest},
+		{"?historical=1", http.StatusBadRequest},
+		{"?q=" + strings.Repeat("x", 201), http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/inventory"+tt.query, nil))
+		if rec.Code != tt.status {
+			t.Errorf("%s: status = %d, want %d", tt.query, rec.Code, tt.status)
+		}
+	}
+	if reader.project != "example" || reader.class != "pqc" || reader.search != "ML-KEM" || !reader.historical || reader.page != 2 || reader.size != 500 || reader.cluster != "prod" || reader.namespace != "ns" || reader.tag != "cncf" {
+		t.Errorf("parameters = %+v", reader)
+	}
+	reader.err = errors.New("db down")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/inventory", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("database error: status = %d", rec.Code)
+	}
+}
+
+type fakeCryptoCoverageReader struct {
+	historical bool
+	filters    clickhouse.CryptoInventoryFilters
+	err        error
+}
+
+func (f *fakeCryptoCoverageReader) QueryCryptoCoverageFiltered(_ context.Context, filters clickhouse.CryptoInventoryFilters) (*clickhouse.CryptoCoverage, error) {
+	f.historical, f.filters = filters.Historical, filters
+	return &clickhouse.CryptoCoverage{Documents: 2, Uninspected: 1}, f.err
+}
+
+func TestCryptoCoverageHandler(t *testing.T) {
+	reader := &fakeCryptoCoverageReader{}
+	handler := cryptoCoverageHandler(reader)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/coverage?historical=true&project=p&cluster=c&namespace=n&tag=t", nil))
+	if rec.Code != http.StatusOK || !reader.historical || reader.filters.Project != "p" || reader.filters.Cluster != "c" || reader.filters.Namespace != "n" || reader.filters.Tag != "t" {
+		t.Fatalf("status %d, historical %v", rec.Code, reader.historical)
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/coverage?historical=invalid", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid parameter: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/coverage?q=RSA", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("coverage search: %d", rec.Code)
+	}
+	reader.err = errors.New("db down")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/coverage", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("database error: %d", rec.Code)
+	}
+}

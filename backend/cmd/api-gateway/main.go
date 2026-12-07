@@ -167,6 +167,20 @@ func main() {
 		log.Fatalf("Invalid license exceptions source: %v", err)
 	}
 
+	cryptoPolicy, err := watchCryptoPolicy(context.Background(), rulesource.Options{
+		Source: cfg.CryptoPolicySource,
+		Paths:  []string{cfg.CryptoPolicyFile},
+		Token:  cfg.CryptoPolicySourceToken,
+		S3:     rulesourceS3,
+	}, cfg.CryptoPolicyRefreshInterval)
+	if err != nil {
+		log.Fatalf("Invalid crypto policy source: %v", err)
+	}
+	cryptoLibraries, err := loadCryptoLibraries(context.Background(), cfg.CryptoLibrariesFile)
+	if err != nil {
+		log.Fatalf("Invalid crypto library catalogue: %v", err)
+	}
+
 	privateVulns, err := watchPrivateVulnerabilities(context.Background(), rulesource.Options{
 		Source: cfg.PrivateVulnerabilitiesSource,
 		Paths:  []string{cfg.PrivateVulnerabilitiesFile, cfg.SBOMDir + "/private-vulnerabilities.json"},
@@ -383,6 +397,28 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, resp)
 	})
+
+	mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(chClient))
+	mux.HandleFunc("GET /api/v1/projects/{name}/crypto", cryptoProjectHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/inventory", cryptoInventoryHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/summary", cryptoSummaryHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/certificates", cryptoCertificatesHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/coverage", cryptoCoverageHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/policy", cryptoPolicyHandler(chClient, cryptoPolicy))
+	mux.HandleFunc("GET /api/v1/crypto/libraries", cryptoLibrariesHandler(chClient, cryptoLibraries))
+	mux.HandleFunc("GET /api/v1/crypto/libraries/summary", cryptoLibrarySummaryHandler(chClient, cryptoLibraries))
+	mux.HandleFunc("GET /api/v1/reports/crypto-migration", cryptoMigrationReportHandler(
+		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
+		}))
+	mux.HandleFunc("GET /api/v1/reports/crypto-policy", cryptoPolicyReportHandler(
+		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
+		}, cryptoPolicy))
+	mux.HandleFunc("GET /api/v1/reports/crypto-inventory", cryptoReportHandler(
+		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
+		}))
 
 	// SBOM dependency tree.
 	mux.HandleFunc("GET /api/v1/sboms/{id}/dependencies", func(w http.ResponseWriter, r *http.Request) {

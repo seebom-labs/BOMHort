@@ -65,6 +65,7 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
               <span class="name">{{ sbom.document_name || sbom.source_file }}</span>
               <span class="product-version" *ngIf="sbom.document_version" [title]="'Product version: ' + sbom.document_version">{{ sbom.document_version }}</span>
               <span class="badge">{{ sbom.spdx_version }}</span>
+              <span class="badge" *ngIf="sbom.crypto_inspected" title="Declared cryptographic assets; zero does not establish completeness">{{ sbom.crypto_asset_count | number }} crypto assets</span>
               <span class="badge cluster-badge" *ngIf="sbom.cluster" [title]="'Cluster: ' + sbom.cluster">{{ sbom.cluster }}</span>
               <span class="badge" *ngIf="sbom.namespace" [title]="'Namespace: ' + sbom.namespace">{{ sbom.namespace }}</span>
               <span class="badge origin-badge" *ngIf="sbom.origin" [title]="'Origin: ' + sbom.origin">{{ sbom.origin }}</span>
@@ -244,4 +245,3 @@ export class ProjectGroupListComponent implements OnDestroy {
     return item.project_name;
   }
 }
-

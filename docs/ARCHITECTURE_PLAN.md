@@ -10,6 +10,30 @@ Kubernetes-native SBOM platform as a monorepo. Go backend with four binaries (Cr
 
 The API gateway also exposes the read-only Transparency Exchange API (TEA). It atomically publishes immutable collection and VEX snapshots to the shared original document store and indexes their versions and hashes in ClickHouse; see [TEA storage requirements](content/docs/tea/_index.md#versioning-and-storage).
 
+CycloneDX JSON ingestion also extracts declared cryptographic assets separately
+from software packages. The worker stores sanitized asset metadata and a
+per-document inspection marker. The read-only document, project and fleet
+inventory APIs report conservative quantum classifications without conflating
+separate artifacts. A controlled worker backfill checks captured SHA-256 or
+conditional source identity before inspecting historical documents; see the
+deployment guide for its single-worker requirement and limitations.
+An offline, journaled repair reconciles historical package rows with verified
+sources and updates affected license and vulnerability data. Ambiguous cases
+are rejected, and an interrupted repair must be resumed before services restart.
+Original-document storage remains byte-for-byte and must be protected if CBOMs
+contain key material.
+The gateway evaluates optional external crypto rules and expiring exceptions
+against declared assets at query time; rulesource provides live reload and
+last-known-good transport handling, while invalid updates are surfaced.
+The project crypto panel shows policy results for its selected, known product
+version. The dashboard summarizes declared classifications and the ten most
+frequent algorithm primitives; neither is a readiness score.
+An independent exact-PURL catalogue identifies crypto libraries in existing
+SBOMs; per-document vulnerability counts reuse SBOM-scoped VEX handling.
+The grouped library/version view counts distinct projects and documents and
+VEX-aware document/PURL findings, without merging the underlying declarations.
+Catalogued capability is not evidence of runtime use.
+
 ---
 
 ## 1. Monorepo Directory Structure

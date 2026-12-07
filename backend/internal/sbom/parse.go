@@ -18,6 +18,7 @@ import (
 
 	json "github.com/goccy/go-json"
 
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/cyclonedx"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/protobomparser"
@@ -27,8 +28,10 @@ import (
 
 // ParseResult contains the extracted data from an SBOM document, ready for ClickHouse insertion.
 type ParseResult struct {
-	SBOM     models.SBOM
-	Packages models.SBOMPackages
+	SBOM            models.SBOM
+	Packages        models.SBOMPackages
+	CryptoAssets    []cbom.Asset
+	CryptoInspected bool
 }
 
 var (
@@ -117,21 +120,37 @@ func assignDepths(p *models.SBOMPackages) {
 
 // dispatch routes the raw document to the parser backend for its format.
 func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
-	// If protobom backend is enabled, delegate everything to it.
-	if UseProtobom() {
-		return parseWithProtobom(data, sourceFile, sha256Hash)
-	}
-
 	// Detect format by probing JSON fields.
 	var probe formatProbe
 	_ = json.Unmarshal(data, &probe)
+
+	if probe.BomFormat == "CycloneDX" {
+		assets, err := cbom.Extract(bytes.NewReader(data))
+		if err != nil {
+			return nil, fmt.Errorf("extract cryptographic assets: %w", err)
+		}
+		var result *ParseResult
+		// Protobom does not preserve CBOM assets or their package boundaries.
+		if UseProtobom() && len(assets) == 0 {
+			result, err = parseWithProtobom(data, sourceFile, sha256Hash)
+		} else {
+			result, err = parseCycloneDX(data, sourceFile, sha256Hash)
+		}
+		if err != nil {
+			return nil, err
+		}
+		result.CryptoAssets, result.CryptoInspected = assets, true
+		return result, nil
+	}
+
+	if UseProtobom() {
+		return parseWithProtobom(data, sourceFile, sha256Hash)
+	}
 
 	switch {
 	case isSPDX3Context(probe.Context):
 		// SPDX 3 is JSON-LD without a spdxVersion field; only protobom understands it.
 		return parseWithProtobom(data, sourceFile, sha256Hash)
-	case probe.BomFormat == "CycloneDX":
-		return parseCycloneDX(data, sourceFile, sha256Hash)
 	case probe.SPDXVersion != "":
 		return parseSPDX(data, sourceFile, sha256Hash)
 	case probe.PredicateType != "":

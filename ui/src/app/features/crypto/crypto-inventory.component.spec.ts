@@ -1,0 +1,117 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { CryptoInventoryComponent } from './crypto-inventory.component';
+
+describe('CryptoInventoryComponent', () => {
+  it('filters declared assets and warns that an empty result is not coverage', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoInventoryComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoInventoryComponent);
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/crypto/libraries').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/certificates').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    const initial = http.expectOne(r => r.url === '/api/v1/crypto/inventory');
+    expect(initial.request.params.has('historical')).toBe(false);
+    initial.flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({
+      documents: 3, inspected: 2, with_assets: 1, without_assets: 1, uninspected: 1,
+    });
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Coverage is unknown');
+    expect(fixture.nativeElement.textContent).toContain('1 not inspected');
+    const select = fixture.nativeElement.querySelector('select') as HTMLSelectElement;
+    select.value = 'pqc';
+    select.dispatchEvent(new Event('change'));
+    const historical = fixture.nativeElement.querySelector('input[name=historical]') as HTMLInputElement;
+    historical.checked = true;
+    historical.dispatchEvent(new Event('change'));
+    const project = fixture.nativeElement.querySelector('input[name=project]') as HTMLInputElement;
+    project.value = 'cncf/example';
+    project.dispatchEvent(new Event('input'));
+    const search = fixture.nativeElement.querySelector('input[name=search]') as HTMLInputElement;
+    search.value = 'ML-KEM';
+    search.dispatchEvent(new Event('input'));
+    for (const [name, value] of [['cluster', 'prod'], ['namespace', 'team'], ['tag', 'cncf']]) {
+      const input = fixture.nativeElement.querySelector(`input[name=${name}]`) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[download]').getAttribute('href'))
+      .toBe('/api/v1/reports/crypto-inventory');
+    fixture.componentInstance.load(2);
+    fixture.detectChanges();
+    const exportUrl = new URL(fixture.nativeElement.querySelector('a[download]').getAttribute('href'), 'http://example');
+    expect(exportUrl.searchParams.get('project')).toBe('cncf/example');
+    expect(exportUrl.searchParams.get('cluster')).toBe('prod');
+    expect(exportUrl.searchParams.get('namespace')).toBe('team');
+    expect(exportUrl.searchParams.get('tag')).toBe('cncf');
+    expect(exportUrl.searchParams.get('q')).toBe('ML-KEM');
+    const libraries = http.expectOne(r => r.url === '/api/v1/crypto/libraries');
+    expect(libraries.request.params.get('project')).toBe('cncf/example');
+    expect(libraries.request.params.get('namespace')).toBe('team');
+    libraries.flush({ data: [], total: 0, page: 1, page_size: 50 });
+    const certificates = http.expectOne(r => r.url === '/api/v1/crypto/certificates');
+    expect(certificates.request.params.get('project')).toBe('cncf/example');
+    expect(certificates.request.params.get('historical')).toBe('true');
+    expect(certificates.request.params.get('cluster')).toBe('prod');
+    expect(certificates.request.params.get('namespace')).toBe('team');
+    expect(certificates.request.params.get('tag')).toBe('cncf');
+    certificates.flush({ data: [], total: 0, page: 1, page_size: 50 });
+    const filtered = http.expectOne(r => r.url === '/api/v1/crypto/inventory');
+    expect(filtered.request.params.get('class')).toBe('pqc');
+    expect(filtered.request.params.get('historical')).toBe('true');
+    expect(filtered.request.params.get('page')).toBe('2');
+    expect(filtered.request.params.get('project')).toBe('cncf/example');
+    expect(filtered.request.params.get('namespace')).toBe('team');
+    expect(filtered.request.params.get('q')).toBe('ML-KEM');
+    filtered.flush({ data: [], total: 0, page: 2, page_size: 50 });
+    const coverage = http.expectOne(r => r.url === '/api/v1/crypto/coverage');
+    expect(coverage.request.params.get('historical')).toBe('true');
+    expect(coverage.request.params.get('project')).toBe('cncf/example');
+    expect(coverage.request.params.get('namespace')).toBe('team');
+    expect(coverage.request.params.has('q')).toBe(false);
+    coverage.flush({ documents: 3, inspected: 2, with_assets: 1, without_assets: 1, uninspected: 1 });
+    fixture.detectChanges();
+    fixture.componentInstance.load(1);
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({ documents: 0, inspected: 0, with_assets: 0, without_assets: 0, uninspected: 0 });
+    http.expectOne(r => r.url === '/api/v1/crypto/inventory').flush('failure', { status: 500, statusText: 'error' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('Could not load');
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('shows missing-policy state without implying approval', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoInventoryComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoInventoryComponent);
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/crypto/libraries').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/certificates').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/inventory').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({ documents: 1, inspected: 1, with_assets: 1, without_assets: 0, uninspected: 0 });
+    fixture.componentInstance.policyView = true;
+    fixture.componentInstance.load(1);
+    http.expectOne(r => r.url === '/api/v1/crypto/policy').flush({
+      data: [], total: 0, page: 1, page_size: 50, policy_present: false,
+    });
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({ documents: 1, inspected: 1, with_assets: 1, without_assets: 0, uninspected: 0 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No crypto policy is configured');
+    expect(fixture.nativeElement.querySelectorAll('a[download]')[2].getAttribute('href')).toBe('/api/v1/reports/crypto-policy');
+    fixture.destroy();
+    http.verify();
+  });
+});

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -33,6 +34,22 @@ import (
 )
 
 func main() {
+	cryptoBackfill := flag.Bool("crypto-backfill", false, "backfill crypto assets in existing CycloneDX documents")
+	cryptoReinspect := flag.Bool("crypto-reinspect", false, "also reinspect completed CycloneDX documents during crypto backfill")
+	cryptoRepair := flag.Bool("crypto-repair", false, "repair historical crypto assets counted as software (offline only)")
+	cryptoRepairJournal := flag.String("crypto-repair-journal", "", "persistent directory for offline repair recovery")
+	cryptoRepairConfirm := flag.String("crypto-repair-confirm", "", "offline maintenance confirmation")
+	flag.Parse()
+	if *cryptoReinspect && !*cryptoBackfill {
+		log.Fatal("-crypto-reinspect requires -crypto-backfill")
+	}
+	if *cryptoRepair && (*cryptoBackfill || *cryptoReinspect || *cryptoRepairJournal == "" ||
+		*cryptoRepairConfirm != "BACKUP_VERIFIED_AND_SERVICES_STOPPED") {
+		log.Fatal("-crypto-repair requires a persistent -crypto-repair-journal directory, -crypto-repair-confirm=BACKUP_VERIFIED_AND_SERVICES_STOPPED, and cannot be combined with backfill")
+	}
+	if !*cryptoRepair && (*cryptoRepairJournal != "" || *cryptoRepairConfirm != "") {
+		log.Fatal("-crypto-repair-journal and -crypto-repair-confirm require -crypto-repair")
+	}
 	log.Println("BOMHort Parsing Worker starting...")
 
 	cfg, err := config.Load()
@@ -143,6 +160,19 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	if *cryptoRepair {
+		if err := runCryptoRepair(ctx, chClient, cfg, s3c, originals, *cryptoRepairJournal); err != nil {
+			log.Fatalf("Crypto repair failed: %v", err)
+		}
+		return
+	}
+	if *cryptoBackfill {
+		if err := runCryptoBackfill(ctx, chClient, cfg, s3c, originals, *cryptoReinspect); err != nil {
+			log.Fatalf("Crypto backfill failed: %v", err)
+		}
+		return
+	}
 
 	// License exceptions: a mounted file (ConfigMap) by default, or a remote
 	// document (EXCEPTIONS_SOURCE). Kept current while the worker runs; a
@@ -559,6 +589,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	result.Packages.ImageDigest = result.SBOM.ImageDigest
 	if err := chClient.InsertSBOMPackages(ctx, &result.Packages); err != nil {
 		return err
+	}
+	if result.CryptoInspected {
+		if err := chClient.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets); err != nil {
+			return err
+		}
 	}
 
 	// 5. Evaluate OSV (unless SKIP_OSV=true) and private vulnerability advisories.

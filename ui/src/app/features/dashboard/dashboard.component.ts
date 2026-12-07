@@ -1,10 +1,11 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, SecurityContext } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, SecurityContext } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../../core/api.service';
 import { DashboardStats } from '../../core/api.models';
+import { CryptoSummary } from '../../core/crypto.models';
 import { SiteConfigService } from '../../core/site-config.service';
 import { DonutChartComponent, DonutSegment } from '../../shared/charts/donut-chart.component';
 import { HorizontalBarChartComponent, BarItem } from '../../shared/charts/horizontal-bar-chart.component';
@@ -72,6 +73,12 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
             <span class="kpi-value">{{ (stats.average_quality_score ?? 0) | number:'1.0-0' }}%</span>
             <span class="kpi-label">Avg Quality</span>
           </div>
+          <div class="kpi-card">
+            <span class="kpi-value">{{ certificateCount === null ? '—' : (certificateCount | number) }}</span>
+            <span class="kpi-label">Declared certificates expiring within 90 days (fleet-wide, includes expired)</span>
+            <small>Incomplete CBOMs and missing dates are not counted. <a routerLink="/cryptography">View details</a></small>
+            <small *ngIf="certificateError" role="alert">Certificate count unavailable.</small>
+          </div>
           @if ((stats.low_quality_sboms ?? 0) > 0) {
             <div class="kpi-card warn">
               <span class="kpi-value">{{ stats.low_quality_sboms | number }}</span>
@@ -79,6 +86,25 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
             </div>
           }
         </div>
+
+        <section class="description-banner">
+          <h3>Declared cryptography indicators</h3>
+          <p>Latest product versions in the selected cluster. Incomplete or uninspected documents are not evidence of safety or runtime use.</p>
+          @if (cryptoSummary) {
+            <p>Quantum-vulnerable public-key: {{ cryptoSummary.quantum_vulnerable | number }} ·
+              Reduced quantum margin: {{ cryptoSummary.quantum_reduced | number }} ·
+              PQC: {{ cryptoSummary.pqc | number }} · Hybrid: {{ cryptoSummary.hybrid | number }} ·
+              Unknown or other: {{ cryptoSummary.unknown | number }}</p>
+            <h4>Most declared algorithm primitives</h4>
+            <p>Top 10 primitive names; unspecified values are included. Other asset types are excluded.</p>
+            <app-horizontal-bar-chart [bars]="primitiveBars" />
+          } @else if (cryptoSummaryError) {
+            <p role="alert">Cryptography indicators unavailable.</p>
+          } @else {
+            <p>Loading cryptography indicators…</p>
+          }
+          <a routerLink="/cryptography">View declared assets and coverage</a>
+        </section>
 
         <div class="charts-row">
           <div class="chart-card">
@@ -270,8 +296,17 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .retry-btn:hover { opacity: 0.85; }
   `],
 })
-export class DashboardComponent implements OnInit {
+export class DashboardComponent implements OnInit, OnDestroy {
   stats: DashboardStats | null = null;
+  certificateCount: number | null = null;
+  certificateError = false;
+  cryptoSummary: CryptoSummary | null = null;
+  get primitiveBars(): BarItem[] {
+    return (this.cryptoSummary?.primitives ?? []).map(item => ({
+      label: item.primitive, value: item.count, color: 'var(--accent)',
+    }));
+  }
+  cryptoSummaryError = false;
   error = false;
   severitySegments: DonutSegment[] = [];
   licenseSegments: DonutSegment[] = [];
@@ -283,6 +318,8 @@ export class DashboardComponent implements OnInit {
   clusters: string[] = [];
   cluster = '';
   private request: Subscription | null = null;
+  private certificateRequest: Subscription | null = null;
+  private cryptoSummaryRequest: Subscription | null = null;
 
   dashTitle = '';
   dashSubtitle = '';
@@ -315,7 +352,23 @@ export class DashboardComponent implements OnInit {
       },
       error: () => {}, // the selector is optional; the stats still load
     });
+    this.certificateRequest = this.api.getCryptoCertificates('', false).subscribe({
+      next: (result) => {
+        this.certificateCount = result.total;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.certificateError = true;
+        this.cdr.markForCheck();
+      },
+    });
     this.loadData();
+  }
+
+  ngOnDestroy(): void {
+    this.request?.unsubscribe();
+    this.certificateRequest?.unsubscribe();
+    this.cryptoSummaryRequest?.unsubscribe();
   }
 
   setCluster(cluster: string): void {
@@ -327,10 +380,17 @@ export class DashboardComponent implements OnInit {
   loadData(): void {
     this.error = false;
     this.stats = null;
+    this.cryptoSummary = null;
+    this.cryptoSummaryError = false;
     this.cdr.markForCheck();
 
     // A slow unfiltered answer must not overwrite the selected cluster's.
     this.request?.unsubscribe();
+    this.cryptoSummaryRequest?.unsubscribe();
+    this.cryptoSummaryRequest = this.api.getCryptoSummary({ cluster: this.cluster }).subscribe({
+      next: (summary) => { this.cryptoSummary = summary; this.cdr.markForCheck(); },
+      error: () => { this.cryptoSummaryError = true; this.cdr.markForCheck(); },
+    });
     this.request = this.api.getDashboardStats({ cluster: this.cluster }).subscribe({
       next: (data) => {
         this.stats = data;
@@ -371,4 +431,3 @@ export class DashboardComponent implements OnInit {
       : [];
   }
 }
-

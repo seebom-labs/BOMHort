@@ -73,7 +73,7 @@ describe('ProjectGroupListComponent (#58)', () => {
     component.toggleProject('payment-service');
     expectVersionRequest().flush({
       data: [
-        version('v2', { document_version: '2.3.0', package_count: 400, vuln_count: 5 }),
+        version('v2', { document_version: '2.3.0', package_count: 400, vuln_count: 5, crypto_inspected: true, crypto_asset_count: 2 }),
         version('v1', { document_version: '2.2.0', package_count: 380, vuln_count: 6 }),
       ],
       total: 2, page: 1, page_size: 50,
@@ -89,6 +89,8 @@ describe('ProjectGroupListComponent (#58)', () => {
     const versionRows = (fixture.nativeElement as HTMLElement).querySelectorAll('.version-row');
     expect(versionRows.length).toBe(2);
     expect(versionRows[0].textContent).toContain('2.3.0');
+    expect(versionRows[0].textContent).toContain('2 crypto assets');
+    expect(versionRows[1].textContent).not.toContain('crypto assets');
   });
 
   /**
@@ -198,4 +200,3 @@ describe('ProjectGroupListComponent (#58)', () => {
     expect(expander.getAttribute('aria-label')).toContain('Collapse');
   });
 });
-

@@ -1,0 +1,80 @@
+package cbom
+
+import (
+	"sort"
+	"strings"
+)
+
+type QuantumClass string
+
+const (
+	QuantumVulnerable QuantumClass = "quantum_vulnerable"
+	QuantumReduced    QuantumClass = "quantum_reduced"
+	PostQuantum       QuantumClass = "pqc"
+	Hybrid            QuantumClass = "hybrid"
+	Unknown           QuantumClass = "unknown"
+)
+
+var namesByClass = map[QuantumClass][]string{
+	QuantumVulnerable: {"RSA", "RSA1024", "RSA2048", "RSA3072", "RSA4096", "RSASSAPSS",
+		"DSA", "DH", "DHE", "ECDH", "ECDHE", "ECDSA", "EDDSA", "ED25519", "ED448", "X25519", "X448",
+		"SECP224R1", "SECP256R1", "SECP384R1", "SECP521R1", "SECP256K1", "PRIME256V1", "P256", "P384", "P521",
+		"ECDSASECP224R1", "ECDSASECP256R1", "ECDSASECP384R1", "ECDSASECP521R1",
+		"CURVE25519", "CURVE448"},
+	QuantumReduced: {"AES128", "SHA256"},
+	PostQuantum: {"MLKEM512", "MLKEM768", "MLKEM1024", "MLDSA44", "MLDSA65", "MLDSA87",
+		"SLHDSASHA2128S", "SLHDSASHA2128F", "SLHDSASHA2192S", "SLHDSASHA2192F",
+		"SLHDSASHA2256S", "SLHDSASHA2256F", "SLHDSASHAKE128S", "SLHDSASHAKE128F",
+		"SLHDSASHAKE192S", "SLHDSASHAKE192F", "SLHDSASHAKE256S", "SLHDSASHAKE256F"},
+	Hybrid: {"X25519MLKEM768", "SECP256R1MLKEM768"},
+}
+
+var vulnerableCurves = []string{
+	"SECP224R1", "SECP256R1", "SECP384R1", "SECP521R1", "SECP256K1", "PRIME256V1",
+	"P256", "P384", "P521", "CURVE25519", "CURVE448", "X25519", "X448",
+}
+
+func normalizeName(name string) string {
+	return strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "").Replace(name))
+}
+
+// VulnerableCurves returns the explicitly recognized classical curves.
+func VulnerableCurves() []string {
+	return append([]string(nil), vulnerableCurves...)
+}
+
+// KnownNames provides the same normalized names used to classify query results.
+// Unknown returns all recognized names, for use as an exclusion.
+func KnownNames(class QuantumClass) []string {
+	var names []string
+	for c, values := range namesByClass {
+		if c == class || class == Unknown {
+			names = append(names, values...)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Classify identifies explicitly named algorithms, not project-wide readiness.
+func Classify(asset Asset) QuantumClass {
+	if asset.Properties.AssetType == "algorithm" {
+		name := normalizeName(asset.Name)
+		for class, names := range namesByClass {
+			for _, known := range names {
+				if name == known {
+					return class
+				}
+			}
+		}
+		if asset.Properties.Algorithm != nil {
+			curve := normalizeName(asset.Properties.Algorithm.Curve)
+			for _, known := range vulnerableCurves {
+				if curve == known {
+					return QuantumVulnerable
+				}
+			}
+		}
+	}
+	return Unknown
+}

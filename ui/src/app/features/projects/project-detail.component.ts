@@ -25,8 +25,9 @@ import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { decidedAgo, firstActionStatementLine, vexDecidedAt, vexDecidedBy } from '../../shared/vex-remediation';
+import { CryptoPanelComponent } from './crypto-panel.component';
 
-type Tab = 'overview' | 'versions' | 'vulns' | 'packages' | 'subprojects';
+type Tab = 'overview' | 'versions' | 'vulns' | 'packages' | 'subprojects' | 'crypto';
 
 // Segment colors for the top-weakness-classes donut (#409); cycled when a
 // project has more classes than colors.
@@ -70,7 +71,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="project-detail" *ngIf="detail">
@@ -164,10 +165,13 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         <button [class.active]="activeTab === 'packages'" (click)="selectPackages()">
           Packages ({{ packagesTotal | number }})
         </button>
+        <button [class.active]="activeTab === 'crypto'" (click)="activeTab = 'crypto'">Cryptography</button>
         <button *ngIf="detail.related_project_count" [class.active]="activeTab === 'subprojects'" (click)="selectSubprojects()">
           Sub-projects ({{ detail.related_project_count | number }})
         </button>
       </div>
+
+      <app-crypto-panel *ngIf="activeTab === 'crypto'" [name]="detail.project_name" />
 
       <!-- Overview: the dashboard, scoped to this project -->
       <div *ngIf="activeTab === 'overview'" class="tab-content overview">
@@ -938,7 +942,6 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   trackByPackage(_i: number, p: ProjectPackageItem): string { return p.purl || p.name + '@' + p.version; }
   trackByProject(_i: number, p: ProjectListItem): string { return p.project_name; }
 }
-
 
 
 

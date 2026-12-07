@@ -311,6 +311,23 @@ advisorySources: []
 # against them in the background (a license_recheck job) — granting or
 # revoking an exception needs no restart and no re-scan. Changes to
 # licensePolicy (which licenses count as copyleft) still need a re-scan.
+cryptoLibraries:
+  # Empty uses the built-in explicit catalogue. A ConfigMap replaces it.
+  existingConfigMap: ""
+  existingConfigMapKey: "crypto-libraries.json"
+
+cryptoPolicy:
+  # Opt in with an existing ConfigMap or an HTTPS/S3 source. Unconfigured
+  # assets are reported as unknown, not approved.
+  enabled: false
+  existingConfigMap: ""
+  existingConfigMapKey: "crypto-policy.json"
+  source: ""
+  refreshInterval: "60s"
+  # Optional Secret containing a bearer token for an HTTPS source.
+  tokenSecretName: ""
+  tokenSecretKey: "token"
+
 licenseExceptions:
   enabled: true
   # File the pods read. Its directory is mounted from the ConfigMap as a whole

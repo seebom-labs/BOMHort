@@ -231,6 +231,7 @@ func ExtractTools(data []byte) []string {
 // CDXComponent represents a single component in the BOM.
 type CDXComponent struct {
 	Type               string                 `json:"type"`
+	Components         []CDXComponent         `json:"components"`
 	BomRef             string                 `json:"bom-ref"`
 	Name               string                 `json:"name"`
 	Version            string                 `json:"version"`
@@ -346,21 +347,30 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		licenses []string
 	)
 
-	for i, comp := range doc.Components {
-		idx := uint32(i)
-		if comp.BomRef != "" {
-			bomRefToIndex[comp.BomRef] = idx
+	var addComponent func(CDXComponent)
+	addComponent = func(comp CDXComponent) {
+		if comp.Type != "cryptographic-asset" {
+			idx := uint32(len(names))
+			if comp.BomRef != "" {
+				bomRefToIndex[comp.BomRef] = idx
+			}
+			spdxIDs = append(spdxIDs, comp.BomRef)
+			names = append(names, comp.Name)
+			versions = append(versions, comp.Version)
+			purls = append(purls, comp.PURL)
+			licenses = append(licenses, extractLicense(comp.Licenses))
 		}
-
-		// Use bom-ref as the "SPDX ID" equivalent.
-		spdxIDs = append(spdxIDs, comp.BomRef)
-		names = append(names, comp.Name)
-		versions = append(versions, comp.Version)
-		purls = append(purls, comp.PURL)
-
-		// Extract license.
-		lic := extractLicense(comp.Licenses)
-		licenses = append(licenses, lic)
+		for _, child := range comp.Components {
+			addComponent(child)
+		}
+	}
+	for _, comp := range doc.Components {
+		addComponent(comp)
+	}
+	if doc.Metadata.Component != nil {
+		for _, comp := range doc.Metadata.Component.Components {
+			addComponent(comp)
+		}
 	}
 
 	// Build relationship arrays from dependencies.

@@ -66,6 +66,19 @@ data:
   EXCEPTIONS_FILE: {{ include "bomhort.licenseExceptions.file" . | quote }}
   EXCEPTIONS_SOURCE: {{ include "bomhort.licenseExceptions.source" . | quote }}
   EXCEPTIONS_REFRESH_INTERVAL: {{ include "bomhort.licenseExceptions.refreshInterval" . | quote }}
+  {{- $cl := .Values.cryptoLibraries | default dict }}
+  {{- if $cl.existingConfigMap }}
+  CRYPTO_LIBRARIES_FILE: "/data/config/crypto-libraries/crypto-libraries.json"
+  {{- end }}
+  {{- $cp := .Values.cryptoPolicy | default dict }}
+  {{- if $cp.enabled }}
+  {{- if eq (empty $cp.source) (empty $cp.existingConfigMap) }}
+  {{- fail "cryptoPolicy requires exactly one of source or existingConfigMap" }}
+  {{- end }}
+  CRYPTO_POLICY_FILE: "/data/config/crypto-policy/crypto-policy.json"
+  CRYPTO_POLICY_SOURCE: {{ $cp.source | default "" | quote }}
+  CRYPTO_POLICY_REFRESH_INTERVAL: {{ $cp.refreshInterval | default "60s" | quote }}
+  {{- end }}
   PRIVATE_VULNERABILITIES_FILE: {{ include "bomhort.privateVulnerabilities.file" . | quote }}
   PRIVATE_VULNERABILITIES_SOURCE: {{ include "bomhort.privateVulnerabilities.source" . | quote }}
   PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: {{ include "bomhort.privateVulnerabilities.refreshInterval" . | quote }}

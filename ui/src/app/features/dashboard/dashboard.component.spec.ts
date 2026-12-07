@@ -2,10 +2,11 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { ApiService } from '../../core/api.service';
 import { ClusterListItem, DashboardStats } from '../../core/api.models';
+import { CryptoSummary } from '../../core/crypto.models';
 import { DashboardComponent } from './dashboard.component';
 
 describe('DashboardComponent', () => {
@@ -72,5 +73,43 @@ describe('DashboardComponent', () => {
     fixture.componentInstance.setCluster('prod-eu');
     slow.next({ total_sboms: 99, license_breakdown: {} } as unknown as DashboardStats);
     expect(fixture.componentInstance.stats?.total_sboms).toBe(2);
+  });
+
+  it('labels certificate counts as fleet-wide and does not turn errors into zero', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({ license_breakdown: {} } as unknown as DashboardStats));
+    const certificates = vi.spyOn(api, 'getCryptoCertificates').mockReturnValue(of({ data: [], total: 3, page: 1, page_size: 50 }));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    expect(certificates).toHaveBeenCalledWith('', false);
+    expect(fixture.nativeElement.textContent).toContain('fleet-wide, includes expired');
+    expect(fixture.componentInstance.certificateCount).toBe(3);
+    fixture.destroy();
+    certificates.mockReturnValue(throwError(() => new Error('unavailable')));
+    const failed = TestBed.createComponent(DashboardComponent);
+    failed.detectChanges();
+    expect(failed.componentInstance.certificateCount).toBeNull();
+    expect(failed.nativeElement.querySelector('[role=alert]').textContent).toContain('unavailable');
+    failed.destroy();
+  });
+
+  it('updates crypto indicators for the cluster and ignores a stale response', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({ license_breakdown: {} } as unknown as DashboardStats));
+    const slow = new Subject<CryptoSummary>();
+    const summaries = vi.spyOn(api, 'getCryptoSummary').mockReturnValueOnce(slow).mockReturnValue(of({
+      total: 2, quantum_vulnerable: 1, quantum_reduced: 0, pqc: 1, hybrid: 0, unknown: 0,
+      primitives: [{ primitive: 'signature', count: 2 }],
+    }));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.setCluster('prod');
+    slow.next({ total: 99, quantum_vulnerable: 99, quantum_reduced: 0, pqc: 0, hybrid: 0, unknown: 0, primitives: [] });
+    fixture.detectChanges();
+    expect(summaries).toHaveBeenLastCalledWith({ cluster: 'prod' });
+    expect(fixture.componentInstance.cryptoSummary?.quantum_vulnerable).toBe(1);
+    expect(fixture.componentInstance.primitiveBars).toEqual([{ label: 'signature', value: 2, color: 'var(--accent)' }]);
+    expect(fixture.nativeElement.textContent).toContain('Quantum-vulnerable public-key: 1');
+    fixture.destroy();
   });
 });

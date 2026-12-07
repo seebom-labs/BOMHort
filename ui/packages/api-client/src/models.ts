@@ -1,3 +1,115 @@
+export interface CryptoProjectDocument {
+  sbom_id: string;
+  source_file: string;
+  version: string;
+  cluster: string;
+  namespace: string;
+  inspected: boolean;
+  asset_count: number;
+}
+
+export interface CryptoProject extends PaginatedResponse<CryptoProjectDocument> {
+  project: string;
+  version: string;
+}
+
+export interface CryptoAsset {
+  ref: string;
+  name: string;
+  quantum_class: 'quantum_vulnerable' | 'quantum_reduced' | 'pqc' | 'hybrid' | 'unknown';
+  used_by_refs: string[] | null;
+  used_by_components?: { ref: string; name: string }[];
+  signature_algorithm?: string;
+  properties: {
+    assetType: string;
+    algorithmProperties?: { primitive: string; parameterSetIdentifier: string; curve: string } | null;
+    certificateProperties?: { subjectName: string; issuerName: string; notValidAfter: string } | null;
+  };
+}
+
+export interface CryptoDocument extends PaginatedResponse<CryptoAsset> {
+  inspected: boolean;
+}
+
+export interface CryptoInventoryItem extends CryptoAsset {
+  project: string;
+  version: string;
+  sbom_id: string;
+  source_file: string;
+  cluster: string;
+  namespace: string;
+}
+
+export interface CryptoPolicyFinding {
+  rule_id?: string;
+  status: 'allowed' | 'violation' | 'warning' | 'deprecated' | 'exception' | 'unknown';
+  reason?: string;
+  sunset?: string;
+}
+
+export interface CryptoPolicyItem extends CryptoInventoryItem {
+  findings: CryptoPolicyFinding[];
+}
+
+export interface CryptoPolicyResponse extends PaginatedResponse<CryptoPolicyItem> {
+  policy_present: boolean;
+}
+
+export interface CryptoLibraryItem {
+  project: string;
+  version: string;
+  sbom_id: string;
+  source_file: string;
+  cluster: string;
+  namespace: string;
+  package_name: string;
+  package_version: string;
+  purl: string;
+  open_vulnerabilities: number;
+  project_count: number;
+  match: string;
+  name: string;
+  provides: string[] | null;
+  pqc_from?: string;
+  pqc_source?: string;
+  deprecated?: boolean;
+  pqc_capability: 'unknown' | 'catalogued_capability';
+  reason?: string;
+}
+
+export interface CryptoLibrarySummaryItem {
+  match: string;
+  name: string;
+  provides: string[] | null;
+  package_version: string;
+  project_count: number;
+  document_count: number;
+  open_vulnerabilities: number;
+  pqc_capability: 'unknown' | 'catalogued_capability';
+  pqc_from?: string;
+  pqc_source?: string;
+  deprecated?: boolean;
+  reason?: string;
+}
+
+export interface CryptoCoverage {
+  documents: number;
+  inspected: number;
+  with_assets: number;
+  without_assets: number;
+  uninspected: number;
+}
+
+export interface CryptoSummary {
+  total: number;
+  quantum_vulnerable: number;
+  quantum_reduced: number;
+  pqc: number;
+  hybrid: number;
+  unknown: number;
+  primitives: { primitive: string; count: number }[];
+}
+
 /** One severity breakdown; `scope_breakdown` carries one per dependency scope. */
 export interface SeverityCounts {
   total: number;
@@ -73,6 +185,8 @@ export interface SBOMListItem {
   document_version?: string;
   package_count: number;
   vuln_count: number;
+  crypto_inspected?: boolean;
+  crypto_asset_count?: number;
   ingested_at: string;
   /** Source attribution (#332); omitted by the API when unknown. */
   source_repo?: string;

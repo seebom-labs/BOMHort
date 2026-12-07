@@ -1,0 +1,111 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { CryptoPanelComponent } from './crypto-panel.component';
+
+describe('CryptoPanelComponent', () => {
+  it('distinguishes uninspected documents from declared crypto assets', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoPanelComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoPanelComponent);
+    fixture.componentRef.setInput('name', 'cncf/example');
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/projects/cncf%2Fexample/crypto').flush({
+      project: 'cncf/example', version: '2', total: 1, page: 1, page_size: 50,
+      data: [{ sbom_id: 'doc', source_file: 'cbom.json', version: '2', cluster: '', namespace: '', inspected: false, asset_count: 0 }],
+    });
+    const summary = http.expectOne(r => r.url === '/api/v1/crypto/summary');
+    expect(summary.request.params.get('project')).toBe('cncf/example');
+    expect(summary.request.params.get('version')).toBe('2');
+    summary.flush({ total: 3, quantum_vulnerable: 1, quantum_reduced: 1, pqc: 1, hybrid: 0, unknown: 0 });
+    const policy = http.expectOne(r => r.url === '/api/v1/crypto/policy');
+    expect(policy.request.params.get('project')).toBe('cncf/example');
+    expect(policy.request.params.get('version')).toBe('2');
+    policy.flush({ data: [], total: 0, page: 1, page_size: 50, policy_present: false });
+    fixture.detectChanges();
+    const libraries = http.expectOne(r => r.url === '/api/v1/crypto/libraries');
+    expect(libraries.request.params.get('project')).toBe('cncf/example');
+    expect(libraries.request.params.get('version')).toBe('2');
+    libraries.flush({ data: [], total: 0, page: 1, page_size: 50 });
+    expect(fixture.nativeElement.textContent).toContain('not inspected');
+    expect(fixture.nativeElement.textContent).toContain('1 quantum-vulnerable public-key');
+    expect(fixture.nativeElement.textContent).toContain('No crypto policy is configured');
+    fixture.componentInstance.selectDocument(fixture.componentInstance.project!.data[0]);
+    http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto').flush({
+      inspected: true, total: 5, page: 1, page_size: 50,
+      data: [
+        { name: 'RSA-2048', ref: 'rsa', quantum_class: 'quantum_vulnerable', used_by_refs: ['lib'], used_by_components: [{ ref: 'lib', name: 'example library' }], properties: { assetType: 'algorithm' } },
+        { name: 'TLS', ref: 'tls', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'protocol' } },
+        { name: 'cert', ref: 'cert', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'certificate' } },
+        { name: 'key', ref: 'key', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'related-crypto-material' } },
+        { name: 'other', ref: '', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: '' } },
+      ],
+    });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.document?.data[0].quantum_class).toBe('quantum_vulnerable');
+    expect(fixture.componentInstance.groups.map(group => [group.label, group.assets.length])).toEqual([
+      ['Algorithms', 1], ['Protocols', 1], ['Certificates', 1], ['Key material', 1], ['Unknown or other assets', 1],
+    ]);
+    expect(fixture.componentInstance.groups[0].assets[0].used_by_components?.[0].name).toBe('example library');
+    await fixture.whenStable();
+    fixture.componentInstance.selectedAsset = fixture.componentInstance.document!.data[0];
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('pre').textContent).toContain('RSA-2048');
+    const versionInput = fixture.nativeElement.querySelector('#crypto-version') as HTMLInputElement;
+    versionInput.value = '1';
+    versionInput.dispatchEvent(new Event('input'));
+    fixture.nativeElement.querySelector('form').dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Showing version: 2');
+    expect(fixture.nativeElement.querySelector('app-crypto-libraries')).toBeNull();
+    http.expectOne(r => r.url === '/api/v1/projects/cncf%2Fexample/crypto')
+      .flush('failure', { status: 500, statusText: 'error' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('Could not load');
+    expect(fixture.nativeElement.textContent).not.toContain('Showing version: 2');
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('paginates policy findings and cancels them when the version changes', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoPanelComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoPanelComponent);
+    fixture.componentRef.setInput('name', 'example');
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/projects/example/crypto').flush({
+      project: 'example', version: '2', total: 0, page: 1, page_size: 50, data: [],
+    });
+    http.expectOne(r => r.url === '/api/v1/crypto/summary').flush({
+      total: 1, quantum_vulnerable: 1, quantum_reduced: 0, pqc: 0, hybrid: 0, unknown: 0, primitives: [],
+    });
+    http.expectOne(r => r.url === '/api/v1/crypto/policy').flush({
+      data: [{ name: 'RSA', findings: [{ status: 'violation', rule_id: 'deny-rsa' }] }],
+      total: 51, page: 1, page_size: 50, policy_present: true,
+    });
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/crypto/libraries').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    expect(fixture.componentInstance.policy?.data[0].findings[0].status).toBe('violation');
+    fixture.componentInstance.loadPolicy(2);
+    const pending = http.expectOne(r => r.url === '/api/v1/crypto/policy' && r.params.get('page') === '2');
+    fixture.componentInstance.version = '1';
+    fixture.componentInstance.loadVersion();
+    expect(pending.cancelled).toBe(true);
+    expect(fixture.componentInstance.policy).toBeNull();
+    http.expectOne(r => r.url === '/api/v1/projects/example/crypto').flush({
+      project: 'example', version: '', total: 0, page: 1, page_size: 50, data: [],
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Policy and library views by version are unavailable');
+    expect(fixture.nativeElement.querySelector('app-crypto-libraries')).toBeNull();
+    fixture.destroy();
+    http.verify();
+  });
+});

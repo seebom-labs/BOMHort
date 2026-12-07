@@ -1,0 +1,44 @@
+package clickhouse
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestCryptoRepairRejectsConflictingSnapshotVersionsIntegration(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	for _, table := range []string{"sbom_packages", "license_compliance"} {
+		if err := c.Conn.Exec(ctx, "SYSTEM STOP MERGES "+table); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := c.Conn.Exec(context.Background(), "SYSTEM START MERGES "+table); err != nil {
+				t.Errorf("restart merges for %s: %v", table, err)
+			}
+		})
+	}
+	id := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := c.Conn.Exec(ctx, `INSERT INTO sbom_packages (sbom_id, ingested_at, package_names) SETTINGS optimize_on_insert = 0
+		VALUES (?, ?, ?), (?, ?, ?)`, id, now, []string{"a"}, id, now, []string{"b"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CryptoBackfillPackages(ctx, id); err == nil || !strings.Contains(err.Error(), "conflicting") {
+		t.Fatalf("ambiguous package rows accepted: %v", err)
+	}
+	if err := c.Conn.Exec(ctx, `INSERT INTO license_compliance
+		(sbom_id, checked_at, license_id, category, package_count, non_compliant_packages) SETTINGS optimize_on_insert = 0
+		VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
+		id, now, "MIT", "permissive", uint32(1), []string{},
+		id, now, "MIT", "unapproved", uint32(1), []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CryptoBackfillLicenses(ctx, id); err == nil || !strings.Contains(err.Error(), "conflicting") {
+		t.Fatalf("ambiguous license decisions accepted: %v", err)
+	}
+}

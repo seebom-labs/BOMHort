@@ -1,0 +1,63 @@
+package cbom
+
+import "testing"
+
+func TestClassify(t *testing.T) {
+	tests := []struct {
+		name, assetType string
+		want            QuantumClass
+	}{
+		{"RSA-2048", "algorithm", QuantumVulnerable},
+		{"ECDSA", "algorithm", QuantumVulnerable},
+		{"ECDHE", "algorithm", QuantumVulnerable},
+		{"Ed25519", "algorithm", QuantumVulnerable},
+		{"RSASSA-PSS", "algorithm", QuantumVulnerable},
+		{"secp256r1", "algorithm", QuantumVulnerable},
+		{"ECDSA-secp224r1", "algorithm", QuantumVulnerable},
+		{"ECDSA-secp256r1", "algorithm", QuantumVulnerable},
+		{"ECDSA-secp384r1", "algorithm", QuantumVulnerable},
+		{"ECDSA-secp521r1", "algorithm", QuantumVulnerable},
+		{"P-384", "algorithm", QuantumVulnerable},
+		{"curve25519", "algorithm", QuantumVulnerable},
+		{"ML-KEM-768", "algorithm", PostQuantum},
+		{"ML-DSA-65", "algorithm", PostQuantum},
+		{"SLH-DSA-SHA2-128s", "algorithm", PostQuantum},
+		{"X25519MLKEM768", "algorithm", Hybrid},
+		{"X25519", "protocol", Unknown},
+		{"SHA-256", "algorithm", QuantumReduced},
+		{"AES-128", "algorithm", QuantumReduced},
+		{"AES-256", "algorithm", Unknown},
+		{"ML-KEM", "algorithm", Unknown},
+		{"RSA-2048-like", "algorithm", Unknown},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+"/"+tt.assetType, func(t *testing.T) {
+			asset := Asset{Name: tt.name, Properties: CryptoProperties{AssetType: tt.assetType}}
+			if got := Classify(asset); got != tt.want {
+				t.Errorf("Classify() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClassifyCurve(t *testing.T) {
+	tests := []struct {
+		name, assetType, curve string
+		want                   QuantumClass
+	}{
+		{"custom", "algorithm", "P-256", QuantumVulnerable},
+		{"custom", "algorithm", "secp224r1", QuantumVulnerable},
+		{"custom", "algorithm", "unknown", Unknown},
+		{"custom", "protocol", "P-256", Unknown},
+		{"ML-KEM-768", "algorithm", "P-256", PostQuantum},
+	}
+	for _, tt := range tests {
+		asset := Asset{Name: tt.name, Properties: CryptoProperties{
+			AssetType: tt.assetType, Algorithm: &AlgorithmProperties{Curve: tt.curve},
+		}}
+		if got := Classify(asset); got != tt.want {
+			t.Errorf("%s/%s/%s: got %q, want %q", tt.name, tt.assetType, tt.curve, got, tt.want)
+		}
+	}
+}
