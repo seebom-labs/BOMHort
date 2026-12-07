@@ -893,7 +893,7 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
 | `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
 
-The ownership filters work as on the JSON listing, and `?cluster=`, `?namespace=`, `?project=`, `?parent=`, `?tag=`, `?origin=`, `?cwe=`, `?source=`, `?min_cvss=`, `?sort=` all apply identically.
+The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
 
 **Response:** `200 OK` — `PaginatedResponse<VulnerabilityListItem>`
 

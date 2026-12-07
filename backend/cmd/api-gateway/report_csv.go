@@ -61,7 +61,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		depth = strconv.FormatUint(uint64(*v.DependencyDepth), 10)
 	}
 	cvssScore := ""
-	if v.CVSSScore > 0 || v.CVSSVersion != "" {
+	if v.CVSSScore > 0 {
 		cvssScore = strconv.FormatFloat(float64(v.CVSSScore), 'f', 1, 32)
 	}
 	rec := []string{
