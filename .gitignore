@@ -73,3 +73,11 @@ patch_api.py
 # which cross-checks each examples/*/README.md against what git tracks.
 examples/**/*.spdx.json
 examples/**/*.cdx.json
+
+# Test fixtures, for the same reason. Parser tests read real scanner output
+# (syft, trivy, waybill) of real images, so the fixtures name real, outdated
+# packages. They are test inputs, not dependencies. A new fixture needs
+# `git add -f` too. Forgetting it fails `go test`, because the test that reads
+# the fixture cannot find it.
+backend/**/testdata/**/*.spdx.json
+backend/**/testdata/**/*.cdx.json
