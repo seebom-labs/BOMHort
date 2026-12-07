@@ -287,6 +287,70 @@ func TestMatchRespectsDistroRelease(t *testing.T) {
 	}
 }
 
+// Ubuntu LTS advisories carry a trailing ":LTS" in their ecosystem string,
+// while Pro/FIPS streams carry a prefix that plain Ubuntu PURLs must not match.
+func TestMatchUbuntuLTSDistroRelease(t *testing.T) {
+	ubuntu := Source{Name: "ubuntu", Index: "https://feed.example/ubuntu/all.json", Prefixes: []string{"pkg:deb/ubuntu"}}
+	rec := osv.VulnEntry{
+		ID:      "UBUNTU-CVE-2022-40735",
+		Aliases: []string{"CVE-2022-40735"},
+		Related: []string{"USN-6854-1"},
+		Affected: []osv.Affected{
+			{
+				Package: osv.AffectedPackage{
+					Ecosystem: "Ubuntu:22.04:LTS",
+					Name:      "openssl",
+					PURL:      "pkg:deb/ubuntu/openssl?arch=source&distro=jammy",
+				},
+				Ranges: []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.2-0ubuntu1.16"}}}},
+			},
+			{
+				Package: osv.AffectedPackage{
+					Ecosystem: "Ubuntu:Pro:22.04:LTS",
+					Name:      "nodejs",
+					PURL:      "pkg:deb/ubuntu/nodejs?arch=source&distro=esm-apps%2Fjammy",
+				},
+				Ranges: []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}}}},
+			},
+		},
+	}
+	m := NewMatcher([]Source{ubuntu}, &memStore{recs: []StoredRecord{{Source: "ubuntu", Record: rec}}})
+
+	// Vulnerable 22.04 and 22.04.4 point-release PURLs match.
+	for _, p := range []string{
+		"pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.12?arch=amd64&distro=ubuntu-22.04",
+		"pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.12?arch=amd64&distro=ubuntu-22.04.4",
+	} {
+		got, err := m.Match(context.Background(), []string{p}, nil)
+		if err != nil || len(got) != 1 || got[0].FixedVersion != "3.0.2-0ubuntu1.16" {
+			t.Errorf("%s: findings = %+v, err = %v, want 1 finding fixed in 3.0.2-0ubuntu1.16", p, got, err)
+		}
+	}
+
+	// Patched 22.04 build drops an upstream OSV match and reconciles stored rows.
+	patched := "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.16?arch=amd64&distro=ubuntu-22.04"
+	if got, _ := m.Match(context.Background(), []string{patched}, map[string][]osv.VulnEntry{
+		patched: {upstreamHit("GHSA-up", "CVE-2022-40735")},
+	}); len(got) != 0 {
+		t.Errorf("backported 22.04 build kept upstream finding: %+v", got)
+	}
+	if closures, err := m.Reconcile(context.Background(), []StoredFinding{
+		{PURL: patched, VulnID: "GHSA-up", Aliases: []string{"CVE-2022-40735"}},
+	}); err != nil || len(closures) != 1 || closures[0].Status != StatusFixed {
+		t.Errorf("reconcile closures = %+v, err = %v, want StatusFixed", closures, err)
+	}
+
+	// Other Ubuntu releases and Ubuntu:Pro entries do not match plain 22.04/24.04 PURLs.
+	for _, p := range []string{
+		"pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.12?arch=amd64&distro=ubuntu-24.04",
+		"pkg:deb/ubuntu/nodejs@12.22.9~dfsg-1ubuntu3.5?arch=amd64&distro=ubuntu-22.04",
+	} {
+		if got, _ := m.Match(context.Background(), []string{p}, nil); len(got) != 0 {
+			t.Errorf("%s unexpectedly matched: %+v", p, got)
+		}
+	}
+}
+
 func TestMatchPropagatesStoreErrors(t *testing.T) {
 	_, err := NewMatcher([]Source{wolfi}, &memStore{err: errors.New("boom")}).Match(context.Background(), []string{"pkg:apk/wolfi/a@1-r0"}, nil)
 	if err == nil {
