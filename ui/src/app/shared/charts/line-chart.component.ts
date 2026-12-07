@@ -60,7 +60,7 @@ const MAX_X_LABELS = 6;
           </svg>
           <div class="x-labels" aria-hidden="true">
             @for (l of xAxis; track l.pos) {
-              <span [style.left.%]="l.pos" [class.first]="l.pos === 0" [class.last]="l.pos === 100">{{ l.text }}</span>
+              <span [style.left.%]="l.pos" [class.first]="l.pos === 0" [class.last]="l.pos === 100" [class.mid]="l.pos !== 0 && l.pos !== 100">{{ l.text }}</span>
             }
           </div>
         </div>
@@ -106,12 +106,12 @@ const MAX_X_LABELS = 6;
     </figure>
   `,
   styles: [`
-    .line-chart { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .line-chart { margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; container-type: inline-size; }
     .plot-area { display: flex; gap: 8px; height: var(--line-chart-height, 200px); }
     .y-labels { position: relative; width: 3.2em; flex-shrink: 0; margin-bottom: 20px; }
     .y-labels span {
       position: absolute; right: 0; transform: translateY(-50%);
-      font-size: 0.7rem; color: var(--text-muted); font-variant-numeric: tabular-nums;
+      font-size: 0.7rem; color: var(--text-secondary); font-variant-numeric: tabular-nums;
     }
     .plot { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .plot svg { flex: 1; width: 100%; min-height: 0; overflow: visible; }
@@ -121,10 +121,12 @@ const MAX_X_LABELS = 6;
     .x-labels { position: relative; height: 20px; }
     .x-labels span {
       position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap;
-      font-size: 0.7rem; color: var(--text-muted);
+      font-size: 0.7rem; color: var(--text-secondary);
     }
     .x-labels span.first { transform: none; }
     .x-labels span.last { transform: translateX(-100%); }
+    /* Six dates do not fit a phone or the fleet panel: keep the first and the last. */
+    @container (max-width: 520px) { .x-labels span.mid { display: none; } }
     .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.75rem; color: var(--text-secondary); }
     .legend-item { display: inline-flex; align-items: center; gap: 6px; }
     .legend-item strong { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -132,9 +134,10 @@ const MAX_X_LABELS = 6;
     .swatch line { stroke-width: 2.5; }
     .data summary { cursor: pointer; font-size: 0.75rem; color: var(--text-secondary); width: fit-content; }
     .data summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    /* --text-muted is under 4.5:1 on --surface in both themes; labels use --text-secondary. */
     .table-wrap { overflow-x: auto; max-height: 280px; overflow-y: auto; margin-top: 8px; }
     table { border-collapse: collapse; font-size: 0.75rem; width: 100%; }
-    caption { text-align: left; font-size: 0.72rem; color: var(--text-muted); padding-bottom: 4px; }
+    caption { text-align: left; font-size: 0.72rem; color: var(--text-secondary); padding-bottom: 4px; }
     th, td { padding: 3px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
     th[scope="row"], thead th:first-child { text-align: left; font-weight: 500; }
     thead th { position: sticky; top: 0; background: var(--surface); font-weight: 600; color: var(--text-secondary); }

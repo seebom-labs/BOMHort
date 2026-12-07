@@ -182,7 +182,7 @@ import { TrendCardComponent } from '../../shared/trend/trend-card.component';
     .sev.medium { color: var(--severity-medium); }
     .sev.low { color: var(--severity-low); }
     .ingested { margin-top: 14px; font-size: 0.72rem; color: var(--text-muted); }
-    .no-trend { margin: 0; font-size: 0.74rem; color: var(--text-muted); }
+    .no-trend { margin: 0; font-size: 0.74rem; color: var(--text-secondary); }
 
     .loading, .empty-state { padding: 32px; text-align: center; color: var(--text-muted); font-size: 0.85rem; }
   `],

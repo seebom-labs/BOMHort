@@ -70,10 +70,11 @@ export function trendQuery(range: TrendRange, now = new Date()): TrendQuery {
       color: var(--text-secondary); cursor: pointer;
     }
     .ranges button + button { border-left: 1px solid var(--border); }
-    .ranges button[aria-pressed="true"] { background: var(--accent); color: var(--surface); font-weight: 600; }
+    /* Text on --accent, and --accent as text, are under 4.5:1; the pressed state is marked by weight and an accent bar. */
+    .ranges button[aria-pressed="true"] { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
     .ranges button:focus-visible, .csv:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .csv { font-size: 0.72rem; color: var(--accent); }
-    .state { margin: 0; padding: 24px 0; text-align: center; font-size: 0.8rem; color: var(--text-muted); }
+    .csv { font-size: 0.72rem; color: var(--text-secondary); text-decoration: underline; }
+    .state { margin: 0; padding: 24px 0; text-align: center; font-size: 0.8rem; color: var(--text-secondary); }
   `],
 })
 export class TrendCardComponent implements OnChanges, OnDestroy {

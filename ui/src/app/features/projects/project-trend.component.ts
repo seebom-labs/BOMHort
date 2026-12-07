@@ -18,7 +18,7 @@ import { severitySeries } from '../../shared/trend/trend-card.component';
   template: `
     <section class="project-trend" aria-labelledby="project-trend-title">
       <div class="toolbar">
-        <h3 id="project-trend-title">Findings per version</h3>
+        <h2 id="project-trend-title">Findings per version</h2>
         <a class="csv" [href]="csvUrl" download>CSV</a>
       </div>
       @if (error) {
@@ -36,10 +36,10 @@ import { severitySeries } from '../../shared/trend/trend-card.component';
       background: var(--surface); border: 1px solid var(--border); border-radius: 4px;
     }
     .toolbar { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    h3 { margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--dark); text-transform: uppercase; letter-spacing: 0.03em; }
-    .csv { font-size: 0.72rem; color: var(--accent); }
+    h2 { margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--dark); text-transform: uppercase; letter-spacing: 0.03em; }
+    .csv { font-size: 0.72rem; color: var(--text-secondary); text-decoration: underline; }
     .csv:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .state { margin: 0; padding: 24px 0; text-align: center; font-size: 0.8rem; color: var(--text-muted); }
+    .state { margin: 0; padding: 24px 0; text-align: center; font-size: 0.8rem; color: var(--text-secondary); }
   `],
 })
 export class ProjectTrendComponent implements OnChanges, OnDestroy {
