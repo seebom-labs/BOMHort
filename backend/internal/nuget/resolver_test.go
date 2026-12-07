@@ -1,8 +1,10 @@
 package nuget
 
 import (
+	"compress/gzip"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +21,7 @@ func TestExtractNuGetPackage(t *testing.T) {
 		{"pkg:nuget/Moq@4.13.1", "Moq", "4.13.1", true},
 		{"pkg:nuget/Moq", "Moq", "", true},
 		{"pkg:nuget/Newtonsoft.Json@13.0.1?foo=bar", "Newtonsoft.Json", "13.0.1", true},
+		{"pkg:nuget/NUnit@4.0.0-beta.1", "NUnit", "4.0.0-beta.1", true},
 		{"pkg:npm/lodash@1.0.0", "", "", false},
 		{"pkg:nuget/", "", "", false},
 		{"pkg:nuget/a/b@1.0", "", "", false},
@@ -174,6 +177,44 @@ func TestResolve(t *testing.T) {
 	}
 	if e := r.CacheEntries(); e["newtonsoft.json@13.0.1"] != "MIT" {
 		t.Errorf("cache export: %v", e)
+	}
+}
+
+// The semver1 registration hive leaves out every SemVer 2.0.0 version, such
+// as 4.0.0-beta.1 or 9.0.0-preview.1.24080.9, and answers 404 for it. Resolve
+// would cache that 404 as not-published. The semver2 hive lists all versions.
+func TestDefaultRegistrationBaseListsSemVer2Versions(t *testing.T) {
+	const want = "https://api.nuget.org/v3/registration5-gz-semver2"
+	if DefaultRegistrationBase != want {
+		t.Errorf("DefaultRegistrationBase = %q, want %q", DefaultRegistrationBase, want)
+	}
+}
+
+// The semver2 hive is served gzip-compressed (Content-Encoding: gzip).
+func TestResolveGzipRegistrationHive(t *testing.T) {
+	writeGzip := func(w http.ResponseWriter, body string) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "gzip")
+		zw := gzip.NewWriter(w)
+		_, _ = io.WriteString(zw, body)
+		_ = zw.Close()
+	}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reg/nunit/4.0.0-beta.1.json":
+			writeGzip(w, fmt.Sprintf(`{"catalogEntry":"%s/catalog/nunit"}`, srv.URL))
+		case "/catalog/nunit":
+			fmt.Fprint(w, `{"id":"NUnit","version":"4.0.0-beta.1","licenseExpression":"MIT"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	r := NewResolverWithBase(srv.URL+"/reg", nil)
+	if got := r.Resolve(context.Background(), "pkg:nuget/NUnit@4.0.0-beta.1"); got != "MIT" {
+		t.Errorf("Resolve() = %q, want MIT", got)
 	}
 }
 
