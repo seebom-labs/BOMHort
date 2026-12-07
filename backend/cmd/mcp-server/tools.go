@@ -10,6 +10,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/apiclient"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -117,7 +118,7 @@ func toolListProjects(c *apiclient.Client) mcp.ToolHandlerFor[listProjectsInput,
 		if err != nil {
 			return nil, listProjectsOutput{}, err
 		}
-		resp, err := c.ListProjects(ctx, page, pageSize, restoreString(strings.TrimSpace(in.Search)), restoreString(strings.TrimSpace(in.Tag)))
+		resp, err := c.ListProjects(ctx, page, pageSize, sanitize.RestoreVisibleString(strings.TrimSpace(in.Search)), sanitize.RestoreVisibleString(strings.TrimSpace(in.Tag)))
 		if err != nil {
 			return nil, listProjectsOutput{}, toolError(err)
 		}
@@ -151,7 +152,7 @@ type getProjectOutput struct {
 
 func toolGetProject(c *apiclient.Client) mcp.ToolHandlerFor[getProjectInput, getProjectOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in getProjectInput) (*mcp.CallToolResult, getProjectOutput, error) {
-		name := restoreString(strings.TrimSpace(in.Name))
+		name := sanitize.RestoreVisibleString(strings.TrimSpace(in.Name))
 		if name == "" {
 			return nil, getProjectOutput{}, errors.New("name is required")
 		}
@@ -200,7 +201,7 @@ type searchPackagesOutput struct {
 
 func toolSearchPackages(c *apiclient.Client) mcp.ToolHandlerFor[searchPackagesInput, searchPackagesOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in searchPackagesInput) (*mcp.CallToolResult, searchPackagesOutput, error) {
-		q := restoreString(strings.TrimSpace(in.Query))
+		q := sanitize.RestoreVisibleString(strings.TrimSpace(in.Query))
 		if q == "" {
 			return nil, searchPackagesOutput{}, errors.New("query is required")
 		}
@@ -259,8 +260,8 @@ func toolListVulnerabilities(c *apiclient.Client) mcp.ToolHandlerFor[listVulnera
 			return nil, listVulnerabilitiesOutput{}, err
 		}
 
-		project := restoreString(strings.TrimSpace(in.Project))
-		owner := map[string]string{"cluster": restoreString(in.Cluster), "namespace": restoreString(in.Namespace), "parent": restoreString(in.Parent), "tag": restoreString(in.Tag)}
+		project := sanitize.RestoreVisibleString(strings.TrimSpace(in.Project))
+		owner := map[string]string{"cluster": sanitize.RestoreVisibleString(in.Cluster), "namespace": sanitize.RestoreVisibleString(in.Namespace), "parent": sanitize.RestoreVisibleString(in.Parent), "tag": sanitize.RestoreVisibleString(in.Tag)}
 		if project != "" && in.Cluster+in.Namespace+in.Parent+in.Tag != "" {
 			return nil, listVulnerabilitiesOutput{}, errors.New("cluster, namespace, parent and tag filter the instance-wide listing; omit project to use them")
 		}
@@ -323,7 +324,7 @@ type ownerInput struct {
 }
 
 func (o ownerInput) query() map[string]string {
-	return map[string]string{"cluster": restoreString(o.Cluster), "namespace": restoreString(o.Namespace), "project": restoreString(o.Project), "parent": restoreString(o.Parent), "tag": restoreString(o.Tag)}
+	return map[string]string{"cluster": sanitize.RestoreVisibleString(o.Cluster), "namespace": sanitize.RestoreVisibleString(o.Namespace), "project": sanitize.RestoreVisibleString(o.Project), "parent": sanitize.RestoreVisibleString(o.Parent), "tag": sanitize.RestoreVisibleString(o.Tag)}
 }
 
 type dashboardStatsOutput struct {
@@ -353,7 +354,7 @@ type affectedProjectsOutput struct {
 
 func toolAffectedProjects(c *apiclient.Client) mcp.ToolHandlerFor[affectedProjectsInput, affectedProjectsOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in affectedProjectsInput) (*mcp.CallToolResult, affectedProjectsOutput, error) {
-		id := restoreString(strings.TrimSpace(in.VulnID))
+		id := sanitize.RestoreVisibleString(strings.TrimSpace(in.VulnID))
 		if id == "" {
 			return nil, affectedProjectsOutput{}, errors.New("vuln_id is required")
 		}
@@ -379,7 +380,7 @@ type getSBOMOutput struct {
 
 func toolGetSBOM(c *apiclient.Client) mcp.ToolHandlerFor[getSBOMInput, getSBOMOutput] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in getSBOMInput) (*mcp.CallToolResult, getSBOMOutput, error) {
-		id := restoreString(strings.TrimSpace(in.SBOMID))
+		id := sanitize.RestoreVisibleString(strings.TrimSpace(in.SBOMID))
 		if id == "" {
 			return nil, getSBOMOutput{}, errors.New("sbom_id is required")
 		}
