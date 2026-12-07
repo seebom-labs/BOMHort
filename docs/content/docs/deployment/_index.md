@@ -1373,6 +1373,20 @@ The data lives in `epss_scores` (migration `044`), one row per CVE and day with 
 
 Every run records the outcome of its EPSS sync (`loaded`, `unchanged`, `failed` or `skipped`) in `epss_sync_status`, also migration `044`. A failed download only logs a warning in the refresher, so watch `GET /api/v1/epss/status` instead: its `state` is `sync_failed` until the next good run, and `missing` until the first day is stored.
 
+## 8c. OpenSSF Scorecard {#openssf-scorecard}
+
+The refresher maps every `golang` and `github` package of the corpus to its GitHub repository, with the mapping the archived-repo report uses, and fetches each repository's [OpenSSF Scorecard](https://scorecard.dev/): a 0-10 score and the individual checks (branch protection, code review, maintenance, signed releases, …). The package detail page shows it; the API is `GET /api/v1/packages/scorecard`.
+
+deps.dev is asked first, 100 repositories per call, and `api.scorecard.dev` only for the repositories deps.dev has no Scorecard for. A result is fetched again once it is older than seven days, Scorecard's own cadence, at most 5,000 repositories per run and for at most 15 minutes, longest-ago first. A lookup that fails (network error, `429`, `5xx`) stores nothing and is retried on the next run; only a definite "no Scorecard" from both sources is recorded as `not-found`. A failure never stops the CVE refresh.
+
+```yaml
+cveRefresher:
+  scorecard:
+    enabled: true   # false: skip the lookup
+```
+
+The lookup tells deps.dev and `api.scorecard.dev` which repositories the instance depends on. Disable it for air-gapped installs or when that list must stay in-house. Outside Helm the variable is `SKIP_SCORECARD`. The data lives in `scorecard_results` (migration `039`), keyed by repository, so a score is shared by every SBOM using it.
+
 ## 9. Full Deployment Example
 
 ### S3-based (recommended)
