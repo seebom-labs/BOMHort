@@ -106,6 +106,10 @@ data:
   PROJECT_GROUPS_FILE: ""
   {{- end }}
   LICENSE_POLICY_FILE: {{ .Values.licensePolicy.mountPath | quote }}
+  {{- $rp := .Values.remediationPolicy | default dict }}
+  {{- if $rp.enabled }}
+  REMEDIATION_POLICY_FILE: {{ $rp.mountPath | default "/data/config/remediation-policy.json" | quote }}
+  {{- end }}
   {{- with .Values.licensePolicy.expressionMode }}
   {{- if not (has . (list "strict" "permissive-wins" "off")) }}
   {{- fail (printf "licensePolicy.expressionMode must be one of strict, permissive-wins, off (got %q)" .) }}
