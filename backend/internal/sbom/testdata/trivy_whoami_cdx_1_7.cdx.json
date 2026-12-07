@@ -1,0 +1,227 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:0ed2f86f-7ade-4c86-9622-5ab3829ade51",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-07T17:28:46+00:00",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "manufacturer": {
+            "name": "Aqua Security Software Ltd."
+          },
+          "group": "aquasecurity",
+          "name": "trivy",
+          "version": "0.77.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "pkg:oci/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb?arch=amd64&repository_url=index.docker.io%2Ftraefik%2Fwhoami",
+      "type": "container",
+      "name": "docker.io/traefik/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb",
+      "purl": "pkg:oci/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb?arch=amd64&repository_url=index.docker.io%2Ftraefik%2Fwhoami",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:4121cb2008470ead1f028202f3c3a03ca26ccb3ae7745b72c9161f1c7c330d37"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:5e587e476b62b852cf6c04bc2ce2c963989839563ca84c6111e6d586d52caa5c"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:844eea3cbc1988804eb56f1667f5a207108d1b9f178d25d03359b03b3521eed8"
+        },
+        {
+          "name": "aquasecurity:trivy:ImageID",
+          "value": "sha256:6fee7566e4273ee6078f08e167e36434b35f72152232a5e6f1446288817dabe5"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.created",
+          "value": "2025-03-13T14:25:39Z"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.description",
+          "value": "Tiny Go webserver that prints OS information and HTTP request to output"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.documentation",
+          "value": "https://github.com/traefik/whoami"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.revision",
+          "value": "7e57190724ca7c0a74aa7f878b6cefe13b11994f"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.source",
+          "value": "https://github.com/traefik/whoami"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.title",
+          "value": "whoami"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.url",
+          "value": "https://github.com/traefik/whoami"
+        },
+        {
+          "name": "aquasecurity:trivy:Labels:org.opencontainers.image.version",
+          "value": "1.11.0"
+        },
+        {
+          "name": "aquasecurity:trivy:Reference",
+          "value": "traefik/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb"
+        },
+        {
+          "name": "aquasecurity:trivy:RepoDigest",
+          "value": "traefik/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb"
+        },
+        {
+          "name": "aquasecurity:trivy:SchemaVersion",
+          "value": "2"
+        },
+        {
+          "name": "aquasecurity:trivy:Size",
+          "value": "7577600"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "fbb5fd67-235d-4f0d-9ffd-612a8ddbd065",
+      "type": "application",
+      "name": "whoami",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "gobinary"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:golang/github.com/gorilla/websocket@v1.5.3",
+      "type": "library",
+      "name": "github.com/gorilla/websocket",
+      "version": "v1.5.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b1a0ed67a3dbc7fd2ef9b818437abdea96600b37e129718faadee467bd9a34d8"
+        }
+      ],
+      "purl": "pkg:golang/github.com/gorilla/websocket@v1.5.3",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:LayerDiffID",
+          "value": "sha256:4121cb2008470ead1f028202f3c3a03ca26ccb3ae7745b72c9161f1c7c330d37"
+        },
+        {
+          "name": "aquasecurity:trivy:LayerDigest",
+          "value": "sha256:3f914992e3e0ff7ee03a1ab24090215733f770f3e1c84fd3624678ea35d0deb1"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "github.com/gorilla/websocket@v1.5.3"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "gobinary"
+        },
+        {
+          "name": "aquasecurity:trivy:SourcedDigest",
+          "value": "go-module-h1:sha256:b1a0ed67a3dbc7fd2ef9b818437abdea96600b37e129718faadee467bd9a34d8"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:golang/github.com/traefik/whoami@v1.11.0",
+      "type": "library",
+      "name": "github.com/traefik/whoami",
+      "version": "v1.11.0",
+      "purl": "pkg:golang/github.com/traefik/whoami@v1.11.0",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:LayerDiffID",
+          "value": "sha256:4121cb2008470ead1f028202f3c3a03ca26ccb3ae7745b72c9161f1c7c330d37"
+        },
+        {
+          "name": "aquasecurity:trivy:LayerDigest",
+          "value": "sha256:3f914992e3e0ff7ee03a1ab24090215733f770f3e1c84fd3624678ea35d0deb1"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "github.com/traefik/whoami@v1.11.0"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "gobinary"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:golang/stdlib@v1.24.1",
+      "type": "library",
+      "name": "stdlib",
+      "version": "v1.24.1",
+      "purl": "pkg:golang/stdlib@v1.24.1",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:LayerDiffID",
+          "value": "sha256:4121cb2008470ead1f028202f3c3a03ca26ccb3ae7745b72c9161f1c7c330d37"
+        },
+        {
+          "name": "aquasecurity:trivy:LayerDigest",
+          "value": "sha256:3f914992e3e0ff7ee03a1ab24090215733f770f3e1c84fd3624678ea35d0deb1"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "stdlib@v1.24.1"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "gobinary"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "fbb5fd67-235d-4f0d-9ffd-612a8ddbd065",
+      "dependsOn": [
+        "pkg:golang/github.com/traefik/whoami@v1.11.0"
+      ]
+    },
+    {
+      "ref": "pkg:golang/github.com/gorilla/websocket@v1.5.3",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:golang/github.com/traefik/whoami@v1.11.0",
+      "dependsOn": [
+        "pkg:golang/github.com/gorilla/websocket@v1.5.3",
+        "pkg:golang/stdlib@v1.24.1"
+      ]
+    },
+    {
+      "ref": "pkg:golang/stdlib@v1.24.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:oci/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb?arch=amd64&repository_url=index.docker.io%2Ftraefik%2Fwhoami",
+      "dependsOn": [
+        "fbb5fd67-235d-4f0d-9ffd-612a8ddbd065"
+      ]
+    }
+  ],
+  "vulnerabilities": []
+}

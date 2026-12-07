@@ -1,9 +1,12 @@
 package sbom
 
 import (
+	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -22,7 +25,11 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 		wantRels     int
 		wantRootPURL string
 		wantTools    []string
-		wantPkgs     []pkgExpectation
+		// wantTypes counts package PURLs by type ("" for none). wantDistros
+		// counts them by distro qualifier. Both are checked when set.
+		wantTypes   map[string]int
+		wantDistros map[string]int
+		wantPkgs    []pkgExpectation
 	}{
 		{
 			file:         "waybill_alpine_cdx_1_6.cdx.json",
@@ -168,6 +175,117 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 				},
 			},
 		},
+		{
+			file:         "syft_debian_cdx_1_6.cdx.json",
+			wantVersion:  "CycloneDX-1.6",
+			wantPackages: 89,
+			wantRels:     216,
+			wantRootPURL: "",
+			wantTools:    []string{"Tool: anchore syft 1.57.2"},
+			wantTypes:    map[string]int{"": 1, "deb": 88},
+			wantDistros:  map[string]int{"debian-12.15": 88},
+			wantPkgs: []pkgExpectation{
+				{name: "debian", version: "12.15", purl: "", license: "NOASSERTION"},
+				{name: "libgmp10", version: "2:6.2.1+dfsg1-1.1", purl: "pkg:deb/debian/libgmp10@2%3A6.2.1%2Bdfsg1-1.1?arch=amd64&distro=debian-12.15&upstream=gmp", license: "GPL-2.0-only AND GPL-2.0-or-later AND GPL-3.0-only AND GPL-3.0-or-later AND LGPL-3.0-only AND LGPL-3.0-or-later"},
+				{name: "zlib1g", version: "1:1.2.13.dfsg-1", purl: "pkg:deb/debian/zlib1g@1%3A1.2.13.dfsg-1?arch=amd64&distro=debian-12.15&upstream=zlib", license: "Zlib"},
+				{name: "tzdata", version: "2026f-0+deb12u1", purl: "pkg:deb/debian/tzdata@2026f-0%2Bdeb12u1?arch=all&distro=debian-12.15", license: "public-domain"},
+			},
+		},
+		{
+			file:         "trivy_debian_cdx_1_7.cdx.json",
+			wantVersion:  "CycloneDX-1.7",
+			wantPackages: 89,
+			wantRels:     176,
+			wantRootPURL: "pkg:oci/debian@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f?arch=amd64&repository_url=index.docker.io%2Flibrary%2Fdebian",
+			wantTools:    []string{"Tool: Aqua Security Software Ltd. trivy 0.77.0"},
+			wantTypes:    map[string]int{"": 1, "deb": 88},
+			wantDistros:  map[string]int{"debian-12.15": 88},
+			wantPkgs: []pkgExpectation{
+				{name: "debian", version: "12.15", purl: "", license: "NOASSERTION"},
+				{name: "libgmp10", version: "2:6.2.1+dfsg1-1.1", purl: "pkg:deb/debian/libgmp10@6.2.1%2Bdfsg1-1.1?arch=amd64&distro=debian-12.15&epoch=2", license: "GPL-2.0-or-later AND LGPL-3.0-or-later AND GPL-3.0-or-later AND (GPL-3.0-or-later WITH Bison-exception) AND GPL-2.0-only AND GPL-3.0-only AND LGPL-3.0-only"},
+				{name: "zlib1g", version: "1:1.2.13.dfsg-1", purl: "pkg:deb/debian/zlib1g@1.2.13.dfsg-1?arch=amd64&distro=debian-12.15&epoch=1", license: "Zlib"},
+				{name: "libc6", version: "2.36-9+deb12u14", purl: "pkg:deb/debian/libc6@2.36-9%2Bdeb12u14?arch=amd64&distro=debian-12.15", license: "LGPL-2.1-only AND GPL-2.0-only"},
+			},
+		},
+		{
+			file:         "syft_ubi9_cdx_1_6.cdx.json",
+			wantVersion:  "CycloneDX-1.6",
+			wantPackages: 110,
+			wantRels:     323,
+			wantRootPURL: "",
+			wantTools:    []string{"Tool: anchore syft 1.57.2"},
+			wantTypes:    map[string]int{"": 1, "rpm": 109},
+			wantDistros:  map[string]int{"rhel-9.9": 109},
+			wantPkgs: []pkgExpectation{
+				{name: "rhel", version: "9.9", purl: "", license: "NOASSERTION"},
+				{name: "openssl-libs", version: "1:3.5.9-1.el9_9", purl: "pkg:rpm/redhat/openssl-libs@3.5.9-1.el9_9?arch=x86_64&distro=rhel-9.9&epoch=1&upstream=openssl-3.5.9-1.el9_9.src.rpm", license: "Apache-2.0"},
+				{name: "shadow-utils", version: "2:4.9-17.el9", purl: "pkg:rpm/redhat/shadow-utils@4.9-17.el9?arch=x86_64&distro=rhel-9.9&epoch=2&upstream=shadow-utils-4.9-17.el9.src.rpm", license: "BSD and GPLv2+"},
+				{name: "findutils", version: "1:4.8.0-7.el9", purl: "pkg:rpm/redhat/findutils@4.8.0-7.el9?arch=x86_64&distro=rhel-9.9&epoch=1&upstream=findutils-4.8.0-7.el9.src.rpm", license: "GPLv3+"},
+			},
+		},
+		{
+			file:         "trivy_ubi9_cdx_1_7.cdx.json",
+			wantVersion:  "CycloneDX-1.7",
+			wantPackages: 110,
+			wantRels:     324,
+			wantRootPURL: "pkg:oci/ubi9-minimal@sha256:ad46a275b07f104fed21342bb7c84928d966aaf1d3dd280e384f734b6db8ad8d?arch=amd64&repository_url=index.docker.io%2Fredhat%2Fubi9-minimal",
+			wantTools:    []string{"Tool: Aqua Security Software Ltd. trivy 0.77.0"},
+			wantTypes:    map[string]int{"": 1, "rpm": 109},
+			wantDistros:  map[string]int{"redhat-9.9": 109},
+			wantPkgs: []pkgExpectation{
+				{name: "redhat", version: "9.9", purl: "", license: "NOASSERTION"},
+				{name: "openssl-libs", version: "1:3.5.9-1.el9_9", purl: "pkg:rpm/redhat/openssl-libs@3.5.9-1.el9_9?arch=x86_64&distro=redhat-9.9&epoch=1", license: "Apache-2.0"},
+				{name: "shadow-utils", version: "2:4.9-17.el9", purl: "pkg:rpm/redhat/shadow-utils@4.9-17.el9?arch=x86_64&distro=redhat-9.9&epoch=2", license: "BSD-3-Clause AND GPL-2.0-or-later"},
+				{name: "findutils", version: "1:4.8.0-7.el9", purl: "pkg:rpm/redhat/findutils@4.8.0-7.el9?arch=x86_64&distro=redhat-9.9&epoch=1", license: "GPL-3.0-or-later"},
+			},
+		},
+		{
+			file:         "syft_whoami_cdx_1_6.cdx.json",
+			wantVersion:  "CycloneDX-1.6",
+			wantPackages: 3,
+			wantRels:     2,
+			wantRootPURL: "",
+			wantTools:    []string{"Tool: anchore syft 1.57.2"},
+			wantTypes:    map[string]int{"golang": 3},
+			wantDistros:  map[string]int{},
+			wantPkgs: []pkgExpectation{
+				{name: "github.com/gorilla/websocket", version: "v1.5.3", purl: "pkg:golang/github.com/gorilla/websocket@v1.5.3", license: "NOASSERTION"},
+				{name: "github.com/traefik/whoami", version: "v1.11.0", purl: "pkg:golang/github.com/traefik/whoami@v1.11.0", license: "NOASSERTION"},
+				{name: "stdlib", version: "go1.24.1", purl: "pkg:golang/stdlib@1.24.1", license: "BSD-3-Clause"},
+			},
+		},
+		{
+			file:         "syft_whoami_spdx_2_3.spdx.json",
+			wantVersion:  "SPDX-2.3",
+			wantPackages: 4,
+			wantRels:     5,
+			wantRootPURL: "pkg:oci/docker.io%2Ftraefik%2Fwhoami@sha256%3A4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb?arch=amd64",
+			wantTools:    []string{"Organization: Anchore, Inc", "Tool: syft-1.57.2"},
+			wantTypes:    map[string]int{"golang": 3, "oci": 1},
+			wantDistros:  map[string]int{},
+			wantPkgs: []pkgExpectation{
+				{name: "docker.io/traefik/whoami", version: "sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb", purl: "pkg:oci/docker.io%2Ftraefik%2Fwhoami@sha256%3A4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb?arch=amd64", license: "NOASSERTION"},
+				{name: "github.com/gorilla/websocket", version: "v1.5.3", purl: "pkg:golang/github.com/gorilla/websocket@v1.5.3", license: "NOASSERTION"},
+				{name: "github.com/traefik/whoami", version: "v1.11.0", purl: "pkg:golang/github.com/traefik/whoami@v1.11.0", license: "NOASSERTION"},
+				{name: "stdlib", version: "go1.24.1", purl: "pkg:golang/stdlib@1.24.1", license: "BSD-3-Clause"},
+			},
+		},
+		{
+			file:         "trivy_whoami_cdx_1_7.cdx.json",
+			wantVersion:  "CycloneDX-1.7",
+			wantPackages: 4,
+			wantRels:     3,
+			wantRootPURL: "pkg:oci/whoami@sha256:4f90b33ddca9c4d4f06527070d6e503b16d71016edea036842be2a84e60c91cb?arch=amd64&repository_url=index.docker.io%2Ftraefik%2Fwhoami",
+			wantTools:    []string{"Tool: Aqua Security Software Ltd. trivy 0.77.0"},
+			wantTypes:    map[string]int{"": 1, "golang": 3},
+			wantDistros:  map[string]int{},
+			wantPkgs: []pkgExpectation{
+				{name: "whoami", version: "", purl: "", license: "NOASSERTION"},
+				{name: "github.com/gorilla/websocket", version: "v1.5.3", purl: "pkg:golang/github.com/gorilla/websocket@v1.5.3", license: "NOASSERTION"},
+				{name: "github.com/traefik/whoami", version: "v1.11.0", purl: "pkg:golang/github.com/traefik/whoami@v1.11.0", license: "NOASSERTION"},
+				{name: "stdlib", version: "v1.24.1", purl: "pkg:golang/stdlib@v1.24.1", license: "NOASSERTION"},
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -198,6 +316,16 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 			if !slices.Equal(res.SBOM.CreatorTools, tc.wantTools) {
 				t.Errorf("CreatorTools = %#v, want %#v", res.SBOM.CreatorTools, tc.wantTools)
 			}
+			if tc.wantTypes != nil {
+				if got := purlCounts(res.Packages.PackagePURLs, purlType); !maps.Equal(got, tc.wantTypes) {
+					t.Errorf("PURL types = %v, want %v", got, tc.wantTypes)
+				}
+			}
+			if tc.wantDistros != nil {
+				if got := purlCounts(res.Packages.PackagePURLs, purlDistro); !maps.Equal(got, tc.wantDistros) {
+					t.Errorf("distro qualifiers = %v, want %v", got, tc.wantDistros)
+				}
+			}
 
 			for _, want := range tc.wantPkgs {
 				idx := slices.Index(res.Packages.PackageNames, want.name)
@@ -217,4 +345,35 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// purlCounts counts purls by key(purl), skipping purls whose key is "-".
+func purlCounts(purls []string, key func(string) string) map[string]int {
+	out := map[string]int{}
+	for _, p := range purls {
+		if k := key(p); k != "-" {
+			out[k]++
+		}
+	}
+	return out
+}
+
+// purlType returns the type of a PURL, or "" when there is none.
+func purlType(p string) string {
+	rest, ok := strings.CutPrefix(p, "pkg:")
+	if !ok {
+		return ""
+	}
+	typ, _, _ := strings.Cut(rest, "/")
+	return typ
+}
+
+// purlDistro returns the distro qualifier of a PURL, or "-" when it has none.
+func purlDistro(p string) string {
+	_, rawQuery, _ := strings.Cut(p, "?")
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil || !q.Has("distro") {
+		return "-"
+	}
+	return q.Get("distro")
 }
