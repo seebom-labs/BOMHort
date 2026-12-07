@@ -11,6 +11,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/projectgroup"
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	tagpkg "github.com/seebom-labs/bomhort/backend/internal/tags"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
@@ -138,10 +139,16 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		remStatus := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("status")))
+		if remStatus != "" && !remediation.ValidStatus(remStatus) {
+			writeError(w, http.StatusBadRequest, "Invalid status (expected open, in_progress, mitigated, fixed, not_affected, or overdue)")
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.Status = remStatus
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest

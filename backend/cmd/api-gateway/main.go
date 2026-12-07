@@ -36,6 +36,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	originpkg "github.com/seebom-labs/bomhort/backend/internal/origin"
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/internal/repo"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
@@ -211,6 +212,14 @@ func main() {
 		log.Printf("Using default license policy: %v", err)
 	}
 	applyLicenseExpressionMode(cfg.LicenseExpressionMode)
+
+	// Load remediation SLA policy (#411).
+	if rp, err := remediation.LoadPolicy(cfg.RemediationPolicyFile); err == nil {
+		log.Printf("Loaded remediation policy: critical=%dd high=%dd medium=%dd low=%dd",
+			rp.SLADays.Critical, rp.SLADays.High, rp.SLADays.Medium, rp.SLADays.Low)
+	} else {
+		log.Printf("Using default remediation policy: %v", err)
+	}
 
 	var cdResolver *clearlydefined.Resolver
 	if !cfg.SkipClearlyDefinedResolve {
@@ -911,6 +920,11 @@ func main() {
 	// ── License Policy (read-only, permissive/copyleft classification) ─
 	mux.HandleFunc("GET /api/v1/license-policy", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, license.GetPolicy())
+	})
+
+	// ── Remediation SLA Policy (read-only, #411) ──────────────────────
+	mux.HandleFunc("GET /api/v1/remediation-policy", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, remediation.GetPolicy())
 	})
 
 	// ── Archived GitHub Packages ───────────────────────────────────────
