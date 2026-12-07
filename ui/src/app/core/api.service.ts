@@ -8,6 +8,7 @@ import {
   PaginatedResponse,
   SBOMListItem,
   SBOMDetail,
+  SBOMDiffResponse,
   SBOMLicenseBreakdownItem,
   VulnerabilityListItem,
   ReachabilitySummary,
@@ -124,6 +125,11 @@ export class ApiService {
 
   getSbomDetail(sbomId: string): Observable<SBOMDetail> {
     return this.http.get<SBOMDetail>(`${this.baseUrl}/sboms/${sbomId}/detail`);
+  }
+
+  compareSBOMs(a: string, b: string): Observable<SBOMDiffResponse> {
+    const params = new HttpParams().set('a', a).set('b', b);
+    return this.http.get<SBOMDiffResponse>(`${this.baseUrl}/sboms/compare`, { params });
   }
 
   getSbomDependencies(sbomId: string): Observable<DependencyNode[]> {

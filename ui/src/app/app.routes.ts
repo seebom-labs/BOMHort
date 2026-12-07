@@ -29,6 +29,11 @@ export const routes: Routes = [
       import('./features/sbom-explorer/sbom-list.component').then((m) => m.SbomListComponent),
   },
   {
+    path: 'sboms/compare',
+    loadComponent: () =>
+      import('./features/sbom-explorer/sbom-compare.component').then((m) => m.SbomCompareComponent),
+  },
+  {
     path: 'sboms/:id',
     loadComponent: () =>
       import('./features/sbom-explorer/sbom-detail.component').then((m) => m.SbomDetailComponent),

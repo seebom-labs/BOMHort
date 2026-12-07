@@ -13,6 +13,7 @@ const calls: Record<string, unknown[]> = {
   getQualityStats: [],
   getSboms: [2, 25, 'gin', 'payment-api'],
   getSbomDetail: ['id-1'],
+  compareSBOMs: ['id-a', 'id-b'],
   getSbomDependencies: ['id-1'],
   getSbomVulnerabilities: ['id-1', 'direct'],
   getSbomVex: ['id-1'],
