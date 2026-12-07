@@ -201,6 +201,13 @@ spec:
               subPath: license-policy.json
               readOnly: true
             {{- end }}
+            {{- $rp := .Values.remediationPolicy | default dict }}
+            {{- if $rp.enabled }}
+            - name: remediation-policy
+              mountPath: {{ $rp.mountPath | default "/data/config/remediation-policy.json" }}
+              subPath: remediation-policy.json
+              readOnly: true
+            {{- end }}
             {{- if (.Values.projectGroups | default dict).enabled }}
             # A directory, not a subPath: subPath mounts never see ConfigMap
             # updates, and the gateway re-reads the file when it changes.
@@ -249,6 +256,20 @@ spec:
                 path: license-policy.json
             {{- else }}
             name: {{ $.Release.Name }}-license-policy
+            {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- with (.Values.remediationPolicy | default dict) }}
+        {{- if .enabled }}
+        - name: remediation-policy
+          configMap:
+            {{- if .existingConfigMap }}
+            name: {{ .existingConfigMap }}
+            items:
+              - key: {{ .existingConfigMapKey | default "remediation-policy.json" }}
+                path: remediation-policy.json
+            {{- else }}
+            name: {{ $.Release.Name }}-remediation-policy
             {{- end }}
         {{- end }}
         {{- end }}
