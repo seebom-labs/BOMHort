@@ -41,6 +41,7 @@ import type {
   ProjectListItem,
   ProjectPackageItem,
   QualityStatsResponse,
+  RemediationPolicy,
   SBOMDetail,
   SBOMLicenseBreakdownItem,
   SBOMListItem,
@@ -386,6 +387,10 @@ export class BomhortApiClient {
 
   getPrivateVulnerabilities(signal?: AbortSignal): Promise<any[]> {
     return this.get('/private-vulnerabilities', signal);
+  }
+
+  getRemediationPolicy(signal?: AbortSignal): Promise<RemediationPolicy> {
+    return this.get('/remediation-policy', signal);
   }
 
   getArchivedPackages(sbomId?: string, signal?: AbortSignal): Promise<ArchivedPackageInfo[]> {
