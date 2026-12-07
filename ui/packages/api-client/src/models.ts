@@ -226,6 +226,12 @@ export interface VulnerabilityListItem {
   /** Other OSV ids of the same flaw (GHSA <-> CVE <-> GO-…), sorted (#412). */
   aliases?: string[];
   severity: string;
+  /** Highest-version CVSS base score from OSV (v4 > v3.1 > v3.0, #408). */
+  cvss_score?: number;
+  /** Full CVSS vector string (#408); omitted when OSV carried only a numeric score or none. */
+  cvss_vector?: string;
+  /** CVSS specification version ("3.0", "3.1", "4.0", #408). */
+  cvss_version?: string;
   purl: string;
   summary: string;
   fixed_version: string;
@@ -873,6 +879,8 @@ export interface OwnerFilter {
 export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
+  min_cvss?: number;
+  sort?: 'severity' | 'cvss_score' | '';
 }
 
 export interface ClusterListItem {

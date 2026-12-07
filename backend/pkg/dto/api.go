@@ -145,13 +145,18 @@ type VulnerabilityListItem struct {
 	// CWEIDs are the weakness classes of the flaw (#409), from OSV
 	// database_specific.cwe_ids, sorted. Omitted for findings without CWEs
 	// (e.g. NVD-sourced entries that list none).
-	CWEIDs       []string `json:"cwe_ids,omitempty"`
-	Severity     string   `json:"severity"`
-	PURL         string   `json:"purl"`
-	Summary      string   `json:"summary"`
-	FixedVersion string   `json:"fixed_version"`
-	SourceFile   string   `json:"source_file"`
-	DiscoveredAt string   `json:"discovered_at"`
+	CWEIDs   []string `json:"cwe_ids,omitempty"`
+	Severity string   `json:"severity"`
+	// CVSSScore, CVSSVector, and CVSSVersion carry the highest-version CVSS
+	// rating from OSV (v4 > v3.1 > v3.0, #408). Omitted when unknown.
+	CVSSScore    float32 `json:"cvss_score,omitempty"`
+	CVSSVector   string  `json:"cvss_vector,omitempty"`
+	CVSSVersion  string  `json:"cvss_version,omitempty"`
+	PURL         string  `json:"purl"`
+	Summary      string  `json:"summary"`
+	FixedVersion string  `json:"fixed_version"`
+	SourceFile   string  `json:"source_file"`
+	DiscoveredAt string  `json:"discovered_at"`
 
 	// AdvisorySource is "osv" when osv.dev reported the finding, else the
 	// name of the ADVISORY_SOURCES feed that decided it.
