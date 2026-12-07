@@ -98,4 +98,3 @@ func TestLicenseComplianceAffectedSBOMsSeeded(t *testing.T) {
 		}
 	}
 }
-
