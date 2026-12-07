@@ -1,0 +1,1980 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"d50ee135ef10a434b9df582ea8276b5c1ce803fa\",\"sha256\":\"a3efca2e8d62785c87517283092b4c800d88612b6f3f06b80a4c2f39d8e68841\"}",
+            "location": "/etc/fstab"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"d8eb64e0cdfd7cfd998e4a1bbb49c2f45be5448d\",\"sha256\":\"6fb6ab5a5526e6f4896b70c7e3c350fd475158a1f0d7b5fc0f3f9bd57f1c3be8\"}",
+            "location": "/etc/group"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"ea75706155cffed0a1bd43ddba4543da27d73a67\",\"sha256\":\"d906aecb61d076a967d9ffe8821c7b04b063f72df9d9e35b33ef36b1c0d98f16\"}",
+            "location": "/etc/hostname"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"043eb324a653456caa1a73e2e2d49f77792bb0c5\",\"sha256\":\"e3998dbe02b51dada33de87ae43d18a93ab6915b9e34f5a751bf2b9b25a55492\"}",
+            "location": "/etc/hosts"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"ce9586d2acf1d9462765259a21ccc4f96a402151\",\"sha256\":\"7326d8ad56bf5fea63b1ca516a747ff6e6723e25ae84a93c31620b03de6c001d\"}",
+            "location": "/etc/inittab"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"b68a208d48a91c670c8040a03c95fae12c144f53\",\"sha256\":\"2c881de75a5409c35d2433a24f180b8b02ba478ef2c1c60ea3434a35bcbc335d\"}",
+            "location": "/etc/modules"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"f4306c327bf44767da8da4e3a13bf40bdd4d3aaa\",\"sha256\":\"0afd94c183d30a348b45057f6bf468e121aa448a7641109addb5bb8e282f514d\"}",
+            "location": "/etc/nsswitch.conf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"afe6cba27664032062c7f1cb812783b1ecf6d99b\",\"sha256\":\"31a94f06f17bc3b9085fccab1d0fa6ee9e79c4a1e4d91f617fa5de95863be015\"}",
+            "location": "/etc/passwd"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"54dd1d99ac0383798113f96307ee9b52b0bb0f37\",\"sha256\":\"87e8643d3ce156de0c09370d4d39446f30bd00d264bea248abc191c4d7b9df3e\"}",
+            "location": "/etc/profile"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"d5f9654539089b96f1b1956848d783527da6fb47\",\"sha256\":\"4959498abbadaa1e50894a266f8d0d94500101cfe5b5f09dcad82e9d5bdfab46\"}",
+            "location": "/etc/protocols"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"a0d7a229bf049f7fe17e8445226236e4024535d0\",\"sha256\":\"f6183055fd949f9c53d49ee620f85d0150123ea691d25ed1bba0c641b4ee2f48\"}",
+            "location": "/etc/services"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"9a24457ba32e602580895c6a885ce175d7a006ae\",\"sha256\":\"d5992a27f05f380fc5faeb82a3359e2f230fd1d6ea6517b45892b771a2194ddb\"}",
+            "location": "/etc/shadow"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"a239b661da4227a07f6a9183699fd275bdb12640\",\"sha256\":\"24be6ceb236610df45684c83b06c918ae45635be55f69975e43676b7595bbc5f\"}",
+            "location": "/etc/shells"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"e2ea73ded7e7371664204b148569fb5e88b0f7a8\",\"sha256\":\"8bba47da45bc8715c69ac904a60410eabffaa7bbbef640f9c1368ab9c48493d0\"}",
+            "location": "/etc/sysctl.conf"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "be6ef9dce082cbcc23db5fe56f10ddbd1ba7768f26dadb1e3dee2236bd6ad60c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "alpine-baselayout-data",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:alpine-baselayout-data:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "3.6.5-r0"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"bdf9356a9516238c8b2468613517749098b17ef6\",\"sha256\":\"575d810a9fae5f2f0671c9b2c0ce973e46c7207fbe5cb8d1b0d1836a6a0470e3\"}",
+            "location": "/etc/crontabs/root"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"5946e1e930583552bb7b863eb94bcbb3feef8aa9\",\"sha256\":\"3ebaba946f213670170c7d69949f690a3854553bd0b1560f1d980cba4c83a942\"}",
+            "location": "/etc/modprobe.d/aliases.conf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"e1376014791376ddee402f8d06dae7b4e9e6f67e\",\"sha256\":\"5cd46031fc7dc7186e67c97fd34780597de4ebff51dbe41eba27220fe5e0d866\"}",
+            "location": "/etc/modprobe.d/blacklist.conf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"a676b2fe78e7ea897d702b2c2fb2a2659f1eb657\",\"sha256\":\"6c46c4cbfb8b7594f19eb94801a350fa2221ae9ac5239a8819d15555caa76ae8\"}",
+            "location": "/etc/modprobe.d/i386.conf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"ca76cb9f71980e9bda8db6bf95da759e26b27a88\",\"sha256\":\"50467fa732f809f3a2bb5738628765c5f895c3a237e1c1ad09f85d41fd9ca7c5\"}",
+            "location": "/etc/modprobe.d/kms.conf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"48b912f610627546cfc30af0f974745a1bf7c30f\",\"sha256\":\"ff044e9be5daa2eee2d3d10a4da72e5477e4c24c16f1792de2c91dae844c0e30\"}",
+            "location": "/etc/motd"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"96adbd950ccf992085295990f9bbe667f0cf4c4e\",\"sha256\":\"284a6ef56ab97a13a777c6b01ae14f2cc3d2b7a29c19e750e622e70cc3c73186\"}",
+            "location": "/etc/profile.d/20locale.sh"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"df9396b02cf3be70767e6171eb691baa6d40c759\",\"sha256\":\"b73284f27fe2da9ae1902b1fe9596c3ffc61a154e2805a034184f0468f8b09b0\"}",
+            "location": "/etc/profile.d/README"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"d5733d99d7b5676f6d58c19a3a47a8bc3fe6e2e5\",\"sha256\":\"ba24425c6864a5d17fa0fdaf914c4d21419e47c4d62080c33830af059fe46617\"}",
+            "location": "/etc/profile.d/color_prompt.sh.disabled"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"1e9125cd6d7112098a7c446d4f2ee8a269a7aba7\",\"sha256\":\"ee169bea2cb6859420b55ca7a9c23fb68b50adc1d26c951f904dec9e8f767380\"}",
+            "location": "/lib/sysctl.d/00-alpine.conf"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dde3c1e60941bb0701cd9e5532b67a4d8cbd12e1264a2a8fb807d0283e4d951a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "alpine-baselayout",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:alpine-baselayout:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "3.6.5-r0"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:alpine-keys:2.4-r1:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"053a92f87fd4532850bb31f0881978efe0532ae5\",\"sha256\":\"1bb2a846c0ea4ca9d0e7862f970863857fc33c32f5506098c636a62a726a847b\"}",
+            "location": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"39ac5d72c6ba018a0f74b8b453894edc9db07b5f\",\"sha256\":\"73867d92083f2f8ab899a26ccda7ef63dfaa0032a938620eda605558958a8041\"}",
+            "location": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"23d0f2ea1af269c2f66165e0f8a944e96bf011de\",\"sha256\":\"10877cce0a935e46ad88cb79e174a2491680508eccda08e92bf04fb9bf37fbc1\"}",
+            "location": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"de1241307014aae3dba798e900f163408d98d6f4\",\"sha256\":\"ebe717d228555aa58133c202314a451f81e71f174781fd7ff8d8970d6cfa60da\"}",
+            "location": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"57f6b93fda4a4496fab62844ddef0eeb168f80b5\",\"sha256\":\"d11f6b21c61b4274e182eb888883a8ba8acdbf820dcc7a6d82a7d9fc2fd2836d\"}",
+            "location": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"3af08548ef78cfdedcf349880c2c6a1a48763a0e\",\"sha256\":\"9c102bcc376af1498d549b77bdbfa815ae86faa1d2d82f040e616b18ef2df2d4\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"bfb616658cc05a872568b0c8e398c482e23b60dd\",\"sha256\":\"ebf31683b56410ecc4c00acd9f6e2839e237a3b62b5ae7ef686705c7ba0396a9\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"053a92f87fd4532850bb31f0881978efe0532ae5\",\"sha256\":\"1bb2a846c0ea4ca9d0e7862f970863857fc33c32f5506098c636a62a726a847b\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"3671ae0ec7503b1e193587c1dcdf7b78bc863e42\",\"sha256\":\"12f899e55a7691225603d6fb3324940fc51cd7f133e7ead788663c2b7eecb00c\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"39ac5d72c6ba018a0f74b8b453894edc9db07b5f\",\"sha256\":\"73867d92083f2f8ab899a26ccda7ef63dfaa0032a938620eda605558958a8041\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"c8fabeb2eeb992c368c77b9707e0d1ecfd7cf905\",\"sha256\":\"9a4cd858d9710963848e6d5f555325dc199d1c952b01cf6e64da2c15deedbd97\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"329643357d0b78b1ef48ec155325e25f1d7534dd\",\"sha256\":\"780b3ed41786772cbc7b68136546fa3f897f28a23b30c72dde6225319c44cfff\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"825090fde25bbc0e71a9cb3076316b5afe459e4d\",\"sha256\":\"59c01c57b446633249f67c04b115dd6787f4378f183dff2bbf65406df93f176d\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"5d4743128353b6396fad2fa2ba793ace21602295\",\"sha256\":\"db0b49163f07ffba64a5ca198bcf1688610b0bd1f0d8d5afeaf78559d73f2278\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"95995311236b7a55933642ffa10ce6014f1af7d0\",\"sha256\":\"207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"58d5ba4b2f3b1e927721d7a6432f298eedf72a6b\",\"sha256\":\"128d34d4aec39b0daedea8163cd8dc24dff36fd3d848630ab97eeb1d3084bbb3\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"23d0f2ea1af269c2f66165e0f8a944e96bf011de\",\"sha256\":\"10877cce0a935e46ad88cb79e174a2491680508eccda08e92bf04fb9bf37fbc1\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"3529ec82670c6d4e20ee3e4968db34b551e91d50\",\"sha256\":\"4a095a9daca86da496a3cd9adcd95ee2197fdbeb84638656d469f05a4d740751\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"55a301064e11c6fe9ba0f2ca17e234f3943ccb61\",\"sha256\":\"0caf5662fde45616d88cfd7021b7bda269a2fcaf311e51c48945a967a609ec0b\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"de1241307014aae3dba798e900f163408d98d6f4\",\"sha256\":\"ebe717d228555aa58133c202314a451f81e71f174781fd7ff8d8970d6cfa60da\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"57f6b93fda4a4496fab62844ddef0eeb168f80b5\",\"sha256\":\"d11f6b21c61b4274e182eb888883a8ba8acdbf820dcc7a6d82a7d9fc2fd2836d\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"df02c9adc2906a3aa5e5ad69f50e3953e65710d0\",\"sha256\":\"40a216cbd163f22e5f16a9e0929de7cde221b9cbae8e36aa368b1e128afe0a31\"}",
+            "location": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "166629130640488bbe71adad82630896e13eb502c8e418786fb224aa486e27ca"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "alpine-keys",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:alpine-keys:2.4-r1:*:*:*:*:*:*:*\",\"cpe:2.3:a:alpine-keys:alpine-keys:2.4-r1:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "2.4-r1"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:apk-tools:2.14.4-r1:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"d6eed4bf4133792285922c44322d42e196405e50\",\"sha256\":\"3d9d886647cc576d1c3bab0dc1a4d4e752a2f4b7d8bd5c6abfe11acccb3e4409\"}",
+            "location": "/lib/libapk.so.2.14.0"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"8cf78551858fccf951fe37e2ac2130c32a7de92b\",\"sha256\":\"6436588b6b6eb021bdd72ed1b594d265fbcd19b88d79cb567b5593cede85255e\"}",
+            "location": "/sbin/apk"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fafe4c0d49f577a564509ca80608357ed78d0fe3f6cc44a38b445fe3fe1f1710"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "apk-tools",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:apk-tools:2.14.4-r1:*:*:*:*:*:*:*\",\"cpe:2.3:a:apk-tools:apk-tools:2.14.4-r1:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "2.14.4-r1"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ]
+      },
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "busybox-binsh",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*\",\"cpe:2.3:a:busybox-binsh:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/busybox@1.36.1-r31?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Sören Tempel <soeren+alpine@soeren-tempel.net>"
+      },
+      "type": "library",
+      "version": "1.36.1-r31"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:busybox:1.36.1-r31:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"520845e94fd41983fc9fe8653292c356dfa6fa51\",\"sha256\":\"b9d035e89b4c0575872bade852c34ccc5a4a1ee4bdd105bb445eb16c9aeba1ba\"}",
+            "location": "/bin/busybox"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"af9972dab927fb4bfcbf574de8cf870492a66657\",\"sha256\":\"e12e0822f5c6426b62f07799a0fc20394241535c5bc2cc8f10c8a25088b8defa\"}",
+            "location": "/etc/busybox-paths.d/busybox"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"4f29720883559a74be03f4de69de2f66113b064b\",\"sha256\":\"d608a3b7715886b5735def0cc50a6359fd364fac2e0e0a459c588c04be471031\"}",
+            "location": "/etc/logrotate.d/acpid"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"ddd99bc197c36e8a9aab9463aaeebda44a7a8029\",\"sha256\":\"2fd20d1bc67d9ee711990002b24f156635a73f56b8935b2f76592938817fa4e7\"}",
+            "location": "/etc/network/if-up.d/dad"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"0e29ce7fa251a4246033abcdaa339ec5dde84a75\",\"sha256\":\"713fcea5109728883b9147e822429133fcc8b5e253afd3c2a197b10cd0bc3b4d\"}",
+            "location": "/etc/securetty"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"9bc069e434228e6ca441848bfb7a6bac23fa148a\",\"sha256\":\"5b372209e01cda07c87b8afa6d1ab3d7e8daf18a1f2332d744203a6dc289eb1a\"}",
+            "location": "/etc/udhcpc/udhcpc.conf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"1d6a46dde403f14a22e2692cd84dd24af3805216\",\"sha256\":\"c4e5a7c4783a7a73dec48dee009ee687015d2de7ff86b269679b95bef2c60e13\"}",
+            "location": "/usr/share/udhcpc/default.script"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4f3cdd95f2a5e8322667033e972502ebad3d6562b224f95609fd33e649f52653"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "busybox",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:busybox:1.36.1-r31:*:*:*:*:*:*:*\",\"cpe:2.3:a:busybox:busybox:1.36.1-r31:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/busybox@1.36.1-r31?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Sören Tempel <soeren+alpine@soeren-tempel.net>"
+      },
+      "type": "library",
+      "version": "1.36.1-r31"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"5de2ede81d091b3d9ef558ac41de70e58c6dc573\",\"sha256\":\"61efbd6d3f829f71039c57b29dd37d15ac7f33c4ece861aaef8c7d7a519cd1d9\"}",
+            "location": "/etc/ssl/certs/ca-certificates.crt"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "294242ecc2a006d5451ebf85d0b3ea3549c6452f7a233a87ee3354ea021c32d3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MPL-2.0"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "MPL-2.0"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "ca-certificates-bundle",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:ca-certificates-bundle:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/ca-certificates@20260413-r0?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "20260413-r0"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"a2587c4e97408b64274e5e052b74e3754892c13a\",\"sha256\":\"f1c1803d13d1d0b755b13b23c28bd4e20e07baf9f2b744c9337ba5866aa0ec3b\"}",
+            "location": "/etc/ssl/ct_log_list.cnf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"a2587c4e97408b64274e5e052b74e3754892c13a\",\"sha256\":\"f1c1803d13d1d0b755b13b23c28bd4e20e07baf9f2b744c9337ba5866aa0ec3b\"}",
+            "location": "/etc/ssl/ct_log_list.cnf.dist"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"c6aaa437fab0d4186ff361da58952c45447f0181\",\"sha256\":\"3a0c65ff954aff207420846926d31d1b6056be525a0f3d38dff21f5b89f90688\"}",
+            "location": "/etc/ssl/openssl.cnf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"c6aaa437fab0d4186ff361da58952c45447f0181\",\"sha256\":\"3a0c65ff954aff207420846926d31d1b6056be525a0f3d38dff21f5b89f90688\"}",
+            "location": "/etc/ssl/openssl.cnf.dist"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"e9e0918a426ace1be1942e8f93cd014c0afd85d5\",\"sha256\":\"86571dc9c8574925f6eb9cbf1ea6f4cdc8dd7af7696ef6d48d2e74620e927c0d\"}",
+            "location": "/lib/libcrypto.so.3"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"20dd6666676280ae56c2f9f4d4b4ffbb6fa9f7ae\",\"sha256\":\"94fa5220bed4395a3af32302b141582a3d4e1c17db0b59f47b4f4e37f7c31967\"}",
+            "location": "/usr/lib/engines-3/afalg.so"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"ba0a6f66f1c03d8a7174d0dd3c5f32fda4bdacca\",\"sha256\":\"a2710d543bb52938d4eba5254a74fb8baee28b11df81727f70879a18f9f66bd8\"}",
+            "location": "/usr/lib/engines-3/capi.so"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"de177375fb410d0977934fe8a17826508143e3f0\",\"sha256\":\"aa3d545b0cd51f0862277f58132bf809886b46cfa21f93cf1f7bd4510eed167e\"}",
+            "location": "/usr/lib/engines-3/loader_attic.so"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"30e7563d0d290af069af925df44039f59713f00f\",\"sha256\":\"554ecf8c7be9168ec45ee405643dc9d77b725eea71de8c961e09264a1ddc12ec\"}",
+            "location": "/usr/lib/engines-3/padlock.so"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"2ea4d842f35c5fefc2fa405461b2d33d5b6af4cb\",\"sha256\":\"b70a3b6d9c1f5fb7713acfcab42a854db3762495fc7bcd227a4778724197c958\"}",
+            "location": "/usr/lib/ossl-modules/legacy.so"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4608dcae65a0a64c01de146da584411416ff427df7418225830685a744c073c8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "libcrypto3",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:libcrypto3:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/openssl@3.3.7-r0?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "3.3.7-r0"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:libssl3:3.3.7-r0:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"911be7193ec626b05b14234ccb1b88c90b90a729\",\"sha256\":\"f40b95c0801e8cff90c1a9074f85586c70b5d26a660fc4edd2c4926473782a07\"}",
+            "location": "/lib/libssl.so.3"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "de99eb9df553d2be72194076864e2690dd316cde09a43db0af384567532ce97f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "libssl3",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:libssl3:3.3.7-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:libssl3:libssl3:3.3.7-r0:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/openssl@3.3.7-r0?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "3.3.7-r0"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:musl-utils:1.2.5-r3:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"2a36b6f8f3992b112450e66ac128c2ea499a103e\",\"sha256\":\"b4a2c06db38742e8c42c3c9838b285a7d8cdac6c091ff3df5ff9a15f1e41b9c7\"}",
+            "location": "/sbin/ldconfig"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"3cf4827f57b939085d1039467679bfbff682e1a7\",\"sha256\":\"8de0ed0f6a3d89631f2b76a1734096f45a75d1e7448d9551db1c42d4610450f8\"}",
+            "location": "/usr/bin/getconf"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"72b665b4beb97f87c9f4b7406a83c801f0a00a81\",\"sha256\":\"5131444d778114a58ed1f372e9f8f426d26f01891042ead77940b0c74849cc8e\"}",
+            "location": "/usr/bin/getent"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"2e45314fb36881ba383defe5c19f50e7bc0992c3\",\"sha256\":\"2e5c271223dea1157f417d3d7dd292446f69483ec0c54284b0ed345579768ce1\"}",
+            "location": "/usr/bin/iconv"
+          },
+          {
+            "additionalContext": "{\"sha1\":\"afe298b72fc708b978a7876f3edf2409bd66841d\",\"sha256\":\"5f115be8562262bcc50ec469e25c0af2fda3bad72a960c6aa3488acd7a7da8cf\"}",
+            "location": "/usr/bin/ldd"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c0c43f1a2ff1386951a118544bfc2a095d8d1d2c3ed8700154189056b62b6b95"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "BSD-2-Clause"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-or-later"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "BSD-2-Clause"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-or-later"
+          }
+        }
+      ],
+      "name": "musl-utils",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:musl-utils:1.2.5-r3:*:*:*:*:*:*:*\",\"cpe:2.3:a:musl-utils:musl-utils:1.2.5-r3:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/musl@1.2.5-r3?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "1.2.5-r3"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:musl:1.2.5-r3:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"39b8a4b3fa834c5b253fea2ff23da481965ac5c8\",\"sha256\":\"b4144363ac29c5b762604351a9f8f8d11c1f98f1676886d59a017fb3f6bac800\"}",
+            "location": "/lib/ld-musl-aarch64.so.1"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8aeb74056325ea66b8132b0df3035afc120aa31a637a9faf6c1d58faf64bfd78"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "musl",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:musl:1.2.5-r3:*:*:*:*:*:*:*\",\"cpe:2.3:a:musl:musl:1.2.5-r3:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/musl@1.2.5-r3?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "1.2.5-r3"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:scanelf:1.3.7-r2:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"429e07005a605dcf7afa72a2926033c6c2cfb07d\",\"sha256\":\"5ef9e7df17d4f20ad9dec44a5fdc39ea581377680cfdc1994ac48986c9254351\"}",
+            "location": "/usr/bin/scanelf"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "50ef498c427a3b7af2d3265225b0cae7ed1af87f4182ba63fb4d3bb753e08e4c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "scanelf",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:scanelf:1.3.7-r2:*:*:*:*:*:*:*\",\"cpe:2.3:a:scanelf:scanelf:1.3.7-r2:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/pax-utils@1.3.7-r2?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "1.3.7-r2"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:ssl_client:1.36.1-r31:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"f17cb9d9effd3a5597f5dc79f50349f7b5971d31\",\"sha256\":\"0094d52eac21454dedd2fce85262bba9e8538f45a3125a9e3a767ba6b8056f67\"}",
+            "location": "/usr/bin/ssl_client"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8912e22a994d5d5e8c80d2995f18a08de083888e6e57b89147ab0b9edede555c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "GPL-2.0-only"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "name": "ssl_client",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:ssl_client:1.36.1-r31:*:*:*:*:*:*:*\",\"cpe:2.3:a:ssl_client:ssl_client:1.36.1-r31:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/busybox@1.36.1-r31?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Sören Tempel <soeren+alpine@soeren-tempel.net>"
+      },
+      "type": "library",
+      "version": "1.36.1-r31"
+    },
+    {
+      "bom-ref": "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10",
+      "cpe": "cpe:2.3:a:alpinelinux:zlib:1.3.2-r0:*:*:*:*:*:*:*",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha1\":\"ee71dba6cf9c4840c90c15ae51c9aed9b338ca5c\",\"sha256\":\"843c1d801ff61c5ae780e1f6c1a9daf061363c8dab5d157ac5e3887dab824ee5\"}",
+            "location": "/lib/libz.so.1.3.2"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b39dea9819c5c62909a195fe1a04be956ddb102c0c392c78c79f09594e43db72"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Zlib"
+          }
+        },
+        {
+          "license": {
+            "acknowledgement": "concluded",
+            "id": "Zlib"
+          }
+        }
+      ],
+      "name": "zlib",
+      "properties": [
+        {
+          "name": "waybill:cpe-candidates",
+          "value": "[\"cpe:2.3:a:alpinelinux:zlib:1.3.2-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:zlib:zlib:1.3.2-r0:*:*:*:*:*:*:*\"]"
+        },
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/installed\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "deployed"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:source-package",
+          "value": "pkg:apk/alpine/zlib@1.3.2-r0?arch=source&distro=alpine-3.20.10"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "purl": "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10",
+      "supplier": {
+        "name": "Natanael Copa <ncopa@alpinelinux.org>"
+      },
+      "type": "library",
+      "version": "1.3.2-r0"
+    },
+    {
+      "bom-ref": "pkg:generic/file-tier?content-sha256=0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 1.0,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 1.0,
+                "technique": "hash-comparison"
+              }
+            ]
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0"
+        }
+      ],
+      "name": "XBXuMCHbc=.trigger",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar!/busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.trigger\"]"
+        },
+        {
+          "name": "waybill:component-tier",
+          "value": "file"
+        },
+        {
+          "name": "waybill:file-paths",
+          "value": "[\"busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.trigger\"]"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "type": "file",
+      "version": ""
+    },
+    {
+      "bom-ref": "pkg:generic/file-tier?content-sha256=13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 1.0,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 1.0,
+                "technique": "hash-comparison"
+              }
+            ]
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f"
+        }
+      ],
+      "name": "XBXuMCHbc=.post-install",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar!/busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-install\"]"
+        },
+        {
+          "name": "waybill:component-tier",
+          "value": "file"
+        },
+        {
+          "name": "waybill:file-paths",
+          "value": "[\"busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-install\"]"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "type": "file",
+      "version": ""
+    },
+    {
+      "bom-ref": "pkg:generic/file-tier?content-sha256=28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 1.0,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 1.0,
+                "technique": "hash-comparison"
+              }
+            ]
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85"
+        }
+      ],
+      "name": "alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-install",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-install\"]"
+        },
+        {
+          "name": "waybill:component-tier",
+          "value": "file"
+        },
+        {
+          "name": "waybill:file-paths",
+          "value": "[\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-install\"]"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "type": "file",
+      "version": ""
+    },
+    {
+      "bom-ref": "pkg:generic/file-tier?content-sha256=361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 1.0,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 1.0,
+                "technique": "hash-comparison"
+              }
+            ]
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af"
+        }
+      ],
+      "name": "XBXuMCHbc=.post-upgrade",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar!/busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-upgrade\"]"
+        },
+        {
+          "name": "waybill:component-tier",
+          "value": "file"
+        },
+        {
+          "name": "waybill:file-paths",
+          "value": "[\"busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-upgrade\"]"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "type": "file",
+      "version": ""
+    },
+    {
+      "bom-ref": "pkg:generic/file-tier?content-sha256=c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 1.0,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 1.0,
+                "technique": "hash-comparison"
+              }
+            ]
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e"
+        }
+      ],
+      "name": "alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-upgrade",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-upgrade\"]"
+        },
+        {
+          "name": "waybill:component-tier",
+          "value": "file"
+        },
+        {
+          "name": "waybill:file-paths",
+          "value": "[\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-upgrade\"]"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "type": "file",
+      "version": ""
+    },
+    {
+      "bom-ref": "pkg:generic/file-tier?content-sha256=dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 1.0,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 1.0,
+                "technique": "hash-comparison"
+              }
+            ]
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016"
+        }
+      ],
+      "name": "alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-install",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-install\",\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-upgrade\"]"
+        },
+        {
+          "name": "waybill:component-tier",
+          "value": "file"
+        },
+        {
+          "name": "waybill:file-paths",
+          "value": "[\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-install\",\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-upgrade\"]"
+        },
+        {
+          "name": "waybill:workspace-member",
+          "value": "[\".\"]"
+        }
+      ],
+      "type": "file",
+      "version": ""
+    },
+    {
+      "bom-ref": "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8",
+      "evidence": {
+        "identity": [
+          {
+            "confidence": 0.85,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.85,
+                "technique": "manifest-analysis"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "additionalContext": "{\"sha256\":\"d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8\"}",
+            "location": "lib/apk/db/scripts.tar"
+          }
+        ]
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8"
+        }
+      ],
+      "name": "scripts.tar",
+      "properties": [
+        {
+          "name": "waybill:source-files",
+          "value": "[\"lib/apk/db/scripts.tar\"]"
+        },
+        {
+          "name": "waybill:sbom-tier",
+          "value": "analyzed"
+        },
+        {
+          "name": "waybill:binary-class",
+          "value": "archive"
+        },
+        {
+          "name": "waybill:layer-digest",
+          "value": "sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f"
+        },
+        {
+          "name": "waybill:version-absence",
+          "value": "by-construction"
+        }
+      ],
+      "purl": "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8",
+      "type": "file"
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "complete",
+      "assemblies": [
+        "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10"
+      ],
+      "dependencies": [
+        "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10"
+      ]
+    },
+    {
+      "aggregate": "unknown",
+      "assemblies": [
+        "pkg:generic/file-tier?content-sha256=0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0",
+        "pkg:generic/file-tier?content-sha256=13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
+        "pkg:generic/file-tier?content-sha256=28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85",
+        "pkg:generic/file-tier?content-sha256=361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af",
+        "pkg:generic/file-tier?content-sha256=c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e",
+        "pkg:generic/file-tier?content-sha256=dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016"
+      ]
+    },
+    {
+      "aggregate": "incomplete",
+      "assemblies": [
+        "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8"
+      ]
+    },
+    {
+      "aggregate": "unknown",
+      "dependencies": [
+        "pkg:generic/file-tier?content-sha256=0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0",
+        "pkg:generic/file-tier?content-sha256=13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
+        "pkg:generic/file-tier?content-sha256=28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85",
+        "pkg:generic/file-tier?content-sha256=361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af",
+        "pkg:generic/file-tier?content-sha256=c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e",
+        "pkg:generic/file-tier?content-sha256=dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016",
+        "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8"
+      ]
+    },
+    {
+      "aggregate": "incomplete_first_party_only",
+      "assemblies": [
+        "alpine:3.20@0.0.0"
+      ]
+    },
+    {
+      "aggregate": "complete",
+      "dependencies": [
+        "alpine:3.20@0.0.0"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "dependsOn": [
+        "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:generic/file-tier?content-sha256=0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0",
+        "pkg:generic/file-tier?content-sha256=13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
+        "pkg:generic/file-tier?content-sha256=28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85",
+        "pkg:generic/file-tier?content-sha256=361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af",
+        "pkg:generic/file-tier?content-sha256=c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e",
+        "pkg:generic/file-tier?content-sha256=dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016",
+        "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8"
+      ],
+      "ref": "alpine:3.20@0.0.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [
+        "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10"
+      ],
+      "ref": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [
+        "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+        "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10"
+      ],
+      "ref": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [
+        "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10"
+      ],
+      "ref": "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [
+        "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10"
+      ],
+      "ref": "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [
+        "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10"
+      ],
+      "ref": "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/file-tier?content-sha256=0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/file-tier?content-sha256=13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/file-tier?content-sha256=28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/file-tier?content-sha256=361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/file-tier?content-sha256=c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/file-tier?content-sha256=dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8"
+    }
+  ],
+  "metadata": {
+    "authors": [
+      {
+        "name": "waybill"
+      }
+    ],
+    "component": {
+      "bom-ref": "alpine:3.20@0.0.0",
+      "externalReferences": [
+        {
+          "comment": "auto-detected from resolved image reference",
+          "type": "distribution",
+          "url": "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"
+        }
+      ],
+      "name": "alpine:3.20",
+      "purl": "pkg:generic/alpine:3.20@0.0.0",
+      "type": "application",
+      "version": "0.0.0"
+    },
+    "licenses": [
+      {
+        "license": {
+          "id": "CC0-1.0"
+        }
+      }
+    ],
+    "lifecycles": [
+      {
+        "phase": "operations"
+      },
+      {
+        "phase": "post-build"
+      }
+    ],
+    "properties": [
+      {
+        "name": "waybill:generation-context",
+        "value": "container-image-scan"
+      },
+      {
+        "name": "waybill:cisa-2026-lifecycle",
+        "value": "after-build"
+      },
+      {
+        "name": "waybill:deps-dev-outcomes",
+        "value": "{\"not-queried:unsupported-ecosystem\":21}"
+      },
+      {
+        "name": "waybill:cpe-coverage",
+        "value": "{\"addressable_without_cpe\":0,\"excluded_files\":6,\"excluded_members\":0,\"schema\":\"waybill-cpe-coverage/v3\",\"unaddressable\":1,\"with_candidates\":14}"
+      },
+      {
+        "name": "waybill:trace-integrity-ring-buffer-overflows",
+        "value": "0"
+      },
+      {
+        "name": "waybill:trace-integrity-events-dropped",
+        "value": "0"
+      },
+      {
+        "name": "waybill:trace-integrity-uprobe-attach-failures",
+        "value": "[]"
+      },
+      {
+        "name": "waybill:trace-integrity-kprobe-attach-failures",
+        "value": "[]"
+      },
+      {
+        "name": "waybill:graph-completeness",
+        "value": "partial"
+      },
+      {
+        "name": "waybill:graph-completeness-reason",
+        "value": "transitive-edges-unresolvable: generic"
+      },
+      {
+        "name": "waybill:workspaces-detected",
+        "value": "[\".\"]"
+      },
+      {
+        "name": "waybill:unresolved-declared-dep-count",
+        "value": "0"
+      },
+      {
+        "name": "waybill:identifiers",
+        "value": "[{\"scheme\":\"k8s_cluster\",\"value\":\"prod-eu-1\"},{\"scheme\":\"k8s_namespace\",\"value\":\"payments\"},{\"scheme\":\"k8s_workload_kind\",\"value\":\"Deployment\"},{\"scheme\":\"k8s_workload_name\",\"value\":\"checkout-api\"},{\"scheme\":\"k8s_workload_uid\",\"value\":\"11111111-2222-3333-4444-555555555555\"}]"
+      }
+    ],
+    "supplier": {
+      "name": "waybill contributors"
+    },
+    "timestamp": "2026-12-06T17:35:55Z",
+    "tools": {
+      "components": [
+        {
+          "name": "waybill",
+          "publisher": "waybill contributors",
+          "type": "application",
+          "version": "0.20.0"
+        }
+      ]
+    }
+  },
+  "serialNumber": "urn:uuid:bae81c7c-9f8c-4343-9b75-66fe2f860a23",
+  "specVersion": "1.6",
+  "version": 1,
+  "vulnerabilities": []
+}
