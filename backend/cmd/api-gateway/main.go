@@ -224,6 +224,9 @@ func main() {
 		writeJSON(w, http.StatusOK, stats)
 	})
 
+	// Trend over time (#518), scoped by the same ownership filters.
+	mux.HandleFunc("GET /api/v1/stats/trend", trendHandler(vulnFilter, chClient.QueryTrend, time.Now))
+
 	// List SBOMs with pagination and optional search / project filter (#398).
 	// ?project= is the exact project name as the project listing shows it;
 	// ?search= is a substring match on document name or source path. They
@@ -668,6 +671,9 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, detail)
 	})
+
+	// One point per version of the project (#518).
+	mux.HandleFunc("GET /api/v1/projects/{name}/trend", projectTrendHandler(chClient.QueryProjectTrend, time.Now))
 
 	mux.HandleFunc("GET /api/v1/projects/{name}/sboms", func(w http.ResponseWriter, r *http.Request) {
 		name := sanitizeProjectName(r.PathValue("name"))
