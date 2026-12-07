@@ -798,8 +798,8 @@ func (c *Client) QueryLicenseCompliance(ctx context.Context, licenseID string) (
 			arrayDistinct(groupArrayArray(lc.exempted_packages)) AS all_exempted,
 			any(lc.exemption_reason) AS exemption_reason,
 			count(DISTINCT lc.sbom_id) AS sbom_count,
-			groupArray(DISTINCT toString(lc.sbom_id)) AS sbom_ids,
-			groupArray(DISTINCT ifNull(s.document_name, lc.source_file)) AS sbom_names
+			arrayMap(p -> p.1, arraySort(p -> (p.2, p.1), groupUniqArray((toString(lc.sbom_id), ifNull(s.document_name, lc.source_file))))) AS sbom_ids,
+			arrayMap(p -> p.2, arraySort(p -> (p.2, p.1), groupUniqArray((toString(lc.sbom_id), ifNull(s.document_name, lc.source_file))))) AS sbom_names
 		FROM (SELECT * FROM license_compliance FINAL WHERE license_id = ?) AS lc
 		LEFT JOIN (SELECT sbom_id, document_name FROM sboms FINAL) AS s ON s.sbom_id = lc.sbom_id
 		GROUP BY lc.license_id, lc.category
