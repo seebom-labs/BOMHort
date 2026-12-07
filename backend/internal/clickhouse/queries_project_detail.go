@@ -268,9 +268,7 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 	return c.QueryProjectVulnerabilitiesWithOptions(ctx, name, depScope, VulnListOptions{})
 }
 
-// QueryProjectVulnerabilitiesWithOptions is QueryProjectVulnerabilities with
-// optional CVSS filtering and ordering (#408).
-func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, name string, depScope string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
+func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (string, []any) {
 	scopeAnd := ""
 	if pred := depthPredicate(depScope, "v.dependency_depth"); pred != "" {
 		scopeAnd = " AND " + pred
@@ -285,7 +283,7 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 	if opts.Sort == "cvss_score" {
 		orderBy = "f.cvss_score DESC, " + orderBy
 	}
-	rows, err := c.Conn.Query(ctx, fmt.Sprintf(`
+	query := fmt.Sprintf(`
 		WITH scope AS (
 			SELECT sbom_id, has(quality_flags, 'no-dependency-graph') AS has_no_dep_graph
 			FROM %s AS s
@@ -358,7 +356,15 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 			GROUP BY m.vuln_id, m.purl
 		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl%s
 		ORDER BY %s
-	`, projectSBOMs, scopeAnd, minCVSSWhere, orderBy), args...)
+	`, projectSBOMs, scopeAnd, minCVSSWhere, orderBy)
+	return query, args
+}
+
+// QueryProjectVulnerabilitiesWithOptions is QueryProjectVulnerabilities with
+// optional CVSS filtering and ordering (#408).
+func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, name string, depScope string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
+	query, args := projectVulnerabilitiesQuery(name, depScope, opts)
+	rows, err := c.Conn.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities of project %q: %w", name, err)
 	}

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // RefreshLog represents a CVE refresh run.
@@ -122,6 +124,75 @@ func (c *Client) InsertRefreshLog(ctx context.Context, log RefreshLog) error {
 		INSERT INTO cve_refresh_log (refresh_id, started_at, finished_at, purls_checked, new_vulns_found, status)
 		VALUES (?, ?, ?, ?, ?, ?)
 	`, log.RefreshID, log.StartedAt, log.FinishedAt, log.PURLsChecked, log.NewVulnsFound, log.Status)
+}
+
+// QueryVulnerabilitiesNeedingCVSSBackfill returns stored vulnerability rows
+// whose cvss_score is still 0 (unknown) even though osv_json may carry a CVSS
+// rating (for example CVSS v4.0 rows after migration 038). Every column of
+// vulnerabilities is returned so re-inserting updated rows into the
+// ReplacingMergeTree preserves all existing metadata.
+func (c *Client) QueryVulnerabilitiesNeedingCVSSBackfill(ctx context.Context) ([]models.Vulnerability, error) {
+	rows, err := c.Conn.Query(ctx, `
+		SELECT
+			discovered_at, sbom_id, source_file, purl, vuln_id,
+			severity, cvss_score, cvss_vector, cvss_version,
+			summary, affected_versions, fixed_version, osv_json, aliases,
+			cwe_ids,
+			dependency_depth,
+			advisory_source, advisory_status, component_location,
+			cluster, namespace, project,
+			image_digest,
+			reachability, evidence_source, evidence_ref, evidence_at
+		FROM vulnerabilities FINAL
+		WHERE cvss_score = 0
+			AND osv_json != ''
+			AND (cvss_version != '' OR position(osv_json, 'CVSS') > 0)
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query vulnerabilities needing CVSS backfill: %w", err)
+	}
+	defer rows.Close()
+
+	var out []models.Vulnerability
+	for rows.Next() {
+		var v models.Vulnerability
+		if err := rows.Scan(
+			&v.DiscoveredAt,
+			&v.SBOMID,
+			&v.SourceFile,
+			&v.PURL,
+			&v.VulnID,
+			&v.Severity,
+			&v.CVSSScore,
+			&v.CVSSVector,
+			&v.CVSSVersion,
+			&v.Summary,
+			&v.AffectedVersions,
+			&v.FixedVersion,
+			&v.OSVJSON,
+			&v.Aliases,
+			&v.CWEIDs,
+			&v.DependencyDepth,
+			&v.AdvisorySource,
+			&v.AdvisoryStatus,
+			&v.ComponentLocation,
+			&v.Cluster,
+			&v.Namespace,
+			&v.Project,
+			&v.ImageDigest,
+			&v.Reachability,
+			&v.EvidenceSource,
+			&v.EvidenceRef,
+			&v.EvidenceAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan vulnerability for CVSS backfill: %w", err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error during CVSS backfill query: %w", err)
+	}
+	return out, nil
 }
 
 // QueryLastRefreshTime returns the timestamp of the most recent completed CVE refresh.
