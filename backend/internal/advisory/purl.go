@@ -117,7 +117,7 @@ var ecosystemPURL = map[string]string{
 // "Alpine:v3.18"), if any.
 func affectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 	eco, rel, _ := strings.Cut(ecosystem, ":")
-	release = strings.TrimPrefix(strings.TrimSpace(rel), "v")
+	release = extractEcosystemRelease(rel)
 	if p, ok := parsePURL(pkgPURL); ok {
 		return p.key, release
 	}
@@ -158,4 +158,17 @@ func releaseMatches(p purl, release string) bool {
 		return true // a codename: not comparable with a release number
 	}
 	return distro == release || strings.HasPrefix(distro, release+".")
+}
+
+// extractEcosystemRelease extracts the numeric release from the suffix after the
+// first colon in an OSV ecosystem string (e.g. "v3.18" → "3.18",
+// "22.04:LTS" → "22.04", "Pro:22.04:LTS" → "22.04").
+func extractEcosystemRelease(rel string) string {
+	for _, seg := range strings.Split(rel, ":") {
+		s := strings.TrimPrefix(strings.TrimSpace(seg), "v")
+		if s != "" && s[0] >= '0' && s[0] <= '9' {
+			return s
+		}
+	}
+	return strings.TrimPrefix(strings.TrimSpace(rel), "v")
 }
