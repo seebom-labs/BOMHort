@@ -1,0 +1,54 @@
+{{- $rp := .Values.remediationPolicy | default dict }}
+{{- if $rp.enabled }}
+{{- if and $rp.existingConfigMap $rp.custom }}
+{{- fail "remediationPolicy.existingConfigMap and remediationPolicy.custom are mutually exclusive: set one of them, not both" }}
+{{- end }}
+{{- if $rp.custom }}
+{{- $parsed := fromJson $rp.custom }}
+{{- if not $parsed }}
+{{- fail "remediationPolicy.custom must be valid JSON" }}
+{{- end }}
+{{- $sla := index $parsed "sla_days" }}
+{{- if not $sla }}
+{{- fail "remediationPolicy.custom must define sla_days" }}
+{{- end }}
+{{- range $sev := list "critical" "high" "medium" "low" }}
+{{- $days := index $sla $sev }}
+{{- if or (not $days) (le (int $days) 0) }}
+{{- fail (printf "remediationPolicy.custom sla_days.%s must be > 0" $sev) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $rp.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-remediation-policy
+  labels:
+    app.kubernetes.io/name: bomhort
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  remediation-policy.json: |-
+    {{- if $rp.custom }}
+    {{ $rp.custom | nindent 4 }}
+    {{- else }}
+    {
+      "description": "Default remediation SLA policy. Due dates are derived at query time from discovered_at and effective VEX status.",
+      "sla_days": {
+        "critical": 14,
+        "high": 30,
+        "medium": 90,
+        "low": 180
+      },
+      "kev_overrides_sla": true,
+      "clock_starts_at": "discovered_at",
+      "paused_by_vex_status": [
+        "not_affected",
+        "fixed"
+      ],
+      "under_investigation_grace_days": 7
+    }
+    {{- end }}
+{{- end }}
+{{- end }}
+

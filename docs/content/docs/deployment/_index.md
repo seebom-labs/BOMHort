@@ -894,6 +894,12 @@ works exactly like
 [`licenseExceptions.existingConfigMap`](/docs/license-exceptions/#reviewed-rules-from-their-own-source-existingconfigmap),
 including the restart after a content change.
 
+### Remediation SLA Policy
+
+BOMHort derives target remediation due dates and overdue counts at query time from `remediation-policy.json` (mounted at `/data/config/remediation-policy.json` via `REMEDIATION_POLICY_FILE`). Because dates are derived from the policy rather than stored per finding, updating the policy takes effect after restarting `api-gateway` without re-ingesting SBOMs.
+
+The computed `due_date` is a policy-derived target based on `discovered_at`, severity, and effective VEX status, not a manual remediation date entered per finding. Configure custom thresholds in Helm via `remediationPolicy.custom` or `remediationPolicy.existingConfigMap`.
+
 ### Compound SPDX expressions
 
 Declared licenses are often expressions rather than single IDs —

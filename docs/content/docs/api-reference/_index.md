@@ -1941,6 +1941,29 @@ mode used to fold compound SPDX expressions (`strict` | `permissive-wins` |
 }
 ```
 
+### `GET /api/v1/remediation-policy`
+
+Active remediation SLA policy used to derive `remediation_status`, `due_date`, and `days_remaining` on vulnerability listings and `overdue_count` / `due_within_7d_count` on dashboard and project stats. Due dates are policy-derived targets computed at query time from `discovered_at` and effective VEX status, not per-finding commitments.
+
+`GET /api/v1/vulnerabilities` also accepts `?status=open|in_progress|mitigated|fixed|not_affected|overdue`.
+
+**Response:** `200 OK`
+```json
+{
+  "description": "Default remediation SLA policy. Due dates are derived at query time from discovered_at and effective VEX status.",
+  "sla_days": {
+    "critical": 14,
+    "high": 30,
+    "medium": 90,
+    "low": 180
+  },
+  "kev_overrides_sla": true,
+  "clock_starts_at": "discovered_at",
+  "paused_by_vex_status": ["not_affected", "fixed"],
+  "under_investigation_grace_days": 7
+}
+```
+
 ---
 
 ## VEX (Vulnerability Exploitability eXchange)
