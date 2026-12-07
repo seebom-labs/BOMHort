@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
+	"github.com/seebom-labs/bomhort/backend/internal/cvelist"
 	"github.com/seebom-labs/bomhort/backend/internal/exploit"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
 	"github.com/seebom-labs/bomhort/backend/internal/origin"
@@ -124,6 +125,11 @@ type Config struct {
 	// each index (EXPLOIT_SOURCES, EXPLOIT_<SOURCE>_URL).
 	SkipExploitRefs bool
 	ExploitFeeds    []exploit.Feed
+
+	// CVE List v5 sync (cve-refresher). SkipCVEList disables the cvelistV5
+	// sync; CVEListSource overrides the https:// repo/zip or file:// mirror URL.
+	SkipCVEList   bool
+	CVEListSource string
 
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
@@ -356,6 +362,13 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.ExploitFeeds = feeds
+
+	cfg.SkipCVEList = getEnvBool("SKIP_CVELIST", false)
+	cveSrc, err := cvelist.ValidateSource(getEnv("CVELIST_SOURCE", ""))
+	if err != nil {
+		return nil, err
+	}
+	cfg.CVEListSource = cveSrc
 
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:

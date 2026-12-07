@@ -402,6 +402,9 @@ type VulnFilter struct {
 	CWE string
 	// Source filters findings by advisory_source ("private", "osv", etc.).
 	Source string
+	// SSVCExploitation (?ssvc_exploitation=active|poc|none) keeps only
+	// findings whose CVE matches a CISA SSVC assessment with that exploitation state.
+	SSVCExploitation string
 }
 
 // ownerPredicate restricts sbom_id to the SBOMs matching f, or returns ""
@@ -476,6 +479,10 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 	if f.ExploitAvailable {
 		preds = append(preds, exploitPredicate)
 	}
+	if f.SSVCExploitation != "" {
+		preds = append(preds, ssvcExploitationPredicate)
+		args = append(args, f.SSVCExploitation, f.SSVCExploitation)
+	}
 	if len(preds) == 0 {
 		return "", nil
 	}
@@ -499,7 +506,8 @@ func vulnerabilityListSQL(scopeWhere string) string {
 			ifNull(vx.vex_author, '') AS vex_author,
 			ifNull(vx.vex_tooling, '') AS vex_tooling,
 			ifNull(q.has_no_dep_graph, 0) AS has_no_dep_graph,
-			v.reachability, v.evidence_source, v.evidence_ref, v.evidence_at
+			v.reachability, v.evidence_source, v.evidence_ref, v.evidence_at,
+			JSONExtractRaw(v.osv_json, 'severity') AS osv_severity
 		FROM (SELECT * FROM vulnerabilities FINAL` + scopeWhere + `) AS v
 		LEFT JOIN (
 			SELECT sbom_id, has(quality_flags, 'no-dependency-graph') AS has_no_dep_graph
@@ -545,6 +553,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	var depth uint16
 	var aliases []string
 	var components string
+	var osvSeverity string
 	var hasNoDepGraph uint8
 	if err := rows.Scan(
 		&item.VulnID, &item.Severity, &item.PURL,
@@ -562,9 +571,11 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 		&item.VEXTooling,
 		&hasNoDepGraph,
 		&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt,
+		&osvSeverity,
 	); err != nil {
 		return item, fmt.Errorf("failed to scan vulnerability row: %w", err)
 	}
+	applyOSVCVSS(&item, osvSeverity)
 	item.AdvisoryComponents = advisoryComponents(components)
 	item.Aliases, item.CVEID = identify(item.VulnID, aliases)
 	item.DiscoveredAt = discoveredAt.Format(time.RFC3339)
@@ -651,6 +662,10 @@ func (cur *VulnerabilityCursor) fill() bool {
 			cur.err = err
 			return false
 		}
+		if err := cur.c.enrichCVERecords(cur.ctx, cur.buf); err != nil {
+			cur.err = err
+			return false
+		}
 	}
 	return true
 }
@@ -719,6 +734,9 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		return nil, fmt.Errorf("failed to read vulnerability rows: %w", err)
 	}
 	if err := c.enrichExploits(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
 		return nil, err
 	}
 

@@ -213,6 +213,18 @@ type VulnerabilityListItem struct {
 	ExploitAvailable bool         `json:"exploit_available"`
 	ExploitSources   []string     `json:"exploit_sources,omitempty"`
 	Exploits         []ExploitRef `json:"exploits,omitempty"`
+
+	// Rich CVE enrichment from CVEProject/cvelistV5 (#527) and CVSS fallback
+	// (#408: OSV -> CNA -> ADP). Omitted when no CVE record or CVSS applies.
+	CVSSScore           *float64 `json:"cvss_score,omitempty"`
+	CVSSVector          string   `json:"cvss_vector,omitempty"`
+	CVSSVersion         string   `json:"cvss_version,omitempty"`
+	CVSSSource          string   `json:"cvss_source,omitempty"`
+	SSVCExploitation    string   `json:"ssvc_exploitation,omitempty"`
+	SSVCAutomatable     string   `json:"ssvc_automatable,omitempty"`
+	SSVCTechnicalImpact string   `json:"ssvc_technical_impact,omitempty"`
+	SSVCDecision        string   `json:"ssvc_decision,omitempty"`
+	SSVCTimestamp       string   `json:"ssvc_timestamp,omitempty"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).
