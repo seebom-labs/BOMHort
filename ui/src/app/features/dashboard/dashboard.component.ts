@@ -85,6 +85,16 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
               <span class="kpi-label">Low Quality (&lt;60)</span>
             </div>
           }
+          @if ((stats.overdue_count ?? 0) > 0 || (stats.due_within_7d_count ?? 0) > 0) {
+            <a class="kpi-card warn" [routerLink]="['/vulnerabilities']" [queryParams]="{ status: 'overdue', cluster: cluster || null }"
+               title="Findings past their policy-derived SLA target date">
+              <span class="kpi-value">{{ (stats.overdue_count ?? 0) | number }}</span>
+              <span class="kpi-label">Overdue SLA</span>
+              @if ((stats.due_within_7d_count ?? 0) > 0) {
+                <span class="kpi-sub">{{ stats.due_within_7d_count | number }} due in 7d</span>
+              }
+            </a>
+          }
         </div>
 
         <section class="crypto-overview" aria-labelledby="crypto-overview-title">
@@ -256,6 +266,8 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .kpi-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
     .kpi-card.warn .kpi-value { color: var(--severity-critical); }
     .kpi-card.ok .kpi-value { color: var(--status-success); }
+    a.kpi-card { text-decoration: none; }
+    .kpi-sub { font-size: 0.7rem; color: var(--text-secondary); }
 
     .charts-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
     .charts-row.two-col { grid-template-columns: repeat(2, 1fr); }

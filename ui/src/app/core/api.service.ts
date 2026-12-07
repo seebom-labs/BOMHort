@@ -40,6 +40,7 @@ import {
   NamespaceListItem,
   NamespaceStats,
   QualityStatsResponse,
+  RemediationPolicy,
   OriginItem,
   SbomListOptions,
   ClusterSbomOptions,
@@ -326,6 +327,10 @@ export class ApiService {
 
   getPrivateVulnerabilities(): Observable<any[]> {
     return this.http.get<any[]>(`${this.baseUrl}/private-vulnerabilities`);
+  }
+
+  getRemediationPolicy(): Observable<RemediationPolicy> {
+    return this.http.get<RemediationPolicy>(`${this.baseUrl}/remediation-policy`);
   }
 
   getArchivedRepos(page = 1, pageSize = 20): Observable<PaginatedResponse<ArchivedRepoGroup>> {
