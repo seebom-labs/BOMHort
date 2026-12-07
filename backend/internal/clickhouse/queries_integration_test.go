@@ -187,6 +187,10 @@ func TestQueriesExecute(t *testing.T) {
 			_, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{MinCVSS: &min, Sort: "cvss_score"})
 			return err
 		}},
+		{"QueryVulnerabilitiesNeedingCVSSBackfill", func() error {
+			_, err := c.QueryVulnerabilitiesNeedingCVSSBackfill(ctx)
+			return err
+		}},
 		{"QueryVEXStatements", func() error { _, err := c.QueryVEXStatements(ctx, 1, 10); return err }},
 		// Package-wide aggregations: read sbom_packages alone (see packageProjectKey).
 		{"QueryDependencyStats", func() error { _, err := c.QueryDependencyStats(ctx, 10); return err }},

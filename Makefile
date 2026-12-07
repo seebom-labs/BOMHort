@@ -1,4 +1,4 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-reset
+.PHONY: help dev dev-up dev-down dev-logs dev-reset cve-refresh backfill-cvss
 .PHONY: demo-fleet demo-fleet-verify demo-fleet-down
 .PHONY: demo-catalogue demo-catalogue-verify demo-catalogue-down
 .PHONY: ch-shell ch-migrate
@@ -87,6 +87,11 @@ cve-refresh: migrate ## Run a CVE refresh (check all PURLs for new vulnerabiliti
 	@echo "🔍 Starting CVE refresh..."
 	@docker compose --profile cve-refresh up --build --force-recreate cve-refresher
 	@echo "✅ CVE refresh complete."
+
+backfill-cvss: migrate ## Backfill missing CVSS scores (e.g. CVSS v4.0) from stored osv_json
+	@echo "🔢 Backfilling CVSS scores from stored osv_json..."
+	@docker compose --profile cve-refresh run --rm --build cve-refresher -backfill-cvss
+	@echo "✅ CVSS backfill complete."
 
 re-ingest: ## Re-trigger the Ingestion Watcher (scans for new files)
 	docker compose up --force-recreate ingestion-watcher

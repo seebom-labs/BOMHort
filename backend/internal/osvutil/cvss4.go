@@ -1,9 +1,30 @@
-// Copyright FIRST, Red Hat, and contributors
+// Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors
 // SPDX-License-Identifier: BSD-2-Clause
 //
 // CVSS v4.0 MacroVector lookup tables and interpolation algorithm ported from
 // FIRSTdotorg/cvss-v4-calculator (cvss_lookup.js, cvss_score.js,
 // max_composed.js, max_severity.js).
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 package osvutil
 
@@ -15,6 +36,7 @@ import (
 // computeCVSSv4BaseScore calculates the CVSS v4.0 score from a vector string.
 // Returns -1 if the vector is malformed or missing required base metrics.
 func computeCVSSv4BaseScore(vector string) float64 {
+	vector = strings.TrimSuffix(strings.TrimSpace(vector), "/")
 	if !strings.HasPrefix(vector, "CVSS:4.0/") {
 		return -1
 	}
@@ -337,7 +359,9 @@ func scoreCVSSv4(selected map[string]string) float64 {
 	if value > 10 {
 		value = 10.0
 	}
-	return math.Round(value*10) / 10
+	// Add epsilon before rounding so IEEE-754 half-way representations (e.g.
+	// 5.6499999999999995) round up to match FIRST's calculator.
+	return math.Round((value+0.000001)*10) / 10
 }
 
 func cvss4ExtractMetric(metric, vec string) string {

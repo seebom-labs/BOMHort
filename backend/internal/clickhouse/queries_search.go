@@ -41,9 +41,7 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 	return c.QuerySBOMVulnerabilitiesWithOptions(ctx, sbomID, scope, reachability, cwe, VulnListOptions{})
 }
 
-// QuerySBOMVulnerabilitiesWithOptions is QuerySBOMVulnerabilities with
-// optional CVSS filtering and ordering (#408).
-func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID string, scope string, reachability string, cwe string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
+func sbomVulnerabilitiesQuery(sbomID, scope, reachability, cwe string, opts VulnListOptions) (string, []any) {
 	scopeAnd := ""
 	if pred := depthPredicate(scope, "v.dependency_depth"); pred != "" {
 		scopeAnd = " AND " + pred
@@ -65,7 +63,7 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 	if opts.Sort == "cvss_score" {
 		orderBy = "v.cvss_score DESC, " + orderBy
 	}
-	rows, err := c.Conn.Query(ctx, `
+	query := `
 		SELECT
 			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
@@ -109,10 +107,18 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 			WHERE s.product_purl = f.purl OR s.product_purl = '*'
 			GROUP BY f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id AND vx.purl = v.purl
-		WHERE v.sbom_id = ?`+scopeAnd+`
-		ORDER BY `+orderBy+`
+		WHERE v.sbom_id = ?` + scopeAnd + `
+		ORDER BY ` + orderBy + `
 		LIMIT 1 BY v.vuln_id, v.purl
-	`, args...)
+	`
+	return query, args
+}
+
+// QuerySBOMVulnerabilitiesWithOptions is QuerySBOMVulnerabilities with
+// optional CVSS filtering and ordering (#408).
+func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID string, scope string, reachability string, cwe string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
+	query, args := sbomVulnerabilitiesQuery(sbomID, scope, reachability, cwe, opts)
+	rows, err := c.Conn.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulns for sbom %s: %w", sbomID, err)
 	}

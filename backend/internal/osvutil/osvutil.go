@@ -65,23 +65,26 @@ func extractCVSS(v osv.VulnEntry) (score float64, vector string, version string,
 		)
 		switch {
 		case strings.HasPrefix(raw, "CVSS:4.0/"):
-			sc = computeCVSSv4BaseScore(raw)
+			trimmed := strings.TrimSuffix(raw, "/")
+			sc = computeCVSSv4BaseScore(trimmed)
 			if sc >= 0 {
-				rank, ver, vec = 4, "4.0", raw
+				rank, ver, vec = 4, "4.0", trimmed
 			}
 		case s.Type == "CVSS_V4":
 			if f, ok := parseNumericCVSS(raw); ok {
 				rank, ver, sc = 4, "4.0", f
 			}
 		case strings.HasPrefix(raw, "CVSS:3.1/"):
-			sc = computeCVSSv3BaseScore(raw)
+			trimmed := strings.TrimSuffix(raw, "/")
+			sc = computeCVSSv3BaseScore(trimmed)
 			if sc >= 0 {
-				rank, ver, vec = 3, "3.1", raw
+				rank, ver, vec = 3, "3.1", trimmed
 			}
 		case strings.HasPrefix(raw, "CVSS:3.0/"):
-			sc = computeCVSSv3BaseScore(raw)
+			trimmed := strings.TrimSuffix(raw, "/")
+			sc = computeCVSSv3BaseScore(trimmed)
 			if sc >= 0 {
-				rank, ver, vec = 2, "3.0", raw
+				rank, ver, vec = 2, "3.0", trimmed
 			}
 		case s.Type == "CVSS_V3":
 			if f, ok := parseNumericCVSS(raw); ok {

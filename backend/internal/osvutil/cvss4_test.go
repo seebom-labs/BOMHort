@@ -33,6 +33,8 @@ func TestComputeCVSSv4BaseScore(t *testing.T) {
 		{"local passive", "CVSS:4.0/AV:L/AC:L/AT:P/PR:H/UI:P/VC:H/VI:N/VA:H/SC:N/SI:H/SA:N", 5.7},
 		{"confidentiality only critical", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:H/SI:N/SA:N", 9.2},
 		{"adjacent integrity + availability", "CVSS:4.0/AV:A/AC:L/AT:P/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:L/SA:H", 7.0},
+		{"ieee754 halfway rounding", "CVSS:4.0/AV:L/AC:H/AT:P/PR:N/UI:A/VC:N/VI:H/VA:L/SC:N/SI:N/SA:N", 5.7},
+		{"trailing slash accepted", "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/", 9.3},
 		{"malformed", "CVSS:4.0/AV:N/AC:L", -1},
 		{"invalid metric value", "CVSS:4.0/AV:Z/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H", -1},
 		{"wrong prefix", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", -1},
@@ -138,6 +140,18 @@ func TestExtractCVSS(t *testing.T) {
 			wantVector:  "",
 			wantVersion: "",
 			wantSev:     "MEDIUM",
+		},
+		{
+			name: "trailing slash on v4 vector is accepted and trimmed",
+			entry: osv.VulnEntry{
+				Severity: []osv.Severity{
+					{Type: "CVSS_V4", Score: v40 + "/"},
+				},
+			},
+			wantScore:   9.3,
+			wantVector:  v40,
+			wantVersion: "4.0",
+			wantSev:     "CRITICAL",
 		},
 		{
 			name: "zero score vector preserves vector and version and maps to LOW",

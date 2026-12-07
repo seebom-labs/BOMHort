@@ -69,6 +69,13 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			ExploitAvailable: true, ExploitSources: []string{"nuclei", "exploitdb"},
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
+		{
+			// Unbackfilled CVSS 4.0 row (vector + version present, numeric score 0):
+			// cvss_score cell must stay empty, never "0.0".
+			VulnID: "GHSA-unscored-v4", Severity: "HIGH",
+			CVSSScore: 0, CVSSVector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", CVSSVersion: "4.0",
+			PURL: "pkg:npm/y@1", DependencyScope: "direct",
+		},
 	}}
 	rec, scope := runReport(t, "/api/v1/reports/vulnerabilities?format=csv&scope=direct", rows, nil)
 	if rec.Code != http.StatusOK {
@@ -92,8 +99,8 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 	if err != nil {
 		t.Fatalf("response is not valid CSV: %v", err)
 	}
-	if len(records) != 3 {
-		t.Fatalf("want header + 2 rows, got %d: %v", len(records), records)
+	if len(records) != 4 {
+		t.Fatalf("want header + 3 rows, got %d: %v", len(records), records)
 	}
 	if strings.Join(records[0], ",") != strings.Join(vulnerabilityCSVHeader, ",") || records[0][0] != "cve_id" {
 		t.Errorf("header = %v", records[0])
@@ -112,6 +119,27 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 	// No CVE, no aliases, unknown depth, unknown CVSS: empty cells, not "0" or "null".
 	if records[2][0] != "" || records[2][2] != "" || records[2][10] != "" || records[2][16] != "false" || records[2][17] != "" || records[2][21] != "" || records[2][22] != "" || records[2][23] != "" {
 		t.Errorf("row 2 = %v", records[2])
+	}
+	// Unknown numeric score with vector/version present: score cell is empty, not "0.0".
+	if records[3][21] != "" || records[3][22] != "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" || records[3][23] != "4.0" {
+		t.Errorf("row 3 CVSS cells = [%q, %q, %q], want [\"\", vector, \"4.0\"]", records[3][21], records[3][22], records[3][23])
+	}
+}
+
+func TestVulnerabilityReportForwardsCVSSFilterAndSort(t *testing.T) {
+	var gotFilter clickhouse.VulnFilter
+	h := vulnerabilityReportHandler(noParents, func(_ context.Context, _ string, f clickhouse.VulnFilter) (vulnerabilityRows, error) {
+		gotFilter = f
+		return &fakeVulnRows{}, nil
+	}, fixedNow)
+
+	rec := httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&min_cvss=7.5&sort=cvss_score", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if gotFilter.MinCVSS == nil || *gotFilter.MinCVSS != float32(7.5) || gotFilter.Sort != "cvss_score" {
+		t.Fatalf("stream filter = %+v, want MinCVSS=7.5 Sort=cvss_score", gotFilter)
 	}
 }
 
@@ -132,6 +160,8 @@ func TestVulnerabilityReportRejectsBadParams(t *testing.T) {
 		"/api/v1/reports/vulnerabilities?format=csv&scope=indirect",
 		"/api/v1/reports/vulnerabilities?format=csv&exploit=yes",
 		"/api/v1/reports/vulnerabilities?format=csv&origin=invalid",
+		"/api/v1/reports/vulnerabilities?format=csv&min_cvss=11",
+		"/api/v1/reports/vulnerabilities?format=csv&sort=bogus",
 	} {
 		called := false
 		h := vulnerabilityReportHandler(noParents, func(context.Context, string, clickhouse.VulnFilter) (vulnerabilityRows, error) {
