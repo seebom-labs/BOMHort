@@ -187,8 +187,16 @@ func TestQueriesExecute(t *testing.T) {
 			_, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{MinCVSS: &min, Sort: "cvss_score"})
 			return err
 		}},
-		{"QueryVulnerabilitiesNeedingCVSSBackfillPage", func() error {
-			_, err := c.QueryVulnerabilitiesNeedingCVSSBackfillPage(ctx, nil, 10)
+		{"QueryCVSSBackfillKeysPage", func() error {
+			_, err := c.QueryCVSSBackfillKeysPage(ctx, nil, 10)
+			return err
+		}},
+		{"QueryCVSSBackfillKeysPage/cursor", func() error {
+			_, err := c.QueryCVSSBackfillKeysPage(ctx, &CVSSBackfillKey{SBOMID: uuid.New(), VulnID: "CVE-2026-0001", PURL: "pkg:golang/x@v1.0.0"}, 10)
+			return err
+		}},
+		{"QueryVulnerabilitiesByKeys", func() error {
+			_, err := c.QueryVulnerabilitiesByKeys(ctx, []CVSSBackfillKey{{SBOMID: uuid.New(), VulnID: "CVE-2026-0001", PURL: "pkg:golang/x@v1.0.0"}})
 			return err
 		}},
 		{"HasDataMigration", func() error {
