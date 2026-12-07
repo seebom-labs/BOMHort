@@ -125,6 +125,10 @@ type Config struct {
 	SkipExploitRefs bool
 	ExploitFeeds    []exploit.Feed
 
+	// CVEList (CVEProject/cvelistV5) enrichment (cve-refresher).
+	SkipCVEList   bool
+	CVEListSource string
+
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
 	DedupByImageDigest        bool     // Reuse existing image SBOMs when ?image= is supplied
@@ -356,6 +360,9 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.ExploitFeeds = feeds
+
+	cfg.SkipCVEList = getEnvBool("SKIP_CVELIST", false)
+	cfg.CVEListSource = strings.TrimSpace(getEnv("CVELIST_SOURCE", ""))
 
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:

@@ -398,6 +398,9 @@ func (c *Client) QueryProjectVulnerabilities(ctx context.Context, name string, d
 	if err := c.enrichExploits(ctx, items); err != nil {
 		return nil, err
 	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
+		return nil, err
+	}
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}
 	}
