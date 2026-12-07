@@ -8,6 +8,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -137,6 +138,13 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 	} else {
 		stats.EffectiveVulnerabilities = stats.TotalVulnerabilities
 	}
+
+	overdue, due7d, err := c.queryRemediationCounts(ctx, w, args)
+	if err != nil {
+		return nil, err
+	}
+	stats.OverdueCount = overdue
+	stats.DueWithin7DCount = due7d
 
 	// Last CVE refresh info.
 	lastRefresh, err := c.QueryLastRefreshTime(ctx)
@@ -443,6 +451,9 @@ type VulnFilter struct {
 	// Sort (#408) selects an explicit ordering ("cvss_score"); empty keeps the
 	// default severity + discovery order.
 	Sort string
+	// Status filters findings by derived remediation_status (#411):
+	// open, in_progress, mitigated, fixed, not_affected, or overdue.
+	Status string
 }
 
 // VulnListOptions carries optional CVSS filtering and ordering for per-SBOM
@@ -644,6 +655,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	if !evidenceAt.IsZero() && evidenceAt.Unix() > 0 {
 		item.EvidenceAt = evidenceAt.Format(time.RFC3339)
 	}
+	remediation.ApplyToItem(remediation.GetPolicy(), &item, time.Now().UTC())
 	return item, nil
 }
 
@@ -671,7 +683,14 @@ const streamBatch = 500
 // written anything to its client.
 func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f VulnFilter) (*VulnerabilityCursor, error) {
 	where, args := vulnWhere(scope, f)
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQLSorted(where, f.Sort), args...)
+	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
+	if f.Status != "" {
+		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
+		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
+		args = append(args, statusArgs...)
+		args = append(args, f.Status)
+	}
+	rows, err := c.Conn.Query(ctx, listSQL, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
@@ -751,17 +770,31 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	offset := (page - 1) * pageSize
 
 	scopeWhere, args := vulnWhere(scope, f)
+	listSQL := vulnerabilityListSQLSorted(scopeWhere, f.Sort)
+	listArgs := args
 
 	var total uint64
-	if err := c.Conn.QueryRow(ctx, `
-		SELECT count() FROM (SELECT * FROM vulnerabilities FINAL)`+scopeWhere+`
-	`, args...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
+	if f.Status == "" {
+		if err := c.Conn.QueryRow(ctx, `
+			SELECT count() FROM (SELECT * FROM vulnerabilities FINAL)`+scopeWhere+`
+		`, args...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
+		}
+	} else {
+		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
+		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
+		listArgs = make([]any, 0, len(args)+len(statusArgs)+1)
+		listArgs = append(listArgs, args...)
+		listArgs = append(listArgs, statusArgs...)
+		listArgs = append(listArgs, f.Status)
+		if err := c.Conn.QueryRow(ctx, "SELECT count() FROM ("+listSQL+")", listArgs...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("failed to count vulnerabilities by status: %w", err)
+		}
 	}
 
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQLSorted(scopeWhere, f.Sort)+`
+	rows, err := c.Conn.Query(ctx, listSQL+`
 		LIMIT ? OFFSET ?
-	`, append(args, pageSize, offset)...)
+	`, append(append([]any(nil), listArgs...), pageSize, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}

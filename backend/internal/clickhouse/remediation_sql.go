@@ -1,0 +1,169 @@
+package clickhouse
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
+)
+
+// remediationStatusSQL builds a ClickHouse expression that computes the
+// query-time remediation_status for a finding row matching remediation.Evaluate.
+// Every policy threshold is passed as a bound parameter.
+func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionCol string) (string, []any) {
+	dueExpr := fmt.Sprintf(
+		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
+		discCol, sevCol, sevCol, sevCol, vexCol,
+	)
+	baseExpr := fmt.Sprintf(
+		"multiIf(lower(%s) = 'not_affected', 'not_affected', lower(%s) = 'fixed', 'fixed', lower(%s) = 'under_investigation', 'in_progress', lower(%s) = 'affected' AND trimBoth(%s) != '', 'in_progress', 'open')",
+		vexCol, vexCol, vexCol, vexCol, actionCol,
+	)
+	expr := fmt.Sprintf(
+		"if(has(?, lower(%s)) OR toUnixTimestamp(%s) = 0, %s, if((%s IN ('open', 'in_progress')) AND %s < now('UTC'), 'overdue', %s))",
+		vexCol, discCol, baseExpr, baseExpr, dueExpr, baseExpr,
+	)
+	paused := p.PausedByVEXStatus
+	if paused == nil {
+		paused = []string{}
+	}
+	args := []any{
+		paused,
+		p.SLADays.Critical,
+		p.SLADays.High,
+		p.SLADays.Medium,
+		p.SLADays.Low,
+		p.UnderInvestigationGraceDays,
+	}
+	return expr, args
+}
+
+// remediationDueSQL builds a ClickHouse expression for the finding's SLA due
+// timestamp using the active remediation policy.
+func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol string) (string, []any) {
+	expr := fmt.Sprintf(
+		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
+		discCol, sevCol, sevCol, sevCol, vexCol,
+	)
+	args := []any{
+		p.SLADays.Critical,
+		p.SLADays.High,
+		p.SLADays.Medium,
+		p.SLADays.Low,
+		p.UnderInvestigationGraceDays,
+	}
+	return expr, args
+}
+
+// queryRemediationCounts computes overdue_count and due_within_7d_count over
+// vulnerabilities filtered by ownerWhere (for QueryDashboardStats).
+func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL string, ownerArgs []any) (overdue, due7d uint64, err error) {
+	p := remediation.GetPolicy()
+	dueExpr, dueArgs := remediationDueSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')")
+	paused := p.PausedByVEXStatus
+	if paused == nil {
+		paused = []string{}
+	}
+
+	query := `
+		SELECT
+			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` < now('UTC')) AS overdue_cnt,
+			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` <= addDays(now('UTC'), 7)) AS due7_cnt
+		FROM (
+			SELECT sbom_id, vuln_id, purl, severity, discovered_at
+			FROM vulnerabilities FINAL` + ownerWhereSQL + `
+		) AS v
+		LEFT JOIN (
+			SELECT
+				toString(f.sbom_id) AS sbom_id, f.vuln_id AS vuln_id, f.purl AS purl,
+				argMax(s.status, s.vex_timestamp) AS vex_status
+			FROM (
+				SELECT DISTINCT sbom_id, vuln_id, purl,
+					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
+				FROM vulnerabilities FINAL` + ownerWhereSQL + `
+			) AS f
+			INNER JOIN (
+				SELECT sbom_id, vuln_id, product_purl, status, vex_timestamp
+				FROM vex_statements FINAL
+				WHERE sbom_id != ''
+			) AS s ON s.vuln_id = f.match_id AND s.sbom_id = toString(f.sbom_id)
+			WHERE s.product_purl = f.purl OR s.product_purl = '*'
+			GROUP BY f.sbom_id, f.vuln_id, f.purl
+		) AS vx ON vx.vuln_id = v.vuln_id
+			AND vx.purl = v.purl
+			AND vx.sbom_id = toString(v.sbom_id)
+	`
+
+	args := make([]any, 0, 2+3*len(dueArgs)+2*len(ownerArgs))
+	args = append(args, paused)
+	args = append(args, dueArgs...)
+	args = append(args, paused)
+	args = append(args, dueArgs...)
+	args = append(args, dueArgs...)
+	args = append(args, ownerArgs...)
+	args = append(args, ownerArgs...)
+
+	if err := c.Conn.QueryRow(ctx, query, args...).Scan(&overdue, &due7d); err != nil {
+		return 0, 0, fmt.Errorf("failed to count remediation SLA stats: %w", err)
+	}
+	return overdue, due7d, nil
+}
+
+// queryProjectRemediationCounts computes overdue_count and due_within_7d_count
+// over distinct (vuln_id, purl) pairs of one project (matching QueryProjectDetail).
+func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string) (overdue, due7d uint64, err error) {
+	p := remediation.GetPolicy()
+	dueExpr, dueArgs := remediationDueSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')")
+	paused := p.PausedByVEXStatus
+	if paused == nil {
+		paused = []string{}
+	}
+
+	query := fmt.Sprintf(`
+		WITH scope AS (
+			SELECT sbom_id FROM %s WHERE project_name = ?
+		)
+		SELECT
+			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s < now('UTC')) AS overdue_cnt,
+			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s <= addDays(now('UTC'), 7)) AS due7_cnt
+		FROM (
+			SELECT
+				v.vuln_id AS vuln_id,
+				v.purl AS purl,
+				argMax(v.severity, multiIf(v.severity = 'CRITICAL', 4, v.severity = 'HIGH', 3, v.severity = 'MEDIUM', 2, v.severity = 'LOW', 1, 0)) AS severity,
+				min(v.discovered_at) AS discovered_at
+			FROM (SELECT sbom_id, vuln_id, purl, severity, discovered_at FROM vulnerabilities FINAL) AS v
+			INNER JOIN scope AS sc ON sc.sbom_id = v.sbom_id
+			GROUP BY v.vuln_id, v.purl
+		) AS f
+		LEFT JOIN (
+			SELECT
+				m.vuln_id AS vuln_id, m.purl AS purl,
+				argMax(st.status, st.vex_timestamp) AS vex_status
+			FROM (
+				SELECT DISTINCT vuln_id, purl,
+					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
+				FROM vulnerabilities FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)
+			) AS m
+			INNER JOIN (
+				SELECT sbom_id, vuln_id, product_purl, status, vex_timestamp
+				FROM vex_statements FINAL WHERE sbom_id IN (SELECT toString(sbom_id) FROM scope)
+			) AS st ON st.vuln_id = m.match_id
+			WHERE st.product_purl = m.purl OR st.product_purl = '*'
+			GROUP BY m.vuln_id, m.purl
+		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
+	`, projectSBOMs, dueExpr, dueExpr, dueExpr)
+
+	args := make([]any, 0, 3+3*len(dueArgs))
+	args = append(args, name)
+	args = append(args, paused)
+	args = append(args, dueArgs...)
+	args = append(args, paused)
+	args = append(args, dueArgs...)
+	args = append(args, dueArgs...)
+
+	if err := c.Conn.QueryRow(ctx, query, args...).Scan(&overdue, &due7d); err != nil {
+		return 0, 0, fmt.Errorf("failed to count project remediation SLA stats for %q: %w", name, err)
+	}
+	return overdue, due7d, nil
+}
