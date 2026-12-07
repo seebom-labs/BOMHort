@@ -209,6 +209,7 @@ Segments map positionally onto the leading path segments, relative to the ingest
 | GET | `/livez` | Liveness probe |
 | GET | `/readyz` | Readiness probe (checks ClickHouse) |
 | GET | `/api/v1/stats/dashboard` | Dashboard statistics |
+| GET | `/api/v1/stats/trend?granularity=&from=&to=` | Findings, VEX suppressions and license violations per day, week or month (#518) |
 | GET | `/api/v1/stats/dependencies?limit=N` | Top-N dependencies cross-project |
 | GET | `/api/v1/stats/version-skew?page=&page_size=&search=` | Version skew detection |
 | GET | `/api/v1/sboms?page=&page_size=` | Paginated SBOM list |
@@ -222,6 +223,7 @@ Segments map positionally onto the leading path segments, relative to the ingest
 | GET | `/api/v1/licenses/compliance` | Global license compliance |
 | GET | `/api/v1/licenses/sources` | Where package licenses came from / why they are missing |
 | GET | `/api/v1/projects?page=&page_size=&search=&tag=&group_by=parent` | Grouped project listing; `group_by=parent` groups projects under their resolved parent |
+| GET | `/api/v1/projects/{name}/trend` | Findings, new, fixed and license violations per version of a project (#518) |
 | GET | `/api/v1/projects/license-compliance` | Projects with license violations |
 | GET | `/api/v1/license-exceptions` | Active license exceptions |
 | GET | `/api/v1/license-policy` | Active license policy |

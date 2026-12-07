@@ -27,6 +27,13 @@ const FLEET: FleetCluster[] = [
   ] },
 ];
 
+const STATS = {
+  cluster: 'prod-eu', total_sboms: 1, total_packages: 1, total_vulnerabilities: 0,
+  critical_vulns: 0, high_vulns: 0, medium_vulns: 0, low_vulns: 0, license_breakdown: {},
+};
+
+const isTrend = (r: { url: string }) => r.url === '/api/v1/stats/trend';
+
 describe('FleetViewComponent', () => {
   let http: HttpTestingController;
 
@@ -100,6 +107,43 @@ describe('FleetViewComponent', () => {
     expect(text).toContain('(unassigned)');
     // A mixed fleet is configured, so the misconfiguration hint stays hidden.
     expect(fixture.componentInstance.onlyUnassigned).toBe(false);
+    http.expectOne(isTrend);
+    http.verify();
+  });
+
+  it('scopes the trend to the namespace in its cluster', () => {
+    const fixture = TestBed.createComponent(FleetViewComponent);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/fleet').flush(FLEET);
+    http.expectOne('/api/v1/clusters/prod-eu/stats').flush(STATS);
+    fixture.detectChanges();
+    const clusterTrend = http.expectOne(isTrend);
+    expect(clusterTrend.request.params.get('cluster')).toBe('prod-eu');
+    expect(clusterTrend.request.params.has('namespace')).toBe(false);
+
+    fixture.componentInstance.selectNamespace(FLEET[0], FLEET[0].namespaces[0]);
+    http.expectOne('/api/v1/namespaces/payments/stats?cluster=prod-eu').flush(STATS);
+    fixture.detectChanges();
+    const nsTrend = http.expectOne(isTrend);
+    expect(nsTrend.request.params.get('cluster')).toBe('prod-eu');
+    expect(nsTrend.request.params.get('namespace')).toBe('payments');
+    http.verify();
+  });
+
+  it('shows no trend for an unassigned scope, which the filter cannot select', () => {
+    const fixture = TestBed.createComponent(FleetViewComponent);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/fleet').flush(FLEET);
+    http.expectOne('/api/v1/clusters/prod-eu/stats').flush(STATS);
+    fixture.detectChanges();
+    http.expectOne(isTrend);
+
+    fixture.componentInstance.selectCluster(FLEET[1]);
+    http.expectOne('/api/v1/clusters//stats').flush(STATS);
+    fixture.detectChanges();
+    // An empty cluster param would mean "every cluster": no request at all.
+    http.expectNone(isTrend);
+    expect((fixture.nativeElement as HTMLElement).querySelector('.no-trend')?.textContent).toContain('No trend for unassigned SBOMs');
     http.verify();
   });
 });

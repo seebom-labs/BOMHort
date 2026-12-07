@@ -806,3 +806,55 @@ export interface NamespaceStats {
   license_breakdown: Record<string, number>;
   last_ingested?: string;
 }
+
+/** Bucket size of GET /stats/trend (#518). */
+export type TrendGranularity = 'day' | 'week' | 'month';
+
+/**
+ * Range of GET /stats/trend: dates as YYYY-MM-DD in UTC, both inclusive.
+ * Omitted, `to` is today and `from` is 89 days before `to`.
+ */
+export interface TrendQuery {
+  granularity?: TrendGranularity;
+  from?: string;
+  to?: string;
+}
+
+/**
+ * One time bucket. The counts are the state at `end`: for every project in
+ * scope, the SBOM that was its latest version then, with the findings it had
+ * then. `findings` excludes VEX suppressed findings.
+ */
+export interface TrendPoint {
+  start: string;
+  end: string;
+  sboms_ingested: number;
+  findings: SeverityCounts;
+  suppressed_by_vex: number;
+  license_violations: number;
+}
+
+export interface TrendSeries {
+  granularity: TrendGranularity;
+  from: string;
+  to: string;
+  points: TrendPoint[];
+}
+
+/** One version of a project, oldest first. `new` and `fixed` compare with the previous version. */
+export interface ProjectTrendPoint {
+  sbom_id: string;
+  version: string;
+  ingested_at: string;
+  packages: number;
+  findings: SeverityCounts;
+  suppressed_by_vex: number;
+  new: number;
+  fixed: number;
+  license_violations: number;
+}
+
+export interface ProjectTrend {
+  project: string;
+  points: ProjectTrendPoint[];
+}

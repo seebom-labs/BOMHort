@@ -2,7 +2,8 @@ import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../../core/api.service';
-import { FleetCluster, FleetNamespace, NamespaceStats, ClusterStats } from '../../core/api.models';
+import { FleetCluster, FleetNamespace, NamespaceStats, ClusterStats, OwnerFilter } from '../../core/api.models';
+import { TrendCardComponent } from '../../shared/trend/trend-card.component';
 
 /**
  * Fleet view (#131 cluster, #138 namespace, #57 project).
@@ -20,7 +21,7 @@ import { FleetCluster, FleetNamespace, NamespaceStats, ClusterStats } from '../.
 @Component({
   selector: 'app-fleet-view',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, TrendCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="fleet">
@@ -121,6 +122,12 @@ import { FleetCluster, FleetNamespace, NamespaceStats, ClusterStats } from '../.
           <p class="ingested" *ngIf="stats.last_ingested">
             Last ingested {{ stats.last_ingested | date:'short' }}
           </p>
+
+          <h3>Open findings over time</h3>
+          <app-trend-card *ngIf="trendOwner; else noTrend" [owner]="trendOwner" [scopeLabel]="selected?.kind + ' ' + selectedLabel" />
+          <ng-template #noTrend>
+            <p class="no-trend">No trend for unassigned SBOMs: the API cannot filter on an empty cluster or namespace.</p>
+          </ng-template>
         </aside>
       </div>
 
@@ -175,6 +182,7 @@ import { FleetCluster, FleetNamespace, NamespaceStats, ClusterStats } from '../.
     .sev.medium { color: var(--severity-medium); }
     .sev.low { color: var(--severity-low); }
     .ingested { margin-top: 14px; font-size: 0.72rem; color: var(--text-muted); }
+    .no-trend { margin: 0; font-size: 0.74rem; color: var(--text-muted); }
 
     .loading, .empty-state { padding: 32px; text-align: center; color: var(--text-muted); font-size: 0.85rem; }
   `],
@@ -185,6 +193,12 @@ export class FleetViewComponent implements OnInit {
 
   selected: { kind: 'cluster' | 'namespace'; cluster: string; namespace?: string } | null = null;
   stats: ClusterStats | NamespaceStats | null = null;
+  /**
+   * Scope of the trend card; null for an unassigned scope, which the
+   * ownership filter cannot select. Set on selection, not computed: the card
+   * reloads on every new object.
+   */
+  trendOwner: OwnerFilter | null = null;
 
   private readonly expanded = new Set<string>();
 
@@ -237,6 +251,7 @@ export class FleetViewComponent implements OnInit {
       this.expanded.add(cluster.name);
     }
     this.selected = { kind: 'cluster', cluster: cluster.name };
+    this.trendOwner = cluster.name ? { cluster: cluster.name } : null;
     this.stats = null;
     this.api.getClusterStats(cluster.name).subscribe({
       next: (s) => { this.stats = s; this.cdr.markForCheck(); },
@@ -247,6 +262,7 @@ export class FleetViewComponent implements OnInit {
 
   selectNamespace(cluster: FleetCluster, ns: FleetNamespace): void {
     this.selected = { kind: 'namespace', cluster: cluster.name, namespace: ns.name };
+    this.trendOwner = cluster.name && ns.name ? { cluster: cluster.name, namespace: ns.name } : null;
     this.stats = null;
     // Scoped to the cluster: `payments` in prod-eu is a different team's
     // namespace than `payments` in staging, so the stats must not be merged.

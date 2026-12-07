@@ -35,6 +35,9 @@ import type {
   SBOMListItem,
   TagListItem,
   ToolQualitySummary,
+  TrendQuery,
+  TrendSeries,
+  ProjectTrend,
   VEXStatementItem,
   VersionSkewResponse,
   VulnerabilityListItem,
@@ -122,6 +125,16 @@ export class BomhortApiClient {
     const owner = isSignal(ownerOrSignal) ? {} : (ownerOrSignal ?? {});
     const signal = isSignal(ownerOrSignal) ? ownerOrSignal : maybeSignal;
     return this.get(`/stats/dashboard${query({ ...owner })}`, signal);
+  }
+
+  /** Findings, VEX suppressions and license violations per time bucket (#518). */
+  getTrend(range: TrendQuery = {}, owner: OwnerFilter = {}, signal?: AbortSignal): Promise<TrendSeries> {
+    return this.get(`/stats/trend${query({ ...range, ...owner })}`, signal);
+  }
+
+  /** URL of the CSV export of getTrend. */
+  trendReportUrl(range: TrendQuery = {}, owner: OwnerFilter = {}): string {
+    return `${this.baseUrl}/stats/trend${query({ ...range, ...owner, format: 'csv' })}`;
   }
 
   getQualityStats(signal?: AbortSignal): Promise<QualityStatsResponse> {
@@ -375,6 +388,16 @@ export class BomhortApiClient {
 
   getProjectDetail(name: string, signal?: AbortSignal): Promise<ProjectDetail> {
     return this.get(`/projects/${encodeURIComponent(name)}`, signal);
+  }
+
+  /** Findings, new, fixed and license violations per version of a project (#518). */
+  getProjectTrend(name: string, signal?: AbortSignal): Promise<ProjectTrend> {
+    return this.get(`/projects/${encodeURIComponent(name)}/trend`, signal);
+  }
+
+  /** URL of the CSV export of getProjectTrend. */
+  projectTrendReportUrl(name: string): string {
+    return `${this.baseUrl}/projects/${encodeURIComponent(name)}/trend?format=csv`;
   }
 
   getProjectSboms(name: string, page = 1, pageSize = 50, signal?: AbortSignal): Promise<PaginatedResponse<SBOMListItem>> {

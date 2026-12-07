@@ -11,6 +11,7 @@ import { BomhortApiClient } from '@bomhort/api-client';
 const calls: Record<string, unknown[]> = {
   getDashboardStats: [{ cluster: 'prod-eu', namespace: '' }],
   getQualityStats: [],
+  getTrend: [{ granularity: 'week', from: '2026-01-05', to: '' }, { cluster: 'prod-eu', namespace: 'payments' }],
   getSboms: [2, 25, 'gin', 'payment-api'],
   getSbomDetail: ['id-1'],
   getSbomDependencies: ['id-1'],
@@ -38,6 +39,7 @@ const calls: Record<string, unknown[]> = {
   getTags: [],
   getOrigins: [],
   getProjectDetail: ['org/project'],
+  getProjectTrend: ['org/project'],
   getProjectSboms: ['org/project', 1, 50],
   getProjectVulnerabilities: ['org/project', 'root'],
   getProjectPackages: ['org/project', 1, 50, 'x'],
@@ -98,11 +100,15 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     expect(client.getSbomNoticesUrl('abc')).toBe(service.getSbomNoticesUrl('abc'));
     expect(client.getProjectNoticesUrl('prj', 'v1')).toBe(service.getProjectNoticesUrl('prj', 'v1'));
     expect(client.getProjectNoticesUrl('prj')).toBe(service.getProjectNoticesUrl('prj'));
+    const range = { granularity: 'month' as const, from: '2026-01-01', to: '' };
+    expect(client.trendReportUrl(range, { cluster: 'prod-eu', namespace: '' })).toBe(service.trendReportUrl(range, { cluster: 'prod-eu', namespace: '' }));
+    expect(client.trendReportUrl()).toBe(service.trendReportUrl());
+    expect(client.projectTrendReportUrl('acme/api')).toBe(service.projectTrendReportUrl('acme/api'));
   });
 
   it('every ApiService method has a counterpart', () => {
     const own = Object.getOwnPropertyNames(ApiService.prototype).filter((n) => n !== 'constructor');
-    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl']);
+    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl', 'trendReportUrl', 'projectTrendReportUrl']);
     expect(own.filter((n) => !covered.has(n))).toEqual([]);
     for (const n of own) expect(typeof (BomhortApiClient.prototype as never)[n]).toBe('function');
   });
