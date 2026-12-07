@@ -112,6 +112,43 @@ func TestQueriesExecute(t *testing.T) {
 			}
 			return err
 		}},
+		{"QueryTrend", func() error {
+			day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			_, err := c.QueryTrend(ctx, VulnFilter{}, []time.Time{day, day.AddDate(0, 0, 1)}, day.AddDate(0, 0, 2))
+			return err
+		}},
+		{"QueryTrend/scoped", func() error {
+			day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+			_, err := c.QueryTrend(ctx, VulnFilter{
+				Clusters: []string{"c-" + someID}, Namespaces: []string{"n"},
+				Projects: []string{"p"}, Tags: []string{"t"},
+			}, []time.Time{day}, day.AddDate(0, 1, 0))
+			return err
+		}},
+		{"QueryProjectTrend", func() error {
+			_, err := c.QueryProjectTrend(ctx, "no-such-project-"+someID)
+			if errors.Is(err, ErrSBOMNotFound) {
+				return nil
+			}
+			return err
+		}},
+		// QueryProjectTrend stops before its other queries when the project
+		// has no SBOM, so on an empty database they are run directly.
+		{"QueryProjectTrend/findings, packages, violations", func() error {
+			owner, args := ownerPredicate(VulnFilter{Projects: []string{"p-" + someID}}, false)
+			where := " WHERE " + owner
+			if _, err := c.trendPerSBOM(ctx, trendPackagesSQL(where), args, "packages"); err != nil {
+				return err
+			}
+			if _, err := c.trendPerSBOM(ctx, trendViolationsSQL(where), args, "license violations"); err != nil {
+				return err
+			}
+			rows, err := c.Conn.Query(ctx, trendFindingsSQL(where), append(append([]any{}, args...), args...)...)
+			if err != nil {
+				return err
+			}
+			return rows.Close()
+		}},
 		{"QueryQualityStats", func() error {
 			s, err := c.QueryQualityStats(ctx)
 			if err == nil && math.IsNaN(s.AverageQualityScore) {
