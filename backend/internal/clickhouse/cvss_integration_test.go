@@ -51,7 +51,8 @@ func TestCVSSRoundTripFilterSortStreamAndBackfill(t *testing.T) {
 	v40HighVec := "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
 	v31HighVec := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
 	v31MedVec := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
-	v40UnscoredVec := "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+	v40UnscoredVec := "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" // 8.6 HIGH
+	evidenceTime := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Second)
 
 	// Make the lower-CVSS HIGH finding strictly newer than the higher-CVSS HIGH
 	// finding so default ordering (severity ASC, discovered_at DESC) puts 7.5
@@ -101,11 +102,13 @@ func TestCVSSRoundTripFilterSortStreamAndBackfill(t *testing.T) {
 		{
 			DiscoveredAt: older, SBOMID: sbomID, SourceFile: sourceFile,
 			PURL: "pkg:golang/cvss/unscored@v1.0.0", VulnID: idUnscored,
-			Severity: "HIGH", CVSSScore: 0, CVSSVector: v40UnscoredVec, CVSSVersion: "4.0",
+			Severity: "CRITICAL", CVSSScore: 0, CVSSVector: v40UnscoredVec, CVSSVersion: "4.0",
 			Summary: "unbackfilled v4", AffectedVersions: []string{}, FixedVersion: "v1.0.1",
-			OSVJSON: `{"id":"` + idUnscored + `","severity":[{"type":"CVSS_V4","score":"` + v40UnscoredVec + `"}]}`,
-			Aliases: []string{}, CWEIDs: []string{}, DependencyDepth: 1,
+			OSVJSON: `{"id":"` + idUnscored + `","severity":[{"type":"CVSS_V3","score":"` + v31CritVec + `"},{"type":"CVSS_V4","score":"` + v40UnscoredVec + `"}]}`,
+			Aliases: []string{"CVE-2099-999999"}, CWEIDs: []string{"CWE-79"}, DependencyDepth: 1,
 			Cluster: cluster, Namespace: namespace, Project: project,
+			Reachability: models.ReachabilityReachable, EvidenceSource: "govulncheck v1.1.3",
+			EvidenceRef: "build-77", EvidenceAt: evidenceTime,
 		},
 	}
 	if err := c.InsertVulnerabilities(ctx, vulns); err != nil {
@@ -190,26 +193,43 @@ func TestCVSSRoundTripFilterSortStreamAndBackfill(t *testing.T) {
 	_ = cur.Close()
 	assertFilteredSorted(t, "StreamVulnerabilities", streamed)
 
-	// 5. Backfill query locates the cvss_score = 0 v4.0 row with full metadata,
-	//    and once updated via InsertVulnerabilities it is no longer returned.
-	needing, err := c.QueryVulnerabilitiesNeedingCVSSBackfill(ctx)
-	if err != nil {
-		t.Fatalf("QueryVulnerabilitiesNeedingCVSSBackfill: %v", err)
-	}
-	var target *models.Vulnerability
-	for i := range needing {
-		if needing[i].SBOMID == sbomID && needing[i].VulnID == idUnscored {
-			target = &needing[i]
+	// 5. Keyset-paged backfill query locates the cvss_score = 0 v4.0 row with
+	//    full metadata (including reachability evidence), and re-inserting with
+	//    updated CVSSScore + Severity preserves evidence and updates sort rank.
+	var (
+		cursor *CVSSBackfillCursor
+		target *models.Vulnerability
+	)
+	for {
+		page, err := c.QueryVulnerabilitiesNeedingCVSSBackfillPage(ctx, cursor, 2)
+		if err != nil {
+			t.Fatalf("QueryVulnerabilitiesNeedingCVSSBackfillPage: %v", err)
+		}
+		if len(page) == 0 {
 			break
 		}
+		for i := range page {
+			if page[i].SBOMID == sbomID && page[i].VulnID == idUnscored {
+				cp := page[i]
+				target = &cp
+			}
+		}
+		if target != nil || len(page) < 2 {
+			break
+		}
+		last := page[len(page)-1]
+		cursor = &CVSSBackfillCursor{SBOMID: last.SBOMID, VulnID: last.VulnID, PURL: last.PURL}
 	}
 	if target == nil {
-		t.Fatalf("unbackfilled row %s not returned by QueryVulnerabilitiesNeedingCVSSBackfill", idUnscored)
+		t.Fatalf("unbackfilled row %s not returned by QueryVulnerabilitiesNeedingCVSSBackfillPage", idUnscored)
 	}
-	if target.CVSSVector != v40UnscoredVec || target.CVSSVersion != "4.0" || target.Project != project || target.Cluster != cluster {
+	if target.CVSSVector != v40UnscoredVec || target.CVSSVersion != "4.0" || target.Project != project || target.Cluster != cluster ||
+		target.Reachability != models.ReachabilityReachable || target.EvidenceSource != "govulncheck v1.1.3" ||
+		target.EvidenceRef != "build-77" || !target.EvidenceAt.Equal(evidenceTime) {
 		t.Errorf("backfill candidate metadata mismatch: %+v", target)
 	}
-	target.CVSSScore = 9.3
+	target.CVSSScore = 8.6
+	target.Severity = "HIGH"
 	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{*target}); err != nil {
 		t.Fatalf("InsertVulnerabilities backfill write: %v", err)
 	}
@@ -220,7 +240,23 @@ func TestCVSSRoundTripFilterSortStreamAndBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QuerySBOMVulnerabilitiesWithOptions after backfill: %v", err)
 	}
-	if len(afterBackfill) != 4 || afterBackfill[1].VulnID != idUnscored || afterBackfill[1].CVSSScore != 9.3 {
-		t.Errorf("after backfill expected %s at rank 1 with score 9.3, got %+v", idUnscored, afterBackfill)
+	if len(afterBackfill) != 4 || afterBackfill[2].VulnID != idUnscored ||
+		afterBackfill[2].CVSSScore != 8.6 || afterBackfill[2].Severity != "HIGH" ||
+		afterBackfill[2].Reachability != models.ReachabilityReachable ||
+		afterBackfill[2].EvidenceSource != "govulncheck v1.1.3" ||
+		afterBackfill[2].EvidenceRef != "build-77" ||
+		afterBackfill[2].EvidenceAt != evidenceTime.Format(time.RFC3339) {
+		t.Errorf("after backfill expected %s at rank 2 with score 8.6, severity HIGH, and preserved evidence, got %+v", idUnscored, afterBackfill)
+	}
+
+	markerName := fmt.Sprintf("test_cvss_marker_%d", n)
+	if done, err := c.HasDataMigration(ctx, markerName); err != nil || done {
+		t.Fatalf("HasDataMigration before Record = (%v, %v), want (false, nil)", done, err)
+	}
+	if err := c.RecordDataMigration(ctx, markerName); err != nil {
+		t.Fatalf("RecordDataMigration: %v", err)
+	}
+	if done, err := c.HasDataMigration(ctx, markerName); err != nil || !done {
+		t.Fatalf("HasDataMigration after Record = (%v, %v), want (true, nil)", done, err)
 	}
 }

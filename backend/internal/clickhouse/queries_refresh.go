@@ -126,12 +126,62 @@ func (c *Client) InsertRefreshLog(ctx context.Context, log RefreshLog) error {
 	`, log.RefreshID, log.StartedAt, log.FinishedAt, log.PURLsChecked, log.NewVulnsFound, log.Status)
 }
 
-// QueryVulnerabilitiesNeedingCVSSBackfill returns stored vulnerability rows
-// whose cvss_score is still 0 (unknown) even though osv_json may carry a CVSS
-// rating (for example CVSS v4.0 rows after migration 038). Every column of
+// CVSSBackfillCursor marks the last primary-key tuple (sbom_id, vuln_id, purl)
+// scanned by QueryVulnerabilitiesNeedingCVSSBackfillPage.
+type CVSSBackfillCursor struct {
+	SBOMID uuid.UUID
+	VulnID string
+	PURL   string
+}
+
+// HasDataMigration reports whether a named one-off backfill has already been
+// recorded in data_migrations.
+func (c *Client) HasDataMigration(ctx context.Context, name string) (bool, error) {
+	var count uint64
+	if err := c.Conn.QueryRow(ctx,
+		`SELECT count() FROM data_migrations FINAL WHERE name = ?`,
+		name,
+	).Scan(&count); err != nil {
+		return false, fmt.Errorf("failed to query data_migrations for %q: %w", name, err)
+	}
+	return count > 0, nil
+}
+
+// RecordDataMigration marks a one-off backfill as completed in data_migrations.
+func (c *Client) RecordDataMigration(ctx context.Context, name string) error {
+	if err := c.Conn.Exec(ctx,
+		`INSERT INTO data_migrations (name) VALUES (?)`,
+		name,
+	); err != nil {
+		return fmt.Errorf("failed to record data_migration %q: %w", name, err)
+	}
+	return nil
+}
+
+// QueryVulnerabilitiesNeedingCVSSBackfillPage returns up to limit stored
+// vulnerability rows ordered by primary key (sbom_id, vuln_id, purl) strictly
+// after cursor (or from the start when cursor is nil) whose CVSS score is 0 or
+// whose CVSS version is 4.0 (so upgraded CVSS 4.0 rows get both their
+// macrovector score and their v4 severity bucket reconciled). Every column of
 // vulnerabilities is returned so re-inserting updated rows into the
 // ReplacingMergeTree preserves all existing metadata.
-func (c *Client) QueryVulnerabilitiesNeedingCVSSBackfill(ctx context.Context) ([]models.Vulnerability, error) {
+func (c *Client) QueryVulnerabilitiesNeedingCVSSBackfillPage(ctx context.Context, cursor *CVSSBackfillCursor, limit int) ([]models.Vulnerability, error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+	var (
+		useCursor   uint8
+		afterSBOMID uuid.UUID
+		afterVulnID string
+		afterPURL   string
+	)
+	if cursor != nil {
+		useCursor = 1
+		afterSBOMID = cursor.SBOMID
+		afterVulnID = cursor.VulnID
+		afterPURL = cursor.PURL
+	}
+
 	rows, err := c.Conn.Query(ctx, `
 		SELECT
 			discovered_at, sbom_id, source_file, purl, vuln_id,
@@ -144,16 +194,18 @@ func (c *Client) QueryVulnerabilitiesNeedingCVSSBackfill(ctx context.Context) ([
 			image_digest,
 			reachability, evidence_source, evidence_ref, evidence_at
 		FROM vulnerabilities FINAL
-		WHERE cvss_score = 0
-			AND osv_json != ''
-			AND (cvss_version != '' OR position(osv_json, 'CVSS') > 0)
-	`)
+		WHERE osv_json != ''
+			AND (cvss_score = 0 OR cvss_version = '4.0' OR position(osv_json, 'CVSS_V4') > 0 OR position(osv_json, 'CVSS:4.0/') > 0)
+			AND (? = 0 OR (sbom_id, vuln_id, purl) > (?, ?, ?))
+		ORDER BY sbom_id, vuln_id, purl
+		LIMIT ?
+	`, useCursor, afterSBOMID, afterVulnID, afterPURL, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities needing CVSS backfill: %w", err)
 	}
 	defer rows.Close()
 
-	var out []models.Vulnerability
+	out := make([]models.Vulnerability, 0, limit)
 	for rows.Next() {
 		var v models.Vulnerability
 		if err := rows.Scan(

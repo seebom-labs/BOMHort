@@ -1,6 +1,11 @@
 package clickhouse
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -62,5 +67,88 @@ func TestProjectVulnerabilitiesQueryCVSSOptions(t *testing.T) {
 	}
 	if len(args) != 2 || args[0] != "proj-a" || args[1] != float32(8.0) {
 		t.Errorf("args = %+v, want [\"proj-a\", float32(8.0)]", args)
+	}
+}
+
+// TestCVSSBackfillQueryCoversAllInsertColumns ensures
+// QueryVulnerabilitiesNeedingCVSSBackfillPage selects the exact 27 columns
+// (including reachability evidence, advisory metadata, and ownership) that
+// InsertVulnerabilities writes, so re-inserting backfilled rows never drops a
+// column.
+func TestCVSSBackfillQueryCoversAllInsertColumns(t *testing.T) {
+	fset := token.NewFileSet()
+
+	insertFile, err := parser.ParseFile(fset, "insert.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse insert.go: %v", err)
+	}
+	var insertCols []string
+	ast.Inspect(insertFile, func(n ast.Node) bool {
+		fn, ok := n.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "InsertVulnerabilities" {
+			return true
+		}
+		ast.Inspect(fn.Body, func(inner ast.Node) bool {
+			lit, ok := inner.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			sql, err := strconv.Unquote(lit.Value)
+			if err != nil || !strings.Contains(sql, "INSERT INTO vulnerabilities") {
+				return true
+			}
+			open := strings.IndexByte(sql, '(')
+			close := strings.LastIndexByte(sql, ')')
+			for _, part := range strings.Split(sql[open+1:close], ",") {
+				if col := strings.TrimSpace(part); col != "" {
+					insertCols = append(insertCols, col)
+				}
+			}
+			return false
+		})
+		return false
+	})
+	if len(insertCols) == 0 {
+		t.Fatal("failed to extract INSERT INTO vulnerabilities columns from insert.go")
+	}
+
+	refreshFile, err := parser.ParseFile(fset, "queries_refresh.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse queries_refresh.go: %v", err)
+	}
+	var selectCols []string
+	ast.Inspect(refreshFile, func(n ast.Node) bool {
+		fn, ok := n.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "QueryVulnerabilitiesNeedingCVSSBackfillPage" {
+			return true
+		}
+		ast.Inspect(fn.Body, func(inner ast.Node) bool {
+			lit, ok := inner.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			sql, err := strconv.Unquote(lit.Value)
+			if err != nil || !strings.Contains(sql, "FROM vulnerabilities FINAL") {
+				return true
+			}
+			upper := strings.ToUpper(sql)
+			selIdx := strings.Index(upper, "SELECT") + len("SELECT")
+			fromIdx := strings.Index(upper, "FROM VULNERABILITIES")
+			for _, part := range strings.Split(sql[selIdx:fromIdx], ",") {
+				if col := strings.TrimSpace(part); col != "" {
+					selectCols = append(selectCols, col)
+				}
+			}
+			return false
+		})
+		return false
+	})
+	if !slices.Equal(selectCols, insertCols) {
+		t.Fatalf("backfill SELECT columns != InsertVulnerabilities columns:\nselect: %v\ninsert: %v", selectCols, insertCols)
+	}
+	for _, mustHave := range []string{"reachability", "evidence_source", "evidence_ref", "evidence_at"} {
+		if !slices.Contains(selectCols, mustHave) {
+			t.Errorf("backfill SELECT missing %q", mustHave)
+		}
 	}
 }
