@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -120,6 +121,12 @@ func (c *Client) QueryProjectDetail(ctx context.Context, name string) (*dto.Proj
 	if err != nil {
 		return nil, err
 	}
+	overdue, due7d, err := c.queryProjectRemediationCounts(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	d.OverdueCount = overdue
+	d.DueWithin7DCount = due7d
 
 	// License categories, summed over SBOMs. This one is deliberately *not*
 	// de-duplicated: license_compliance stores per-SBOM package counts per
@@ -421,6 +428,7 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 	if err := c.enrichExploits(ctx, items); err != nil {
 		return nil, err
 	}
+	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}
 	}
