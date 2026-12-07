@@ -351,7 +351,7 @@ func Load() (*Config, error) {
 		SkipClearlyDefinedResolve:  getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),
 		PrivatePackagePrefixes:     parseCSV(getEnv("PRIVATE_PACKAGE_PREFIXES", "")),
 		SBOMLimit:                  getEnvInt("SBOM_LIMIT", 0),
-		IgnorePrefix:               getEnv("SBOM_IGNORE_PREFIX", "_"),
+		IgnorePrefix:               getEnvAllowEmpty("SBOM_IGNORE_PREFIX", "_"),
 		ExceptionsFile:             getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
 		CryptoPolicyFile:           getEnv("CRYPTO_POLICY_FILE", "/data/config/crypto-policy.json"),
 		CryptoLibrariesFile:        getEnv("CRYPTO_LIBRARIES_FILE", ""),
@@ -769,6 +769,15 @@ func boundedMB(mb int) int {
 		return 50
 	}
 	return mb
+}
+
+// getEnvAllowEmpty is getEnv for variables where an explicitly empty value is
+// meaningful: only an unset variable falls back to the default.
+func getEnvAllowEmpty(key, fallback string) string {
+	if val, ok := os.LookupEnv(key); ok {
+		return val
+	}
+	return fallback
 }
 
 func getEnvInt(key string, fallback int) int {
