@@ -964,6 +964,9 @@ func main() {
 		writeJSON(w, http.StatusOK, result)
 	})
 
+	// OpenSSF Scorecard of the package's upstream repository (#61).
+	mux.HandleFunc("GET /api/v1/packages/scorecard", packageScorecardHandler(chClient.QueryPackageScorecard))
+
 	// ── Global Search ─────────────────────────────────────────────────
 	// Faceted search across packages, projects, vulnerabilities, licenses.
 	mux.HandleFunc("GET /api/v1/search", func(w http.ResponseWriter, r *http.Request) {
@@ -1318,6 +1321,30 @@ func archivedPackagesHandler(query func(context.Context, string) ([]clickhouse.A
 			return
 		}
 		writeJSON(w, http.StatusOK, packages)
+	}
+}
+
+// maxPackageNameLen bounds the package name of /packages/scorecard. Real
+// names, Go module paths included, stay far below it.
+const maxPackageNameLen = 512
+
+// packageScorecardHandler serves GET /api/v1/packages/scorecard?name=: the
+// OpenSSF Scorecard of the GitHub repository the package comes from, or a
+// status saying why there is none.
+func packageScorecardHandler(query func(context.Context, string) (*dto.PackageScorecardResponse, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		if name == "" || len(name) > maxPackageNameLen {
+			writeError(w, http.StatusBadRequest, "Query parameter 'name' is required (max 512 characters)")
+			return
+		}
+		resp, err := query(r.Context(), name)
+		if err != nil {
+			log.Printf("ERROR: package scorecard name=%s: %v", sanitizeLogParam(name), err)
+			writeError(w, http.StatusInternalServerError, "Failed to fetch package scorecard")
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
 

@@ -23,6 +23,7 @@ import {
   DependencyStatsResponse,
   DependencySearchResponse,
   PackageDetailResponse,
+  PackageScorecardResponse,
   VersionSkewResponse,
   LicenseExceptionsFile,
   ArchivedPackageInfo,
@@ -352,6 +353,11 @@ export class ApiService {
       .set('page', page.toString())
       .set('page_size', pageSize.toString());
     return this.http.get<PackageDetailResponse>(`${this.baseUrl}/packages/detail`, { params });
+  }
+
+  getPackageScorecard(name: string): Observable<PackageScorecardResponse> {
+    const params = new HttpParams().set('name', name);
+    return this.http.get<PackageScorecardResponse>(`${this.baseUrl}/packages/scorecard`, { params });
   }
 
   /**

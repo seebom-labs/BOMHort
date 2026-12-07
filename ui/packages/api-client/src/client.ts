@@ -33,6 +33,7 @@ import type {
   NamespaceStats,
   OriginItem,
   PackageDetailResponse,
+  PackageScorecardResponse,
   PaginatedResponse,
   ProjectDetail,
   ProjectGroupItem,
@@ -402,6 +403,11 @@ export class BomhortApiClient {
 
   getPackageDetail(name: string, page = 1, pageSize = 50, signal?: AbortSignal): Promise<PackageDetailResponse> {
     return this.get(`/packages/detail${query({ name, page, page_size: pageSize })}`, signal);
+  }
+
+  /** OpenSSF Scorecard of the package's upstream GitHub repository (#61). */
+  getPackageScorecard(name: string, signal?: AbortSignal): Promise<PackageScorecardResponse> {
+    return this.get(`/packages/scorecard${query({ name })}`, signal);
   }
 
   getProjects(page?: number, pageSize?: number, search?: string, tag?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectListItem>>;

@@ -754,6 +754,38 @@ export interface PackageDetailResponse {
   page_size: number;
 }
 
+/**
+ * Why a package has, or lacks, an OpenSSF Scorecard (#61):
+ * ok: scored; not-found: no Scorecard upstream; not-fetched: the
+ * cve-refresher has not fetched it yet; not-applicable: no GitHub repository.
+ */
+export type ScorecardStatus = 'ok' | 'not-found' | 'not-fetched' | 'not-applicable';
+
+/** One Scorecard check: 0-10, or -1 when Scorecard could not decide. */
+export interface ScorecardCheck {
+  name: string;
+  score: number;
+  reason: string;
+}
+
+/** OpenSSF Scorecard of the GitHub repository a package comes from. */
+export interface PackageScorecardResponse {
+  package_name: string;
+  status: ScorecardStatus;
+  /** "owner/repo" on github.com; empty when not applicable. */
+  repo: string;
+  /** 0-10; only meaningful when status is "ok". */
+  score: number;
+  /** When Scorecard ran (YYYY-MM-DD). */
+  date: string;
+  /** "depsdev" or "scorecard-api". */
+  source: string;
+  scorecard_version: string;
+  /** When BOMHort last asked (RFC 3339); empty if never. */
+  fetched_at: string;
+  checks: ScorecardCheck[];
+}
+
 export interface ProjectListItem {
   project_name: string;
   sbom_count: number;

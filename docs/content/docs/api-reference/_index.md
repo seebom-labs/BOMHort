@@ -2072,6 +2072,48 @@ Detailed information about a specific package, listing all projects that use it.
 **Errors:**
 - `400` — Missing required query parameter `name`
 
+### `GET /api/v1/packages/scorecard`
+
+The [OpenSSF Scorecard](https://scorecard.dev/) of the GitHub repository a package comes from (#61): an aggregate score from 0 to 10 and the individual checks (branch protection, code review, maintenance, signed releases, …). A package is mapped to its repository the way the archived-repo report does it, from its `golang` or `github` purls; packages of other ecosystems answer `not-applicable`.
+
+Scores are fetched by the cve-refresher, not by this request: deps.dev first, `api.scorecard.dev` for repositories deps.dev has no Scorecard for, refreshed once a result is older than seven days. `SKIP_SCORECARD=true` turns the lookup off.
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `name` | string | ✅ | Exact package name, as on `/packages/detail` (max 512 characters) |
+
+**Response:** `200 OK`
+```json
+{
+  "package_name": "github.com/gorilla/websocket",
+  "status": "ok",
+  "repo": "gorilla/websocket",
+  "score": 3.9,
+  "date": "2026-08-24",
+  "source": "depsdev",
+  "scorecard_version": "v5.5.1",
+  "fetched_at": "2026-12-07T10:30:00Z",
+  "checks": [
+    { "name": "Code-Review", "score": 2, "reason": "Found 6/27 approved changesets -- score normalized to 2" },
+    { "name": "Branch-Protection", "score": -1, "reason": "internal error: error during branchesHandler.setup" }
+  ]
+}
+```
+
+| `status` | Meaning |
+|----------|---------|
+| `ok` | The repository has a Scorecard; `score`, `date`, `scorecard_version` and `checks` are set. |
+| `not-found` | Neither deps.dev nor api.scorecard.dev has a Scorecard for the repository. |
+| `not-fetched` | The repository is known but its Scorecard has not been fetched yet (refresher not run, lookup failed, or `SKIP_SCORECARD`). |
+| `not-applicable` | The package maps to no GitHub repository. |
+
+`date` is when Scorecard ran, `fetched_at` when BOMHort asked. A check `score` of `-1` means Scorecard could not decide. `source` is `depsdev` or `scorecard-api`.
+
+**Errors:**
+- `400` — Missing `name`, or longer than 512 characters
+
 ---
 
 ## Global Search

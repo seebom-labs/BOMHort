@@ -694,6 +694,20 @@ For air-gapped installs, mirror the three files and point `urls` at an internal 
 
 The data lives in `exploit_refs` (migration `033`). Findings are matched against it at query time, by `vuln_id` or any alias, so nothing has to be re-scanned when a new exploit appears.
 
+### OpenSSF Scorecard
+
+The refresher maps every `golang` and `github` package of the corpus to its GitHub repository, with the mapping the archived-repo report uses, and fetches each repository's [OpenSSF Scorecard](https://scorecard.dev/): a 0-10 score and the individual checks (branch protection, code review, maintenance, signed releases, …). The package detail page shows it; the API is `GET /api/v1/packages/scorecard`.
+
+deps.dev is asked first, 100 repositories per call, and `api.scorecard.dev` only for the repositories deps.dev has no Scorecard for. A result is fetched again once it is older than seven days, Scorecard's own cadence, at most 5,000 repositories per run and for at most 15 minutes, longest-ago first. A lookup that fails (network error, `429`, `5xx`) stores nothing and is retried on the next run; only a definite "no Scorecard" from both sources is recorded as `not-found`. A failure never stops the CVE refresh.
+
+```yaml
+cveRefresher:
+  scorecard:
+    enabled: true   # false: skip the lookup
+```
+
+The lookup tells deps.dev and `api.scorecard.dev` which repositories the instance depends on. Disable it for air-gapped installs or when that list must stay in-house. Outside Helm the variable is `SKIP_SCORECARD`. The data lives in `scorecard_results` (migration `039`), keyed by repository, so a score is shared by every SBOM using it.
+
 ## 8. Verifying the Deployment
 
 ```bash
@@ -742,6 +756,7 @@ cp .env.example .env
 | `SKIP_NPM_RESOLVE` | `false` | Skip npm registry license resolution for npm packages with unknown licenses. |
 | `SKIP_NUGET_RESOLVE` | `false` | Skip NuGet license resolution for NuGet packages with unknown licenses. |
 | `SKIP_DEPSDEV_RESOLVE` | `false` | Skip deps.dev fallback license resolution for supported package registries. |
+| `SKIP_SCORECARD` | `false` | cve-refresher: skip the OpenSSF Scorecard lookup of the corpus' GitHub repositories (deps.dev, then api.scorecard.dev). |
 | `SKIP_PACKAGIST_RESOLVE` | `false` | Skip Packagist license resolution for Composer packages with unknown licenses. |
 | `SKIP_PYPI_RESOLVE` | `false` | Skip PyPI license resolution for Python packages deps.dev could not resolve. |
 | `LICENSE_EXPRESSION_MODE` | *(empty → `strict`)* | Classification of compound SPDX expressions (`A AND B`, `A OR B`): `strict`, `permissive-wins` or `off`. Overrides `expressionMode` in `license-policy.json`. Re-scan after changing. |
