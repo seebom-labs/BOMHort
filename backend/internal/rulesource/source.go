@@ -97,8 +97,41 @@ func New(opts Options) (Fetcher, error) {
 		if client == nil {
 			client = &http.Client{Timeout: 30 * time.Second}
 		}
-		return &httpFetcher{url: u.String(), token: opts.Token, client: client}, nil
+		safeClient := *client
+		safeClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if req.URL.Scheme != "https" {
+				return errors.New("rules source redirect must use https")
+			}
+			if client.CheckRedirect != nil {
+				if err := client.CheckRedirect(req, via); err != nil {
+					return err
+				}
+			} else if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if req.URL.Scheme != "https" {
+				return errors.New("rules source redirect must use https")
+			}
+			if !sameOrigin(u, req.URL) {
+				req.Header.Del("Authorization")
+				req.Header.Del("Referer")
+				req.URL.User = nil
+			}
+			return nil
+		}
+		return &httpFetcher{url: u.String(), token: opts.Token, client: &safeClient}, nil
 	}
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		return "443"
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
 }
 
 func parseS3URI(uri string) (bucket, key string, err error) {

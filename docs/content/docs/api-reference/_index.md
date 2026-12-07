@@ -549,6 +549,9 @@ document-local `ref`, `name`, selected `properties`, `used_by_refs` and
 `quantum_class` (`quantum_vulnerable`, `quantum_reduced`, `pqc`, `hybrid`, or `unknown`).
 `used_by_refs` lists direct dependency references and references from declared
 certificate, protocol, cipher-suite, IKEv2 and related-material properties.
+For CycloneDX 1.7 this includes `relatedCryptographicAssets` references in
+certificate, protocol and related-material properties, and IKEv2 transform
+`algorithm` references.
 `used_by_components`, when available, resolves direct references to names in
 the same document only when the reference uniquely identifies a named component.
 Older snapshots may lack names until reinspection; unresolved references remain
@@ -565,6 +568,8 @@ document with no assets only means the document declared none; neither result
 proves that a product uses no cryptography or is post-quantum secure.
 Classifications are conservative indicators based on explicit algorithm names
 or recognized classical curve fields; they do not establish runtime use.
+CycloneDX 1.7 `algorithmProperties.ellipticCurve` is retained and its final
+path segment is checked against the recognized classical curves.
 The recognized ECDSA curve names include secp224r1, secp256r1, secp384r1 and
 secp521r1, including the `ECDSA-secp…` names observed in CBOMkit output.
 `quantum_reduced` identifies explicitly named AES-128 and SHA-256 as having
@@ -593,7 +598,8 @@ project, product version, document, source file, cluster and namespace.
 algorithm classification; `?project=` selects an exact project name.
 `?q=` searches asset names by case-insensitive literal substring (up to 200
 Unicode characters). It also applies to the policy view and all three crypto
-CSV exports, but not to coverage, certificate or library views.
+CSV exports. Coverage, summary and certificate endpoints reject non-empty
+`class` or non-blank `q` with `400`; library views do not use these filters.
 `?cluster=`, `?namespace=`, and `?tag=` select exact ownership and tag values.
 By default only each project's latest product version within that scope is included.
 `?historical=true` includes all versions. Pagination uses `page` and
@@ -613,9 +619,9 @@ policy view, CSV exports, certificate view, library view, and document coverage.
 Returns document counts for the same latest-version selection as the inventory:
 `documents`, `inspected`, `with_assets`, `without_assets`, and `uninspected`.
 `?historical=true` counts documents across all versions. The `project`, `cluster`,
-`namespace`, and `tag` filters match inventory selection. These are document
+`version`, `namespace`, and `tag` filters match inventory selection. These are document
 counts, not project counts or proof that inspection captured all cryptography.
-The classification and asset-name filters on the inventory do not change these counts.
+Non-empty `class` and non-blank `q` are rejected with `400`, rather than changing the counts.
 
 ### `GET /api/v1/crypto/summary`
 
@@ -628,6 +634,7 @@ Certificates and other non-algorithm assets currently count as unknown.
 names and their counts, including `(unspecified)` for missing values. Names
 are limited to 200 characters; non-algorithm assets are excluded.
 Pair this with coverage; no readiness percentage is inferred.
+Non-empty `class` and non-blank `q` are rejected with `400`.
 
 ### `GET /api/v1/crypto/certificates`
 
@@ -636,7 +643,8 @@ before the requested horizon, including already-expired certificates.
 `?expires_within=90d` is the default; whole days from `0d` to `36500d` are
 accepted. `?project=` selects an exact project, `?historical=true` includes
 older versions; `cluster`, `namespace` and `tag` have the inventory's scope
-semantics, and `page`/`page_size` paginate the result. The response has
+semantics, `version` selects an exact product version, and `page`/`page_size`
+paginate the result. Non-empty `class` and non-blank `q` are rejected with `400`. The response has
 the same shape as crypto inventory, ordered by expiration. Dates outside
 the supported year range (1900–2261) and missing or invalid dates are
 excluded, as are uninspected documents. A zero count is not evidence that
@@ -681,20 +689,27 @@ size match `/crypto/libraries`.
 
 ### `GET /api/v1/reports/crypto-inventory`
 
-Streams all inventory rows as CSV, using the same `project`, `class`, `cluster`, `namespace`, `tag`, and
+Streams all inventory rows as CSV, using the same `project`, `version`, `class`, `q`, `cluster`, `namespace`, `tag`, and
 `historical` filters as the inventory endpoint. The export is not limited to
 the current page. Spreadsheet-formula prefixes in document-provided fields are
 escaped. It lists declared assets only and is not a readiness assessment.
+All three crypto CSV exports abort the HTTP response if a database read or
+write fails mid-stream. A successful status may already have been sent: clients
+must detect failed or incomplete downloads and discard partial CSV files rather
+than treating them as complete.
 
 ### `GET /api/v1/crypto/policy`
 
-Evaluates the declared assets selected by the same `project`, `class`, `cluster`, `namespace`, `tag`,
+Evaluates the declared assets selected by the same `project`, `version`, `class`, `q`, `cluster`, `namespace`, `tag`,
 `historical`, `page`, and `page_size` parameters as the crypto inventory.
 The response contains the same inventory fields and `policy_present`, plus a
 `findings` array per asset. Findings identify a `rule_id` when applicable and
 have a `status` of `allowed`, `violation`, `warning`, `deprecated`, `exception`,
 or `unknown`, with an optional `reason` and `sunset`. Multiple matching rules produce multiple findings; an
 `allowed` finding does not override a violation or an unknown finding.
+When missing or invalid metadata prevents assessing a potentially applicable
+restrictive rule, it produces an `unknown` finding even if another rule allows
+the asset.
 Unmatched assets are `unknown`. A missing or malformed certificate expiry is
 unknown; an expired certificate is a violation independent of other rules.
 
@@ -708,7 +723,7 @@ or runtime use. [Configure the policy](/docs/deployment/#crypto-policy).
 ### `GET /api/v1/reports/crypto-policy`
 
 Streams policy findings as CSV for all inventory rows selected by `project`,
-`class`, `cluster`, `namespace`, `tag` and `historical`. Each matching finding has its own row. Document and
+`version`, `class`, `q`, `cluster`, `namespace`, `tag` and `historical`. Each matching finding has its own row. Document and
 policy strings are spreadsheet-formula escaped. This uses one policy snapshot
 and evaluation time per export.
 
@@ -717,7 +732,7 @@ and evaluation time per export.
 Streams declared inventory assets with a conservative review action per
 classification, declared primitive, parameter set, and direct `used_by_count`.
 Reference counts are document-local and are not counts of runtime uses.
-It accepts the inventory's `project`, `class`, `cluster`, `namespace`, `tag`, and
+It accepts the inventory's `project`, `version`, `class`, `q`, `cluster`, `namespace`, `tag`, and
 `historical` filters and is not a deployment assessment or an automated
 migration plan; uninspected documents and undeclared cryptography are absent.
 

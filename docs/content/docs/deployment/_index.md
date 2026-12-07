@@ -65,6 +65,8 @@ matches SBOM packages without needing a CBOM. To replace it, set
 `crypto-libraries.json` key. The gateway loads this file at startup; restart
 the gateway after changing it. An explicitly configured missing or invalid
 file prevents startup rather than silently reverting to defaults.
+Docker Compose does not pass this variable or mount a catalogue by default;
+use the override below to provide both.
 The default catalogue includes `pkg:golang/stdlib`, but a Go standard-library
 version alone does not establish post-quantum capability, configuration or
 runtime use, so it remains `unknown` without separate evidence.
@@ -121,6 +123,31 @@ document every `CRYPTO_POLICY_REFRESH_INTERVAL` (default `60s`, `0` disables
 polling). A transient source error keeps the last good policy; an invalid
 update is reported rather than silently evaluated as the old policy.
 Missing local policy means no policy, not approval.
+HTTPS rule sources cannot redirect to HTTP, and bearer credentials are
+stripped from cross-origin redirects.
+
+Docker Compose does not forward the `CRYPTO_POLICY_*` or
+`CRYPTO_LIBRARIES_FILE` variables from `.env`, or mount these files. For
+example, create `compose.crypto.yml` alongside `docker-compose.yml` and put
+the two JSON files in `./crypto-config`:
+
+```yaml
+services:
+  api-gateway:
+    environment:
+      CRYPTO_LIBRARIES_FILE: /data/crypto/crypto-libraries.json
+      CRYPTO_POLICY_FILE: /data/crypto/crypto-policy.json
+    volumes:
+      - ./crypto-config:/data/crypto:ro
+```
+
+Start with `docker compose -f docker-compose.yml -f compose.crypto.yml up -d`.
+For a remote policy, set `CRYPTO_POLICY_SOURCE` and, if needed,
+`CRYPTO_POLICY_SOURCE_TOKEN` and `CRYPTO_POLICY_REFRESH_INTERVAL` in the
+override's gateway environment instead. Avoid storing tokens in the override;
+use Compose environment interpolation or a secret-management mechanism.
+Mounting the directory lets local policy updates be observed; catalogue changes
+still require a gateway restart.
 
 With Helm, enable `cryptoPolicy` and specify exactly one of
 `existingConfigMap` (whose `crypto-policy.json` key is mounted as a directory

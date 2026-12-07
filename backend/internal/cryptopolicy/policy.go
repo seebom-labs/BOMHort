@@ -174,8 +174,6 @@ func rejectDuplicateKeys(dec *json.Decoder, depth int) error {
 	}
 }
 
-func match(want, got string) bool { return want == "" || want == got }
-
 func numericVersion(value string) ([]uint64, bool) {
 	parts := strings.Split(value, ".")
 	if len(parts) == 0 || len(parts) > 8 {
@@ -224,56 +222,106 @@ func versionBelow(version, threshold string) bool {
 	return false
 }
 
-func (r Rule) matches(asset cbom.Asset, now time.Time) bool {
-	if r.AssetType != asset.Properties.AssetType || !match(r.Name, asset.Name) {
-		return false
+func (r Rule) matches(asset cbom.Asset, now time.Time) (bool, bool, bool) {
+	unknown := false
+	curveConflict := false
+	match := func(want, got string) bool {
+		if want == "" {
+			return true
+		}
+		if got == "" {
+			unknown = true
+			return true
+		}
+		return want == got
 	}
-	if !match(r.SignatureAlgorithm, asset.SignatureAlgorithm) {
-		return false
+	if !match(r.AssetType, asset.Properties.AssetType) || !match(r.Name, asset.Name) ||
+		!match(r.SignatureAlgorithm, asset.SignatureAlgorithm) {
+		return false, false, false
 	}
 	if r.Primitive != "" || r.ParameterSet != "" || r.ParameterSetBelow != nil || r.Curve != "" || r.Mode != "" {
 		a := asset.Properties.Algorithm
-		if a == nil || !match(r.Primitive, a.Primitive) || !match(r.ParameterSet, a.ParameterSetIdentifier) || !match(r.Curve, a.Curve) || !match(r.Mode, a.Mode) {
-			return false
+		if a == nil {
+			a = &cbom.AlgorithmProperties{}
+		}
+		curve := a.Curve
+		if curve == "" {
+			curve = a.EllipticCurve
+		} else if a.EllipticCurve != "" && a.EllipticCurve != curve && r.Curve != "" {
+			curveConflict = true
+			curve = ""
+		}
+		// Qualified and unqualified names may denote the same curve, but
+		// exact policy selectors cannot safely assume that equivalence.
+		if r.Curve != "" && curve != "" && curve != r.Curve {
+			selectorSuffix, curveSuffix := r.Curve, curve
+			if i := strings.LastIndex(selectorSuffix, "/"); i >= 0 {
+				selectorSuffix = selectorSuffix[i+1:]
+			}
+			if i := strings.LastIndex(curveSuffix, "/"); i >= 0 {
+				curveSuffix = curveSuffix[i+1:]
+			}
+			if selectorSuffix != "" && selectorSuffix == curveSuffix {
+				curve = ""
+			}
+		}
+		if !match(r.Primitive, a.Primitive) || !match(r.ParameterSet, a.ParameterSetIdentifier) || !match(r.Curve, curve) || !match(r.Mode, a.Mode) {
+			return false, false, false
 		}
 		if r.ParameterSetBelow != nil {
 			size, err := strconv.ParseUint(a.ParameterSetIdentifier, 10, 64)
-			if err != nil || size == 0 || size >= *r.ParameterSetBelow {
-				return false
+			if err != nil || size == 0 {
+				unknown = true
+			} else if size >= *r.ParameterSetBelow {
+				return false, false, false
 			}
 		}
 	}
 	if r.ProtocolType != "" || r.Version != "" || r.VersionBelow != "" {
 		p := asset.Properties.Protocol
-		if p == nil || !match(r.ProtocolType, p.Type) || !match(r.Version, p.Version) {
-			return false
+		if p == nil {
+			p = &cbom.ProtocolProperties{}
 		}
-		if r.VersionBelow != "" && !versionBelow(p.Version, r.VersionBelow) {
-			return false
+		if !match(r.ProtocolType, p.Type) || !match(r.Version, p.Version) {
+			return false, false, false
+		}
+		if r.VersionBelow != "" {
+			if _, ok := numericVersion(p.Version); !ok {
+				unknown = true
+			} else if !versionBelow(p.Version, r.VersionBelow) {
+				return false, false, false
+			}
 		}
 	}
 	if r.MaterialType != "" || r.MinSize != nil || r.MaxSize != nil {
 		material := asset.Properties.RelatedMaterial
-		if material == nil || !match(r.MaterialType, material.Type) {
-			return false
+		if material == nil {
+			material = &cbom.MaterialProperties{}
+		}
+		if !match(r.MaterialType, material.Type) {
+			return false, false, false
 		}
 		if r.MinSize != nil || r.MaxSize != nil {
-			if material.Size == nil || (r.MinSize != nil && *material.Size < *r.MinSize) || (r.MaxSize != nil && *material.Size > *r.MaxSize) {
-				return false
+			if material.Size == nil || *material.Size <= 0 {
+				unknown = true
+			} else if (r.MinSize != nil && *material.Size < *r.MinSize) || (r.MaxSize != nil && *material.Size > *r.MaxSize) {
+				return false, false, false
 			}
 		}
 	}
 	if r.ExpiresWithinDays != nil {
 		cert := asset.Properties.Certificate
 		if cert == nil {
-			return false
+			cert = &cbom.CertificateProperties{}
 		}
 		expiry, err := time.Parse(time.RFC3339, cert.NotValidAfter)
-		if err != nil || expiry.After(now.Add(time.Duration(*r.ExpiresWithinDays)*24*time.Hour)) {
-			return false
+		if err != nil {
+			unknown = true
+		} else if expiry.After(now.Add(time.Duration(*r.ExpiresWithinDays) * 24 * time.Hour)) {
+			return false, false, false
 		}
 	}
-	return true
+	return !unknown, unknown, curveConflict
 }
 
 // Evaluate never treats an unmatched asset as approved; dates are checked now,
@@ -282,7 +330,15 @@ func (p *Policy) Evaluate(asset cbom.Asset, project, cluster, namespace, sbomID 
 	var findings []Finding
 	if p != nil {
 		for _, rule := range p.Rules {
-			if !rule.matches(asset, now) {
+			matched, unknown, curveConflict := rule.matches(asset, now)
+			if unknown && (curveConflict || rule.Action != "allow" || (!rule.Sunset.IsZero() && !now.Before(rule.Sunset))) {
+				reason := "missing or invalid rule selector metadata"
+				if curveConflict {
+					reason = "conflicting curve declarations"
+				}
+				findings = append(findings, Finding{RuleID: rule.ID, Status: "unknown", Reason: reason})
+			}
+			if !matched {
 				continue
 			}
 			status := "allowed"

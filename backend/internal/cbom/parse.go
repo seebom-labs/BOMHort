@@ -37,6 +37,7 @@ type AlgorithmProperties struct {
 	Primitive                string   `json:"primitive"`
 	ParameterSetIdentifier   string   `json:"parameterSetIdentifier"`
 	Curve                    string   `json:"curve"`
+	EllipticCurve            string   `json:"ellipticCurve"`
 	ExecutionEnvironment     string   `json:"executionEnvironment"`
 	ImplementationPlatform   string   `json:"implementationPlatform"`
 	CertificationLevel       []string `json:"certificationLevel"`
@@ -48,30 +49,56 @@ type AlgorithmProperties struct {
 }
 
 type CertificateProperties struct {
-	SubjectName           string `json:"subjectName"`
-	IssuerName            string `json:"issuerName"`
-	NotValidBefore        string `json:"notValidBefore"`
-	NotValidAfter         string `json:"notValidAfter"`
-	SignatureAlgorithmRef string `json:"signatureAlgorithmRef"`
-	SubjectPublicKeyRef   string `json:"subjectPublicKeyRef"`
-	CertificateFormat     string `json:"certificateFormat"`
+	SubjectName                string                      `json:"subjectName"`
+	IssuerName                 string                      `json:"issuerName"`
+	NotValidBefore             string                      `json:"notValidBefore"`
+	NotValidAfter              string                      `json:"notValidAfter"`
+	SignatureAlgorithmRef      string                      `json:"signatureAlgorithmRef"`
+	SubjectPublicKeyRef        string                      `json:"subjectPublicKeyRef"`
+	CertificateFormat          string                      `json:"certificateFormat"`
+	RelatedCryptographicAssets []RelatedCryptographicAsset `json:"relatedCryptographicAssets,omitempty"`
 }
 
 type ProtocolProperties struct {
-	Type                string           `json:"type"`
-	Version             string           `json:"version"`
-	CipherSuites        []CipherSuite    `json:"cipherSuites"`
-	CryptoRefArray      []string         `json:"cryptoRefArray"`
-	IKEv2TransformTypes *IKEv2Transforms `json:"ikev2TransformTypes"`
+	Type                       string                      `json:"type"`
+	Version                    string                      `json:"version"`
+	CipherSuites               []CipherSuite               `json:"cipherSuites"`
+	CryptoRefArray             []string                    `json:"cryptoRefArray"`
+	IKEv2TransformTypes        *IKEv2Transforms            `json:"ikev2TransformTypes"`
+	RelatedCryptographicAssets []RelatedCryptographicAsset `json:"relatedCryptographicAssets,omitempty"`
 }
 
 type IKEv2Transforms struct {
-	Encryption              []string `json:"encr"`
-	PRF                     []string `json:"prf"`
-	Integrity               []string `json:"integ"`
-	KeyExchange             []string `json:"ke"`
-	Authentication          []string `json:"auth"`
-	ExtendedSequenceNumbers *bool    `json:"esn"`
+	Encryption              json.RawMessage `json:"encr"`
+	PRF                     json.RawMessage `json:"prf"`
+	Integrity               json.RawMessage `json:"integ"`
+	KeyExchange             json.RawMessage `json:"ke"`
+	Authentication          json.RawMessage `json:"auth"`
+	ExtendedSequenceNumbers *bool           `json:"esn"`
+}
+
+func (i *IKEv2Transforms) algorithmRefs() []string {
+	var refs []string
+	for _, field := range []json.RawMessage{i.Encryption, i.PRF, i.Integrity, i.KeyExchange, i.Authentication} {
+		var entries []json.RawMessage
+		if err := json.Unmarshal(field, &entries); err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			var ref string
+			if err := json.Unmarshal(entry, &ref); err == nil {
+				refs = append(refs, ref)
+				continue
+			}
+			var transform struct {
+				Algorithm string `json:"algorithm"`
+			}
+			if err := json.Unmarshal(entry, &transform); err == nil {
+				refs = append(refs, transform.Algorithm)
+			}
+		}
+	}
+	return refs
 }
 
 type CipherSuite struct {
@@ -81,13 +108,19 @@ type CipherSuite struct {
 }
 
 type MaterialProperties struct {
-	Type           string            `json:"type"`
-	State          string            `json:"state"`
-	AlgorithmRef   string            `json:"algorithmRef"`
-	Size           *int              `json:"size"`
-	CreationDate   string            `json:"creationDate"`
-	ExpirationDate string            `json:"expirationDate"`
-	SecuredBy      *MaterialSecurity `json:"securedBy"`
+	Type                       string                      `json:"type"`
+	State                      string                      `json:"state"`
+	AlgorithmRef               string                      `json:"algorithmRef"`
+	Size                       *int                        `json:"size"`
+	CreationDate               string                      `json:"creationDate"`
+	ExpirationDate             string                      `json:"expirationDate"`
+	SecuredBy                  *MaterialSecurity           `json:"securedBy"`
+	RelatedCryptographicAssets []RelatedCryptographicAsset `json:"relatedCryptographicAssets,omitempty"`
+}
+
+type RelatedCryptographicAsset struct {
+	Type string `json:"type"`
+	Ref  string `json:"ref"`
 }
 
 type MaterialSecurity struct {
@@ -218,24 +251,23 @@ func Extract(r io.Reader) ([]Asset, error) {
 		var refs []string
 		if cert := source.Properties.Certificate; cert != nil {
 			refs = append(refs, cert.SignatureAlgorithmRef, cert.SubjectPublicKeyRef)
+			refs = appendRelatedCryptographicAssetRefs(refs, cert.RelatedCryptographicAssets)
 		}
 		if material := source.Properties.RelatedMaterial; material != nil {
 			refs = append(refs, material.AlgorithmRef)
+			refs = appendRelatedCryptographicAssetRefs(refs, material.RelatedCryptographicAssets)
 			if material.SecuredBy != nil {
 				refs = append(refs, material.SecuredBy.AlgorithmRef)
 			}
 		}
 		if protocol := source.Properties.Protocol; protocol != nil {
 			refs = append(refs, protocol.CryptoRefArray...)
+			refs = appendRelatedCryptographicAssetRefs(refs, protocol.RelatedCryptographicAssets)
 			for _, suite := range protocol.CipherSuites {
 				refs = append(refs, suite.Algorithms...)
 			}
 			if ike := protocol.IKEv2TransformTypes; ike != nil {
-				refs = append(refs, ike.Encryption...)
-				refs = append(refs, ike.PRF...)
-				refs = append(refs, ike.Integrity...)
-				refs = append(refs, ike.KeyExchange...)
-				refs = append(refs, ike.Authentication...)
+				refs = append(refs, ike.algorithmRefs()...)
 			}
 		}
 		for _, ref := range refs {
@@ -266,4 +298,11 @@ func Extract(r io.Reader) ([]Asset, error) {
 		}
 	}
 	return assets, nil
+}
+
+func appendRelatedCryptographicAssetRefs(refs []string, related []RelatedCryptographicAsset) []string {
+	for _, asset := range related {
+		refs = append(refs, asset.Ref)
+	}
+	return refs
 }

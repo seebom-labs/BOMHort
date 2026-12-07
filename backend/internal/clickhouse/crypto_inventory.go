@@ -56,13 +56,14 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 		}
 		name := `upperUTF8(replaceRegexpAll(a.name, '[-_ ]', ''))`
 		curve := `upperUTF8(replaceRegexpAll(JSONExtractString(a.asset_json, 'properties', 'algorithmProperties', 'curve'), '[-_ ]', ''))`
+		ellipticCurve := `upperUTF8(replaceRegexpAll(replaceRegexpAll(JSONExtractString(a.asset_json, 'properties', 'algorithmProperties', 'ellipticCurve'), '^.*/', ''), '[-_ ]', ''))`
 		switch kind {
 		case cbom.Unknown:
-			from += ` AND NOT (a.asset_type = 'algorithm' AND (has(?, ` + name + `) OR has(?, ` + curve + `)))`
-			args = append(args, cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves())
+			from += ` AND NOT (a.asset_type = 'algorithm' AND (has(?, ` + name + `) OR has(?, ` + curve + `) OR has(?, ` + ellipticCurve + `)))`
+			args = append(args, cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves())
 		case cbom.QuantumVulnerable:
-			from += ` AND a.asset_type = 'algorithm' AND (has(?, ` + name + `) OR (NOT has(?, ` + name + `) AND has(?, ` + curve + `)))`
-			args = append(args, cbom.KnownNames(kind), cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves())
+			from += ` AND a.asset_type = 'algorithm' AND ` + cryptoVulnerablePredicate(name, curve, ellipticCurve)
+			args = append(args, cbom.KnownNames(kind), cbom.KnownNames(cbom.Unknown), cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves())
 		default:
 			from += ` AND a.asset_type = 'algorithm' AND has(?, ` + name + `)`
 			args = append(args, cbom.KnownNames(kind))
@@ -80,6 +81,10 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 		args = append(args, filters.Cluster, filters.Cluster, filters.Namespace, filters.Namespace, filters.Tag, filters.Tag)
 	}
 	return from, args, nil
+}
+
+func cryptoVulnerablePredicate(name, curve, ellipticCurve string) string {
+	return `(has(?, ` + name + `) OR (NOT has(?, ` + name + `) AND NOT has(?, ` + name + `) AND (has(?, ` + curve + `) OR has(?, ` + ellipticCurve + `))))`
 }
 
 const cryptoInventorySelect = `SELECT d.project_name, d.document_version, toString(d.sbom_id),

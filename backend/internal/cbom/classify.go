@@ -68,10 +68,18 @@ func Classify(asset Asset) QuantumClass {
 			}
 		}
 		if asset.Properties.Algorithm != nil {
-			curve := normalizeName(asset.Properties.Algorithm.Curve)
-			for _, known := range vulnerableCurves {
-				if curve == known {
-					return QuantumVulnerable
+			ellipticCurve := asset.Properties.Algorithm.EllipticCurve
+			if slash := strings.LastIndex(ellipticCurve, "/"); slash >= 0 {
+				ellipticCurve = ellipticCurve[slash+1:]
+			}
+			for _, curve := range []string{
+				normalizeName(asset.Properties.Algorithm.Curve),
+				normalizeName(ellipticCurve),
+			} {
+				for _, known := range vulnerableCurves {
+					if curve == known {
+						return QuantumVulnerable
+					}
 				}
 			}
 		}

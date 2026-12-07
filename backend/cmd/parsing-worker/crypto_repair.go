@@ -133,6 +133,7 @@ func makeCryptoRepairRecord(ctx context.Context, db cryptoRepairDB, cfg *config.
 	if err != nil {
 		return nil, err
 	}
+	parsed.SBOM.CreationDate = document.CreationDate
 	score, flags := sbom.EvaluateQualityAt(&parsed.SBOM, &parsed.Packages, document.IngestedAt)
 	record := &clickhouse.CryptoRepairRecord{
 		RepairID: uuid.New(), DatabaseID: databaseID, SBOMID: candidate.ID, Packages: corrected, Licenses: licenses, Quality: score, Flags: flags,

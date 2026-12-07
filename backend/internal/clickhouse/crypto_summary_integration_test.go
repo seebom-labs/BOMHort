@@ -31,6 +31,7 @@ func TestCryptoSummaryMatchesInventoryIntegration(t *testing.T) {
 		{Name: "custom", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256"}}},
 		{Name: "ECDSA-secp224r1", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "secp224r1"}}},
 		{Name: "unclassified", Properties: cbom.CryptoProperties{AssetType: "certificate"}},
+		{Name: "curve-1.7", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{EllipticCurve: "nist/P-256"}}},
 	}
 	if err := c.InsertCrypto(ctx, id, now, "prod", "ns", name, assets); err != nil {
 		t.Fatal(err)
@@ -40,10 +41,10 @@ func TestCryptoSummaryMatchesInventoryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Total != 7 || summary.QuantumVulnerable != 3 || summary.QuantumReduced != 1 || summary.PostQuantum != 1 || summary.Hybrid != 1 || summary.Unknown != 1 {
+	if summary.Total != 8 || summary.QuantumVulnerable != 4 || summary.QuantumReduced != 1 || summary.PostQuantum != 1 || summary.Hybrid != 1 || summary.Unknown != 1 {
 		t.Fatalf("summary: %+v", summary)
 	}
-	if len(summary.Primitives) != 2 || summary.Primitives[0].Primitive != "(unspecified)" || summary.Primitives[0].Count != 5 || summary.Primitives[1].Primitive != "signature" || summary.Primitives[1].Count != 1 {
+	if len(summary.Primitives) != 2 || summary.Primitives[0].Primitive != "(unspecified)" || summary.Primitives[0].Count != 6 || summary.Primitives[1].Primitive != "signature" || summary.Primitives[1].Count != 1 {
 		t.Fatalf("primitives: %+v", summary.Primitives)
 	}
 	for class, want := range map[string]uint64{

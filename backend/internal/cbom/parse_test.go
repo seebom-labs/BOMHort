@@ -96,12 +96,46 @@ func TestExtractCryptoPropertyReferences(t *testing.T) {
 	}
 }
 
+func TestExtractCycloneDX17CryptoProperties(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","specVersion":"1.7","components":[
+	  {"type":"cryptographic-asset","bom-ref":"alg","name":"custom","cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"primitive":"key-agree","ellipticCurve":"nist/P-256"}}},
+	  {"type":"cryptographic-asset","bom-ref":"protocol","name":"IKE","cryptoProperties":{"assetType":"protocol","protocolProperties":{"ikev2TransformTypes":{"encr":[{"name":"ENCR_AES_GCM_16","keyLength":256,"algorithm":"alg"}],"prf":[{"name":"PRF_HMAC_SHA2_256","algorithm":"alg"}],"integ":[{"name":"AUTH_HMAC_SHA2_256_128","algorithm":"alg"}],"ke":[{"group":31,"algorithm":"alg"}],"auth":[{"name":"RSA_SIG","algorithm":"alg"}],"esn":true},"relatedCryptographicAssets":[{"type":"algorithm","ref":"alg"}]}}},
+	  {"type":"cryptographic-asset","bom-ref":"cert","name":"certificate","cryptoProperties":{"assetType":"certificate","certificateProperties":{"relatedCryptographicAssets":[{"type":"publicKey","ref":"alg"}]}}},
+	  {"type":"cryptographic-asset","bom-ref":"key","name":"key","cryptoProperties":{"assetType":"related-crypto-material","relatedCryptoMaterialProperties":{"relatedCryptographicAssets":[{"type":"algorithm","ref":"alg"}]}}}
+	]}`
+	assets, err := Extract(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if curve := assets[0].Properties.Algorithm.EllipticCurve; curve != "nist/P-256" {
+		t.Fatalf("elliptic curve = %q", curve)
+	}
+	if got, want := assets[0].UsedByRefs, []string{"protocol", "cert", "key"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("related references = %v, want %v", got, want)
+	}
+	encoded, err := json.Marshal(assets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		`"ellipticCurve":"nist/P-256"`,
+		`"keyLength":256`,
+		`"group":31`,
+		`"name":"ENCR_AES_GCM_16"`,
+		`"relatedCryptographicAssets":[{"type":"algorithm","ref":"alg"}]`,
+	} {
+		if !strings.Contains(string(encoded), field) {
+			t.Errorf("extracted metadata does not contain %s: %s", field, encoded)
+		}
+	}
+}
+
 func TestExtractIgnoresAmbiguousReferences(t *testing.T) {
 	input := `{"bomFormat":"CycloneDX","components":[
 	  {"type":"cryptographic-asset","bom-ref":"dup","name":"RSA"},
 	  {"type":"library","bom-ref":"dup","name":"library"},
 	  {"type":"cryptographic-asset","bom-ref":"unique","name":"ECDSA"},
-	  {"type":"cryptographic-asset","bom-ref":"source","name":"cert","cryptoProperties":{"certificateProperties":{"signatureAlgorithmRef":"dup"}}}
+	  {"type":"cryptographic-asset","bom-ref":"source","name":"cert","cryptoProperties":{"certificateProperties":{"signatureAlgorithmRef":"dup","relatedCryptographicAssets":[{"type":"algorithm","ref":"dup"}]}}}
 	],"dependencies":[{"ref":"source","dependsOn":["dup","unique","unique"]},{"ref":"dup","dependsOn":["unique"]}]}`
 	assets, err := Extract(strings.NewReader(input))
 	if err != nil {

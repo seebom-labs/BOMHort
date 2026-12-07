@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestCryptoRepairVerifiedSourceIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := uuid.New()
-	now := time.Now().UTC().Truncate(time.Second)
+	now := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
 	p := &models.SBOMPackages{SBOMID: id, IngestedAt: now, SourceFile: "source.json",
 		PackageSPDXIDs: []string{"lib", "rsa"}, PackageNames: []string{"lib", "RSA"},
 		PackageVersions: []string{"1", ""}, PackagePURLs: []string{"pkg:generic/lib@1", ""},
@@ -65,6 +66,13 @@ func TestCryptoRepairVerifiedSourceIntegration(t *testing.T) {
 	journalDir := t.TempDir()
 	if err := runCryptoRepair(ctx, c, cfg, nil, nil, journalDir); err != nil {
 		t.Fatal(err)
+	}
+	var qualityFlags []string
+	if err := c.Conn.QueryRow(ctx, "SELECT quality_flags FROM sboms FINAL WHERE sbom_id = ?", id).Scan(&qualityFlags); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(qualityFlags, "future-timestamp") {
+		t.Fatalf("repair invented a future timestamp: %v", qualityFlags)
 	}
 	repaired, err := c.CryptoBackfillPackages(ctx, id)
 	if err != nil || len(repaired.PackageNames) != 1 || repaired.PackageNames[0] != "lib" ||

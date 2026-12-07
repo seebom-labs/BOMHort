@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -11,6 +12,9 @@ import (
 )
 
 func TestCryptoRepairIntegration(t *testing.T) {
+	if os.Getenv("CLICKHOUSE_HOST") != "" && (os.Getenv("CLICKHOUSE_DATABASE") != "bomhort_crypto_test" || os.Getenv("CLICKHOUSE_CRYPTO_REPAIR_DISPOSABLE") != "1") {
+		t.Fatal("repair integration requires disposable CLICKHOUSE_DATABASE=bomhort_crypto_test and CLICKHOUSE_CRYPTO_REPAIR_DISPOSABLE=1")
+	}
 	c := testClient(t)
 	ctx := context.Background()
 	id := uuid.New()
@@ -68,6 +72,14 @@ func TestCryptoRepairIntegration(t *testing.T) {
 	if err := c.Conn.Exec(ctx, "RENAME TABLE vulnerabilities TO crypto_repair_test_vulnerabilities"); err != nil {
 		t.Fatal(err)
 	}
+	renamed := true
+	t.Cleanup(func() {
+		if renamed {
+			if err := c.Conn.Exec(context.Background(), "RENAME TABLE crypto_repair_test_vulnerabilities TO vulnerabilities"); err != nil {
+				t.Errorf("restore vulnerabilities: %v", err)
+			}
+		}
+	})
 	if err := c.ApplyCryptoRepair(ctx, record); err == nil {
 		t.Fatal("repair should fail after partial mutations when vulnerabilities is unavailable")
 	}
@@ -78,6 +90,7 @@ func TestCryptoRepairIntegration(t *testing.T) {
 	if err := c.Conn.Exec(ctx, "RENAME TABLE crypto_repair_test_vulnerabilities TO vulnerabilities"); err != nil {
 		t.Fatal(err)
 	}
+	renamed = false
 	for i := 0; i < 2; i++ {
 		if err := c.ApplyCryptoRepair(ctx, record); err != nil {
 			t.Fatalf("replay %d: %v", i, err)

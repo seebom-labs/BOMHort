@@ -30,12 +30,13 @@ func (c *Client) QueryCryptoSummary(ctx context.Context, filters CryptoInventory
 	}
 	name := `upperUTF8(replaceRegexpAll(a.name, '[-_ ]', ''))`
 	curve := `upperUTF8(replaceRegexpAll(JSONExtractString(a.asset_json, 'properties', 'algorithmProperties', 'curve'), '[-_ ]', ''))`
+	ellipticCurve := `upperUTF8(replaceRegexpAll(replaceRegexpAll(JSONExtractString(a.asset_json, 'properties', 'algorithmProperties', 'ellipticCurve'), '^.*/', ''), '[-_ ]', ''))`
 	selectSQL := `SELECT count(),
-		countIf(a.asset_type = 'algorithm' AND (has(?, ` + name + `) OR (NOT has(?, ` + name + `) AND has(?, ` + curve + `)))),
+		countIf(a.asset_type = 'algorithm' AND ` + cryptoVulnerablePredicate(name, curve, ellipticCurve) + `),
 		countIf(a.asset_type = 'algorithm' AND has(?, ` + name + `)),
 		countIf(a.asset_type = 'algorithm' AND has(?, ` + name + `)),
 		countIf(a.asset_type = 'algorithm' AND has(?, ` + name + `))`
-	params := []any{cbom.KnownNames(cbom.QuantumVulnerable), cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(),
+	params := []any{cbom.KnownNames(cbom.QuantumVulnerable), cbom.KnownNames(cbom.Unknown), cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves(),
 		cbom.KnownNames(cbom.QuantumReduced), cbom.KnownNames(cbom.PostQuantum), cbom.KnownNames(cbom.Hybrid)}
 	params = append(params, args...)
 	var result CryptoSummary

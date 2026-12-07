@@ -49,6 +49,7 @@ func TestClassifyCurve(t *testing.T) {
 		{"custom", "algorithm", "P-256", QuantumVulnerable},
 		{"custom", "algorithm", "secp224r1", QuantumVulnerable},
 		{"custom", "algorithm", "unknown", Unknown},
+		{"custom", "algorithm", "other/secp256r1", Unknown},
 		{"custom", "protocol", "P-256", Unknown},
 		{"ML-KEM-768", "algorithm", "P-256", PostQuantum},
 	}
@@ -58,6 +59,28 @@ func TestClassifyCurve(t *testing.T) {
 		}}
 		if got := Classify(asset); got != tt.want {
 			t.Errorf("%s/%s/%s: got %q, want %q", tt.name, tt.assetType, tt.curve, got, tt.want)
+		}
+	}
+}
+
+func TestClassifyEllipticCurve(t *testing.T) {
+	tests := []struct {
+		name, assetType, ellipticCurve string
+		want                           QuantumClass
+	}{
+		{"custom", "algorithm", "nist/P-256", QuantumVulnerable},
+		{"custom", "algorithm", "secg/secp384r1", QuantumVulnerable},
+		{"custom", "algorithm", "other/Curve25519", QuantumVulnerable},
+		{"ML-KEM-768", "algorithm", "nist/P-256", PostQuantum},
+		{"custom", "algorithm", "other/BLS12-381", Unknown},
+		{"custom", "protocol", "nist/P-256", Unknown},
+	}
+	for _, tt := range tests {
+		asset := Asset{Name: tt.name, Properties: CryptoProperties{
+			AssetType: tt.assetType, Algorithm: &AlgorithmProperties{EllipticCurve: tt.ellipticCurve},
+		}}
+		if got := Classify(asset); got != tt.want {
+			t.Errorf("%s/%s/%s: got %q, want %q", tt.name, tt.assetType, tt.ellipticCurve, got, tt.want)
 		}
 	}
 }

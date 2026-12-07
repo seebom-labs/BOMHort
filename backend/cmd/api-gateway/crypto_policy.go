@@ -112,7 +112,7 @@ func cryptoPolicyReportHandler(stream func(context.Context, clickhouse.CryptoInv
 		writer := csv.NewWriter(w)
 		if err := writer.Write([]string{"project", "version", "sbom_id", "source_file", "cluster", "namespace", "asset_ref", "name", "asset_type", "rule_id", "status", "reason", "sunset"}); err != nil {
 			log.Printf("WARNING: crypto policy report: %v", err)
-			return
+			panic(http.ErrAbortHandler)
 		}
 		now, count := time.Now().UTC(), 0
 		for rows.Next() {
@@ -124,24 +124,26 @@ func cryptoPolicyReportHandler(stream func(context.Context, clickhouse.CryptoInv
 				}
 				if err := writer.Write(record); err != nil {
 					log.Printf("WARNING: crypto policy report: %v", err)
-					return
+					panic(http.ErrAbortHandler)
 				}
 				count++
 				if count%csvFlushEvery == 0 {
 					writer.Flush()
 					if err := writer.Error(); err != nil {
 						log.Printf("WARNING: crypto policy report: %v", err)
-						return
+						panic(http.ErrAbortHandler)
 					}
 				}
 			}
 		}
+		if err := rows.Err(); err != nil {
+			log.Printf("ERROR: crypto policy report truncated after %d rows: %v", count, err)
+			panic(http.ErrAbortHandler)
+		}
 		writer.Flush()
 		if err := writer.Error(); err != nil {
 			log.Printf("WARNING: crypto policy report: %v", err)
-		}
-		if err := rows.Err(); err != nil {
-			log.Printf("ERROR: crypto policy report truncated after %d rows: %v", count, err)
+			panic(http.ErrAbortHandler)
 		}
 	}
 }

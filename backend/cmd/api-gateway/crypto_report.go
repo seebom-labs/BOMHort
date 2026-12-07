@@ -54,7 +54,7 @@ func cryptoCSVHandler(stream func(context.Context, clickhouse.CryptoInventoryFil
 		}
 		if err := writer.Write(header); err != nil {
 			log.Printf("WARNING: crypto inventory report: %v", err)
-			return
+			panic(http.ErrAbortHandler)
 		}
 		count := 0
 		for rows.Next() {
@@ -87,23 +87,25 @@ func cryptoCSVHandler(stream func(context.Context, clickhouse.CryptoInventoryFil
 			}
 			if err := writer.Write(record); err != nil {
 				log.Printf("WARNING: crypto inventory report: %v", err)
-				return
+				panic(http.ErrAbortHandler)
 			}
 			count++
 			if count%csvFlushEvery == 0 {
 				writer.Flush()
 				if err := writer.Error(); err != nil {
 					log.Printf("WARNING: crypto inventory report: %v", err)
-					return
+					panic(http.ErrAbortHandler)
 				}
 			}
+		}
+		if err := rows.Err(); err != nil {
+			log.Printf("ERROR: crypto inventory report truncated after %d rows: %v", count, err)
+			panic(http.ErrAbortHandler)
 		}
 		writer.Flush()
 		if err := writer.Error(); err != nil {
 			log.Printf("WARNING: crypto inventory report: %v", err)
-		}
-		if err := rows.Err(); err != nil {
-			log.Printf("ERROR: crypto inventory report truncated after %d rows: %v", count, err)
+			panic(http.ErrAbortHandler)
 		}
 	}
 }
