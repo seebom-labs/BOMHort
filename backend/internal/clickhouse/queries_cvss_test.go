@@ -70,12 +70,33 @@ func TestProjectVulnerabilitiesQueryCVSSOptions(t *testing.T) {
 	}
 }
 
-// TestCVSSBackfillQueryCoversAllInsertColumns ensures
-// QueryVulnerabilitiesNeedingCVSSBackfillPage selects the exact 27 columns
-// (including reachability evidence, advisory metadata, and ownership) that
-// InsertVulnerabilities writes, so re-inserting backfilled rows never drops a
-// column.
-func TestCVSSBackfillQueryCoversAllInsertColumns(t *testing.T) {
+func extractSelectCols(sql string) []string {
+	upper := strings.ToUpper(sql)
+	selIdx := strings.Index(upper, "SELECT") + len("SELECT")
+	fromIdx := strings.Index(upper, "FROM VULNERABILITIES")
+	var cols []string
+	for _, part := range strings.Split(sql[selIdx:fromIdx], ",") {
+		if col := strings.TrimSpace(part); col != "" {
+			cols = append(cols, col)
+		}
+	}
+	return cols
+}
+
+func normalizeSQLWhitespace(sql string) string {
+	return strings.Join(strings.Fields(sql), " ")
+}
+
+// TestCVSSBackfillQueriesContract verifies the two-phase CVSS backfill SQL:
+//  1. QueryCVSSBackfillKeysPage selects ONLY (sbom_id, vuln_id, purl), never
+//     touches osv_json, filters on (cvss_score = 0 OR cvss_version = '4.0'),
+//     advances with strict `(sbom_id, vuln_id, purl) > (?, ?, ?)` (never `>=`),
+//     orders by `sbom_id, vuln_id, purl`, and enforces `LIMIT ?`.
+//  2. QueryVulnerabilitiesByKeys selects the exact 27 columns that
+//     InsertVulnerabilities writes (preserving reachability evidence, advisory
+//     metadata, and ownership) and filters by `(sbom_id, vuln_id, purl) IN (?)`
+//     and `osv_json != ”`.
+func TestCVSSBackfillQueriesContract(t *testing.T) {
 	fset := token.NewFileSet()
 
 	insertFile, err := parser.ParseFile(fset, "insert.go", nil, 0)
@@ -116,39 +137,90 @@ func TestCVSSBackfillQueryCoversAllInsertColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse queries_refresh.go: %v", err)
 	}
-	var selectCols []string
+
+	var (
+		keySQLs []string
+		rowSQLs []string
+	)
 	ast.Inspect(refreshFile, func(n ast.Node) bool {
 		fn, ok := n.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "QueryVulnerabilitiesNeedingCVSSBackfillPage" {
+		if !ok {
 			return true
 		}
-		ast.Inspect(fn.Body, func(inner ast.Node) bool {
-			lit, ok := inner.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			sql, err := strconv.Unquote(lit.Value)
-			if err != nil || !strings.Contains(sql, "FROM vulnerabilities FINAL") {
-				return true
-			}
-			upper := strings.ToUpper(sql)
-			selIdx := strings.Index(upper, "SELECT") + len("SELECT")
-			fromIdx := strings.Index(upper, "FROM VULNERABILITIES")
-			for _, part := range strings.Split(sql[selIdx:fromIdx], ",") {
-				if col := strings.TrimSpace(part); col != "" {
-					selectCols = append(selectCols, col)
+		switch fn.Name.Name {
+		case "QueryCVSSBackfillKeysPage":
+			ast.Inspect(fn.Body, func(inner ast.Node) bool {
+				lit, ok := inner.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
 				}
-			}
-			return false
-		})
+				if sql, err := strconv.Unquote(lit.Value); err == nil && strings.Contains(sql, "FROM vulnerabilities FINAL") {
+					keySQLs = append(keySQLs, sql)
+				}
+				return true
+			})
+		case "QueryVulnerabilitiesByKeys":
+			ast.Inspect(fn.Body, func(inner ast.Node) bool {
+				lit, ok := inner.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				if sql, err := strconv.Unquote(lit.Value); err == nil && strings.Contains(sql, "FROM vulnerabilities FINAL") {
+					rowSQLs = append(rowSQLs, sql)
+				}
+				return true
+			})
+		}
 		return false
 	})
+
+	if len(keySQLs) != 2 {
+		t.Fatalf("expected 2 SQL queries (initial + cursor) in QueryCVSSBackfillKeysPage, got %d", len(keySQLs))
+	}
+	wantKeyCols := []string{"sbom_id", "vuln_id", "purl"}
+	sawStrictCursor := false
+	for i, raw := range keySQLs {
+		norm := normalizeSQLWhitespace(raw)
+		if strings.Contains(strings.ToLower(norm), "osv_json") {
+			t.Errorf("QueryCVSSBackfillKeysPage SQL[%d] MUST NOT touch osv_json:\n%s", i, raw)
+		}
+		if gotCols := extractSelectCols(raw); !slices.Equal(gotCols, wantKeyCols) {
+			t.Errorf("QueryCVSSBackfillKeysPage SQL[%d] columns = %v, want %v", i, gotCols, wantKeyCols)
+		}
+		if !strings.Contains(norm, "cvss_score = 0 OR cvss_version = '4.0'") {
+			t.Errorf("QueryCVSSBackfillKeysPage SQL[%d] missing `(cvss_score = 0 OR cvss_version = '4.0')`:\n%s", i, raw)
+		}
+		if !strings.Contains(norm, "ORDER BY sbom_id, vuln_id, purl") {
+			t.Errorf("QueryCVSSBackfillKeysPage SQL[%d] missing `ORDER BY sbom_id, vuln_id, purl`:\n%s", i, raw)
+		}
+		if !strings.Contains(norm, "LIMIT ?") {
+			t.Errorf("QueryCVSSBackfillKeysPage SQL[%d] missing `LIMIT ?`:\n%s", i, raw)
+		}
+		if strings.Contains(norm, "(sbom_id, vuln_id, purl) >=") {
+			t.Errorf("QueryCVSSBackfillKeysPage SQL[%d] uses >= instead of strict >:\n%s", i, raw)
+		}
+		if strings.Contains(norm, "AND (sbom_id, vuln_id, purl) > (?, ?, ?)") {
+			sawStrictCursor = true
+		}
+	}
+	if !sawStrictCursor {
+		t.Errorf("QueryCVSSBackfillKeysPage missing `AND (sbom_id, vuln_id, purl) > (?, ?, ?)` cursor branch")
+	}
+
+	if len(rowSQLs) != 1 {
+		t.Fatalf("expected 1 SQL query in QueryVulnerabilitiesByKeys, got %d", len(rowSQLs))
+	}
+	selectCols := extractSelectCols(rowSQLs[0])
 	if !slices.Equal(selectCols, insertCols) {
-		t.Fatalf("backfill SELECT columns != InsertVulnerabilities columns:\nselect: %v\ninsert: %v", selectCols, insertCols)
+		t.Fatalf("QueryVulnerabilitiesByKeys SELECT columns != InsertVulnerabilities columns:\nselect: %v\ninsert: %v", selectCols, insertCols)
 	}
 	for _, mustHave := range []string{"reachability", "evidence_source", "evidence_ref", "evidence_at"} {
 		if !slices.Contains(selectCols, mustHave) {
-			t.Errorf("backfill SELECT missing %q", mustHave)
+			t.Errorf("QueryVulnerabilitiesByKeys SELECT missing %q", mustHave)
 		}
+	}
+	rowNorm := normalizeSQLWhitespace(rowSQLs[0])
+	if !strings.Contains(rowNorm, "WHERE (sbom_id, vuln_id, purl) IN (?) AND osv_json != ''") {
+		t.Errorf("QueryVulnerabilitiesByKeys unexpected WHERE clause:\n%s", rowSQLs[0])
 	}
 }
