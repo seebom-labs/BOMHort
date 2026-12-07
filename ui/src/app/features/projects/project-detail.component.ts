@@ -204,6 +204,12 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
             <span class="kpi-value">{{ inEveryVersion | number }}</span>
             <span class="kpi-label">Vulns in every document</span>
           </div>
+          <a class="kpi-card warn" *ngIf="(detail.overdue_count ?? 0) > 0 || (detail.due_within_7d_count ?? 0) > 0"
+             [routerLink]="['/vulnerabilities']" [queryParams]="{ status: 'overdue', project: detail.project_name }"
+             title="Findings past their policy-derived SLA target date">
+            <span class="kpi-value">{{ (detail.overdue_count ?? 0) | number }}</span>
+            <span class="kpi-label">Overdue SLA</span>
+          </a>
         </div>
 
         <div class="charts-row">
@@ -491,6 +497,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
     .kpi-label { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
     .kpi-card.warn .kpi-value { color: var(--severity-critical); }
     .kpi-card.ok .kpi-value { color: var(--status-success); }
+    a.kpi-card { text-decoration: none; }
     .charts-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
     .charts-row.two-col { grid-template-columns: repeat(2, 1fr); }
     .chart-card.wide { grid-column: 1 / -1; }

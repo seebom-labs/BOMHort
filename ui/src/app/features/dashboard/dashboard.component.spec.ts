@@ -136,4 +136,21 @@ describe('DashboardComponent', () => {
     expect(failed.nativeElement.querySelectorAll('.crypto-metric').length).toBe(0);
     failed.destroy();
   });
+
+  it('shows overdue SLA KPI card when overdue or due-soon findings exist', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({
+      total_sboms: 1, total_packages: 10, total_vulnerabilities: 3, effective_vulnerabilities: 3,
+      suppressed_by_vex: 0, critical_vulns: 1, high_vulns: 2, medium_vulns: 0, low_vulns: 0,
+      exempted_packages: 0, total_vex_statements: 0, license_breakdown: {},
+      overdue_count: 2, due_within_7d_count: 1,
+    } as unknown as DashboardStats));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('a.kpi-card.warn[href]') as HTMLAnchorElement;
+    expect(link).toBeTruthy();
+    expect(link.getAttribute('href')).toContain('/vulnerabilities?status=overdue');
+    expect(link.textContent).toContain('2');
+    expect(link.textContent).toContain('1 due in 7d');
+  });
 });

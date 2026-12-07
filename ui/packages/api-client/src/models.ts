@@ -232,6 +232,8 @@ export interface DashboardStats {
   archived_repos_count?: number;
   low_quality_sboms?: number;
   average_quality_score?: number;
+  overdue_count?: number;
+  due_within_7d_count?: number;
 }
 
 export interface ArchivedPackageInfo {
@@ -398,6 +400,32 @@ export interface VulnerabilityListItem {
   exploits?: ExploitRef[];
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
+  /** Remediation SLA fields derived at query time (#411). */
+  remediation_status?: RemediationStatus;
+  due_date?: string;
+  days_remaining?: number;
+}
+
+export type RemediationStatus =
+  | 'open'
+  | 'in_progress'
+  | 'mitigated'
+  | 'fixed'
+  | 'not_affected'
+  | 'overdue';
+
+export interface RemediationPolicy {
+  description?: string;
+  sla_days: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+  };
+  kev_overrides_sla: boolean;
+  clock_starts_at: string;
+  paused_by_vex_status: string[];
+  under_investigation_grace_days: number;
 }
 
 /** One image item in the container images list (#457). */
@@ -573,6 +601,8 @@ export interface SBOMDetail {
   high_vulns: number;
   medium_vulns: number;
   low_vulns: number;
+  overdue_count?: number;
+  due_within_7d_count?: number;
   scope_breakdown?: ScopeBreakdown;
   /** Quality evaluation score (0-100) and deduction flags (#537). */
   quality_score?: number;
@@ -834,6 +864,8 @@ export interface ProjectDetail {
   high_vulns: number;
   medium_vulns: number;
   low_vulns: number;
+  overdue_count?: number;
+  due_within_7d_count?: number;
   scope_breakdown?: ScopeBreakdown;
 
   latest_ingested?: string;
@@ -987,6 +1019,7 @@ export interface VulnListFilter extends OwnerFilter {
   source?: 'private' | 'osv' | string;
   min_cvss?: number;
   sort?: 'severity' | 'cvss_score' | '';
+  status?: RemediationStatus | '';
 }
 
 export interface ClusterListItem {
