@@ -176,6 +176,10 @@ func (c *Client) QueryTrend(ctx context.Context, f VulnFilter, starts []time.Tim
 		if err := rows.Scan(&id, &tc.severity, &tc.discovered, &tc.suppressedAt, &tc.n); err != nil {
 			return nil, fmt.Errorf("failed to scan trend findings: %w", err)
 		}
+		// The query sends DateTime 0 (1970-01-01) for "not suppressed".
+		if tc.suppressedAt.Unix() == 0 {
+			tc.suppressedAt = time.Time{}
+		}
 		counts[id] = append(counts[id], tc)
 	}
 	if err := rows.Err(); err != nil {
