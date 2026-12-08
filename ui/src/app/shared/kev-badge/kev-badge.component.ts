@@ -67,12 +67,12 @@ export function kevTooltip(info: KevInfo | null | undefined): string {
       letter-spacing: 0.03em;
       white-space: nowrap;
       vertical-align: middle;
-      background: #dc2626;
-      color: #ffffff;
+      background: var(--severity-critical, #dc2626);
+      color: var(--surface, #ffffff);
     }
     .kev-badge.kev-ransomware {
-      background: #991b1b;
-      box-shadow: inset 0 0 0 1px #fca5a5;
+      background: color-mix(in srgb, var(--severity-critical, #dc2626) 80%, #000000);
+      box-shadow: inset 0 0 0 1px var(--severity-critical-bg, #fca5a5);
     }
   `],
 })
