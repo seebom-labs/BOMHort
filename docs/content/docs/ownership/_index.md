@@ -154,6 +154,10 @@ is a document count, not a count of distinct versions. Expansion groups the
 first page of documents; use **show all** if more exist. Matching project and
 version do not establish that documents describe the same artifact.
 Every project page names its parent and its subprojects.
+The project page's **Documents** tab also groups loaded documents by recorded
+version. It loads more documents on demand, retaining separate document links
+and grouping later pages with earlier ones. Missing versions are shown as
+unrecorded, not inferred.
 
 The document list includes SBOMs and documents inspected for cryptographic
 assets. **Crypto not inspected** means no inspection is recorded, while

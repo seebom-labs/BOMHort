@@ -6,11 +6,7 @@ import { takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
 import { SBOMListItem, ProjectListItem } from '../../core/api.models';
 import { CryptoStatusComponent } from './crypto-status.component';
-
-interface DocumentVersionGroup {
-  version: string;
-  documents: SBOMListItem[];
-}
+import { DocumentVersionGroup, groupDocumentsByVersion } from './document-groups';
 
 /**
  * The aggregated half of the SBOM Explorer (#58): one expandable row per
@@ -240,13 +236,7 @@ export class ProjectGroupListComponent implements OnDestroy {
       .subscribe({
         next: (response) => {
           this.versions.set(project, response.data);
-          const groups = new Map<string, SBOMListItem[]>();
-          for (const document of response.data) {
-            const version = document.document_version || '';
-            if (!groups.has(version)) groups.set(version, []);
-            groups.get(version)!.push(document);
-          }
-          this.documentGroups.set(project, Array.from(groups, ([version, documents]) => ({ version, documents })));
+          this.documentGroups.set(project, groupDocumentsByVersion(response.data));
           this.versionTotals.set(project, response.total);
           this.versionsLoading.delete(project);
           this.cdr.markForCheck();
