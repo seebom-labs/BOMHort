@@ -28,15 +28,17 @@ var wellKnownGoModules = map[string][2]string{
 	"golang.org/x/xerrors": {"golang", "xerrors"},
 	"golang.org/x/vuln":    {"golang", "vuln"},
 
-	// gopkg.in/* and go.yaml.in/* → various GitHub repos
+	// gopkg.in/* → various GitHub repos
 	"gopkg.in/yaml.v2":                 {"go-yaml", "yaml"},
 	"gopkg.in/yaml.v3":                 {"go-yaml", "yaml"},
-	"go.yaml.in/yaml":                  {"go-yaml", "yaml"},
 	"gopkg.in/inf.v0":                  {"go-inf", "inf"},
 	"gopkg.in/check.v1":                {"go-check", "check"},
 	"gopkg.in/natefinch/lumberjack.v2": {"natefinch", "lumberjack"},
 	"gopkg.in/tomb.v1":                 {"go-tomb", "tomb"},
 	"gopkg.in/square/go-jose.v2":       {"square", "go-jose"},
+
+	// go.yaml.in/* → yaml/* (active repository; gopkg.in/yaml.v2 and .v3 stay on archived go-yaml/yaml)
+	"go.yaml.in/yaml": {"yaml", "go-yaml"},
 
 	// Other well-known Go modules
 	"google.golang.org/grpc":            {"grpc", "grpc-go"},
