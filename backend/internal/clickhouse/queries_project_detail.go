@@ -322,7 +322,7 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 				argMax(v.summary, v.discovered_at)       AS summary,
 				argMax(v.fixed_version, v.discovered_at) AS fixed_version,
 				argMax(v.source_file, v.discovered_at)   AS source_file,
-				max(v.discovered_at)                     AS discovered_at,
+				min(v.discovered_at)                     AS discovered_at,
 				uniqExact(v.sbom_id)                     AS affected_sboms,
 				min(v.dependency_depth)                  AS dependency_depth,
 				groupUniqArrayArray(v.aliases)           AS aliases,

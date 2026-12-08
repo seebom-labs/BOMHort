@@ -90,7 +90,7 @@ func ApplyToItem(p Policy, item *dto.VulnerabilityListItem, now time.Time) {
 	}
 	discovered, _ := parseTimestamp(item.DiscoveredAt)
 	res := Evaluate(p, item.Severity, item.VEXStatus, item.VEXActionStatement, discovered, now)
-	item.RemediationStatus = res.Status
+	item.SLAStatus = res.Status
 	item.DueDate = res.DueDate
 	item.DaysRemaining = res.DaysRemaining
 }

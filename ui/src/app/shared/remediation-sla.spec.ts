@@ -21,9 +21,9 @@ describe('remediation-sla helpers', () => {
 
   it('picks SLA badge class from status and remaining days', () => {
     const base = { vuln_id: 'CVE-1', severity: 'HIGH', purl: 'pkg:npm/a@1' } as VulnerabilityListItem;
-    expect(dueBadgeClass({ ...base, remediation_status: 'overdue', days_remaining: -3 })).toBe('sla-overdue');
-    expect(dueBadgeClass({ ...base, remediation_status: 'open', days_remaining: 4 })).toBe('sla-soon');
-    expect(dueBadgeClass({ ...base, remediation_status: 'open', days_remaining: 20 })).toBe('sla-ok');
+    expect(dueBadgeClass({ ...base, sla_status: 'overdue', days_remaining: -3 })).toBe('sla-overdue');
+    expect(dueBadgeClass({ ...base, sla_status: 'open', days_remaining: 4 })).toBe('sla-soon');
+    expect(dueBadgeClass({ ...base, sla_status: 'open', days_remaining: 20 })).toBe('sla-ok');
   });
 });
 

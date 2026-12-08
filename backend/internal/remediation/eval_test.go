@@ -38,6 +38,16 @@ func TestEvaluate(t *testing.T) {
 			wantDays:     intPtr(-6),
 		},
 		{
+			name:         "affected without action statement maps to open",
+			severity:     "HIGH",
+			vexStatus:    "affected",
+			actionStmt:   "",
+			discoveredAt: now.AddDate(0, 0, -10),
+			wantStatus:   StatusOpen,
+			wantDueDate:  "2026-11-09",
+			wantDays:     intPtr(20),
+		},
+		{
 			name:         "affected with action statement is in_progress",
 			severity:     "HIGH",
 			vexStatus:    "affected",
@@ -132,13 +142,13 @@ func TestApplyToList(t *testing.T) {
 
 	ApplyToList(p, items, now)
 
-	if items[0].RemediationStatus != StatusOverdue || items[0].DueDate != "2026-10-15" {
+	if items[0].SLAStatus != StatusOverdue || items[0].DueDate != "2026-10-15" {
 		t.Errorf("items[0] = %+v, want overdue due 2026-10-15", items[0])
 	}
 	if items[0].DaysRemaining == nil || *items[0].DaysRemaining != -5 {
 		t.Errorf("items[0].DaysRemaining = %v, want -5", items[0].DaysRemaining)
 	}
-	if items[1].RemediationStatus != StatusNotAffected || items[1].DueDate != "" || items[1].DaysRemaining != nil {
+	if items[1].SLAStatus != StatusNotAffected || items[1].DueDate != "" || items[1].DaysRemaining != nil {
 		t.Errorf("items[1] = %+v, want not_affected with empty due date", items[1])
 	}
 }

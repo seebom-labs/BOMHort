@@ -233,9 +233,11 @@ type VulnerabilityListItem struct {
 	Exploits         []ExploitRef `json:"exploits,omitempty"`
 
 	// Remediation SLA fields derived at query time from remediation-policy.json (#411).
-	RemediationStatus string `json:"remediation_status,omitempty"`
-	DueDate           string `json:"due_date,omitempty"`
-	DaysRemaining     *int   `json:"days_remaining,omitempty"`
+	// Named sla_status to avoid colliding with the CSV export's remediation_status
+	// column, which carries the VEX status.
+	SLAStatus     string `json:"sla_status,omitempty"`
+	DueDate       string `json:"due_date,omitempty"`
+	DaysRemaining *int   `json:"days_remaining,omitempty"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).

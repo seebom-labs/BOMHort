@@ -43,7 +43,7 @@ export function formatRemediationStatus(status?: string): string {
 }
 
 export function dueBadgeClass(v: VulnerabilityListItem): string {
-  if (v.remediation_status === 'overdue' || (v.days_remaining !== undefined && v.days_remaining < 0)) {
+  if (v.sla_status === 'overdue' || (v.days_remaining !== undefined && v.days_remaining < 0)) {
     return 'sla-overdue';
   }
   if (v.days_remaining !== undefined && v.days_remaining <= 7) {

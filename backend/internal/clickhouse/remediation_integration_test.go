@@ -12,7 +12,8 @@ import (
 )
 
 // TestRemediationSLASeeded verifies query-time SLA evaluation, ?status=overdue
-// filtering, and overdue/due-within-7d counters on dashboard and project detail.
+// filtering, SBOM/project listing SLA fields, and distinct overdue / due-within-7d
+// counters under both default and non-default policies.
 //
 // Writes to sboms, vulnerabilities, and vex_statements, so run only against a
 // disposable database. Skipped unless CLICKHOUSE_HOST is set.
@@ -52,9 +53,11 @@ func TestRemediationSLASeeded(t *testing.T) {
 		t.Fatalf("InsertSBOM: %v", err)
 	}
 
+	// Seed distinct counts: 2 overdue, 1 due within 7d, 1 VEX not_affected (not overdue).
 	// 1) Overdue CRITICAL (discovered 20d ago, SLA 14d -> -6d)
-	// 2) Due within 7d CRITICAL (discovered 10d ago, SLA 14d -> +4d)
-	// 3) Paused by VEX not_affected CRITICAL (discovered 40d ago -> not overdue)
+	// 2) Overdue HIGH (discovered 45d ago, SLA 30d -> -15d)
+	// 3) Due within 7d CRITICAL (discovered 10d ago, SLA 14d -> +4d)
+	// 4) VEX not_affected CRITICAL (discovered 40d ago -> not_affected, never overdue)
 	vulns := []models.Vulnerability{
 		{
 			DiscoveredAt: now.AddDate(0, 0, -20),
@@ -65,6 +68,16 @@ func TestRemediationSLASeeded(t *testing.T) {
 			Severity:     "CRITICAL",
 			PURL:         "pkg:golang/example.com/a@v1.0.0",
 			Summary:      "overdue critical",
+		},
+		{
+			DiscoveredAt: now.AddDate(0, 0, -45),
+			SBOMID:       sbomID,
+			SourceFile:   source,
+			Project:      project,
+			VulnID:       "CVE-2026-99004",
+			Severity:     "HIGH",
+			PURL:         "pkg:golang/example.com/d@v1.0.0",
+			Summary:      "overdue high",
 		},
 		{
 			DiscoveredAt: now.AddDate(0, 0, -10),
@@ -106,7 +119,7 @@ func TestRemediationSLASeeded(t *testing.T) {
 		t.Fatalf("InsertVEXStatements: %v", err)
 	}
 
-	// Verify ?status=overdue filters down to only CVE-2026-99001.
+	// Verify ?status=overdue filters down to the 2 overdue findings.
 	overdueResp, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{
 		Projects: []string{project},
 		Status:   remediation.StatusOverdue,
@@ -114,28 +127,90 @@ func TestRemediationSLASeeded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryVulnerabilities(overdue): %v", err)
 	}
-	if overdueResp.Total != 1 || len(overdueResp.Data) != 1 || overdueResp.Data[0].VulnID != "CVE-2026-99001" {
-		t.Fatalf("overdueResp = total:%d data:%+v, want only CVE-2026-99001", overdueResp.Total, overdueResp.Data)
+	if overdueResp.Total != 2 || len(overdueResp.Data) != 2 {
+		t.Fatalf("overdueResp = total:%d data:%+v, want 2 overdue findings", overdueResp.Total, overdueResp.Data)
 	}
-	if overdueResp.Data[0].RemediationStatus != remediation.StatusOverdue || overdueResp.Data[0].DaysRemaining == nil || *overdueResp.Data[0].DaysRemaining >= 0 {
-		t.Errorf("unexpected overdue item fields: %+v", overdueResp.Data[0])
+	for _, it := range overdueResp.Data {
+		if it.SLAStatus != remediation.StatusOverdue || it.DueDate == "" || it.DaysRemaining == nil || *it.DaysRemaining >= 0 {
+			t.Errorf("unexpected overdue item fields: %+v", it)
+		}
 	}
 
-	// Verify dashboard SLA counters for this project scope.
+	// Verify remediation fields on SBOM and project vulnerability lists.
+	sbomVulns, err := c.QuerySBOMVulnerabilities(ctx, sbomID.String(), "", "", "")
+	if err != nil {
+		t.Fatalf("QuerySBOMVulnerabilities: %v", err)
+	}
+	if len(sbomVulns) != 4 {
+		t.Fatalf("QuerySBOMVulnerabilities returned %d items, want 4", len(sbomVulns))
+	}
+	for _, it := range sbomVulns {
+		if it.SLAStatus == "" {
+			t.Errorf("SBOM vuln %s missing SLAStatus", it.VulnID)
+		}
+		if it.VulnID == "CVE-2026-99001" && (it.SLAStatus != remediation.StatusOverdue || it.DueDate == "" || it.DaysRemaining == nil) {
+			t.Errorf("SBOM vuln CVE-2026-99001 unexpected SLA fields: %+v", it)
+		}
+	}
+
+	projVulns, err := c.QueryProjectVulnerabilities(ctx, project, "")
+	if err != nil {
+		t.Fatalf("QueryProjectVulnerabilities: %v", err)
+	}
+	if len(projVulns) != 4 {
+		t.Fatalf("QueryProjectVulnerabilities returned %d items, want 4", len(projVulns))
+	}
+	for _, it := range projVulns {
+		if it.SLAStatus == "" {
+			t.Errorf("project vuln %s missing SLAStatus", it.VulnID)
+		}
+		if it.VulnID == "CVE-2026-99002" && (it.SLAStatus != remediation.StatusOpen || it.DueDate == "" || it.DaysRemaining == nil || *it.DaysRemaining <= 0) {
+			t.Errorf("project vuln CVE-2026-99002 unexpected SLA fields: %+v", it)
+		}
+	}
+
+	// Verify dashboard SLA counters (distinct: 2 overdue, 1 due within 7d).
 	stats, err := c.QueryDashboardStats(ctx, VulnFilter{Projects: []string{project}})
 	if err != nil {
 		t.Fatalf("QueryDashboardStats: %v", err)
 	}
-	if stats.OverdueCount != 1 || stats.DueWithin7DCount != 1 {
-		t.Errorf("dashboard SLA counts = overdue:%d due7d:%d, want 1 and 1", stats.OverdueCount, stats.DueWithin7DCount)
+	if stats.OverdueCount != 2 || stats.DueWithin7DCount != 1 {
+		t.Errorf("dashboard SLA counts = overdue:%d due7d:%d, want 2 and 1", stats.OverdueCount, stats.DueWithin7DCount)
 	}
 
-	// Verify project detail SLA counters.
+	// Verify project detail SLA counters (distinct: 2 overdue, 1 due within 7d).
 	detail, err := c.QueryProjectDetail(ctx, project)
 	if err != nil {
 		t.Fatalf("QueryProjectDetail: %v", err)
 	}
-	if detail.OverdueCount != 1 || detail.DueWithin7DCount != 1 {
-		t.Errorf("project detail SLA counts = overdue:%d due7d:%d, want 1 and 1", detail.OverdueCount, detail.DueWithin7DCount)
+	if detail.OverdueCount != 2 || detail.DueWithin7DCount != 1 {
+		t.Errorf("project detail SLA counts = overdue:%d due7d:%d, want 2 and 1", detail.OverdueCount, detail.DueWithin7DCount)
+	}
+
+	// Verify KPI counts still agree with ?status=overdue under a non-default
+	// policy where paused_by_vex_status is empty: not_affected must still NOT be
+	// counted as overdue.
+	noPause := remediation.DefaultPolicy()
+	noPause.PausedByVEXStatus = []string{}
+	remediation.SetPolicy(noPause)
+
+	statsNoPause, err := c.QueryDashboardStats(ctx, VulnFilter{Projects: []string{project}})
+	if err != nil {
+		t.Fatalf("QueryDashboardStats(noPause): %v", err)
+	}
+	detailNoPause, err := c.QueryProjectDetail(ctx, project)
+	if err != nil {
+		t.Fatalf("QueryProjectDetail(noPause): %v", err)
+	}
+	listNoPause, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{
+		Projects: []string{project},
+		Status:   remediation.StatusOverdue,
+	})
+	if err != nil {
+		t.Fatalf("QueryVulnerabilities(noPause): %v", err)
+	}
+	if statsNoPause.OverdueCount != 2 || detailNoPause.OverdueCount != 2 || listNoPause.Total != 2 {
+		t.Errorf("non-default policy mismatch: dashboard=%d project=%d list=%d, want all 2",
+			statsNoPause.OverdueCount, detailNoPause.OverdueCount, listNoPause.Total)
 	}
 }
