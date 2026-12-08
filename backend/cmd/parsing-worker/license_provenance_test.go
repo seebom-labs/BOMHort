@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/seebom-labs/bomhort/backend/internal/config"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 )
@@ -43,7 +44,10 @@ func TestUnresolvedReasonPrecedence(t *testing.T) {
 		"pkg:pypi/a@1": {reason: license.ReasonNotPublished},
 		"pkg:pypi/b@1": {}, // handled, but no reason: must not erase depsdev's
 	}}}
-	resolvers := []registryResolver{depsdev, {"plain", plainResolver{}}, pypi}
+	clearlydefined := registryResolver{"clearlydefined", &fakeRegistry{prefixes: []string{"pkg:gem/"}, known: map[string]outcome{
+		"pkg:gem/rack@3.0.8": {reason: license.ReasonNotHarvested},
+	}}}
+	resolvers := []registryResolver{depsdev, {"plain", plainResolver{}}, pypi, clearlydefined}
 
 	tests := []struct {
 		name   string
@@ -62,6 +66,8 @@ func TestUnresolvedReasonPrecedence(t *testing.T) {
 		{"empty reason does not override", "pkg:pypi/b@1", false, license.ReasonNoLicenseUpstream},
 		{"covered but nobody explains", "pkg:cargo/c@1", false, license.ReasonUnresolved},
 		{"covered, no resolver at all", "pkg:nuget/D@1", false, license.ReasonUnresolved},
+		{"gem keeps the resolver's reason", "pkg:gem/rack@3.0.8", false, license.ReasonNotHarvested},
+		{"gem nobody explains", "pkg:gem/rake@13.1.0", false, license.ReasonUnresolved},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -69,6 +75,60 @@ func TestUnresolvedReasonPrecedence(t *testing.T) {
 				t.Errorf("unresolvedReason(%q, root=%v) = %q, want %q", tt.purl, tt.isRoot, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestCoveredPURLTypesMatchResolvers fails when a resolver looks up a PURL type
+// that coveredPURLTypes does not list. A package of that type that stays
+// unknown would be reported as unsupported-ecosystem although a resolver
+// covered it, and the resolver's own reason would be dropped.
+func TestCoveredPURLTypesMatchResolvers(t *testing.T) {
+	// One well-formed purl per type of the PURL specification.
+	probes := []string{
+		"pkg:alpm/arch/pacman@6.0.2-11",
+		"pkg:apk/alpine/busybox@1.36.1-r15",
+		"pkg:bitbucket/birkenfeld/pygments-main@244fd47e07d1",
+		"pkg:bitnami/wordpress@6.2.0",
+		"pkg:cargo/rand@0.8.5",
+		"pkg:cocoapods/AFNetworking@4.0.1",
+		"pkg:composer/monolog/monolog@3.5.0",
+		"pkg:conan/openssl@3.0.3",
+		"pkg:conda/absl-py@0.4.1",
+		"pkg:cpan/DROLSKY/DateTime@1.55",
+		"pkg:cran/A3@1.0.0",
+		"pkg:deb/debian/curl@7.50.3-1",
+		"pkg:docker/library/debian@sha256%3A244fd47e07d1",
+		"pkg:gem/rack@3.0.8",
+		"pkg:generic/openssl@1.1.10g",
+		"pkg:github/package-url/purl-spec@244fd47e07d1",
+		"pkg:golang/github.com/spf13/cobra@v1.8.0",
+		"pkg:hackage/3d-graphics-examples@0.0.0.2",
+		"pkg:hex/jason@1.4.1",
+		"pkg:huggingface/distilbert-base-uncased@043235d6088e",
+		"pkg:luarocks/luasocket@3.1.0-1",
+		"pkg:maven/org.apache.commons/commons-lang3@3.14.0",
+		"pkg:mlflow/creditfraud@3",
+		"pkg:npm/left-pad@1.3.0",
+		"pkg:nuget/Newtonsoft.Json@13.0.3",
+		"pkg:oci/debian@sha256%3A244fd47e07d1",
+		"pkg:pub/characters@1.2.0",
+		"pkg:pypi/requests@2.31.0",
+		"pkg:qpkg/blackberry/com.qnx.sdp@7.0.0",
+		"pkg:rpm/fedora/curl@7.50.3-1.fc25",
+		"pkg:swid/Acme/example.com/Enterprise%2BServer@1.0.0",
+		"pkg:swift/github.com/Alamofire/Alamofire@5.4.3",
+	}
+	resolvers := buildRegistryResolvers(&config.Config{}, nil)
+	for _, purl := range probes {
+		for _, rr := range resolvers {
+			ex, ok := rr.resolver.(explainer)
+			if !ok {
+				continue
+			}
+			if handled, _, _ := ex.Explain(purl); handled && !coveredPURLTypes[purlType(purl)] {
+				t.Errorf("%s resolver looks up %s, but coveredPURLTypes has no %q", rr.name, purl, purlType(purl))
+			}
+		}
 	}
 }
 

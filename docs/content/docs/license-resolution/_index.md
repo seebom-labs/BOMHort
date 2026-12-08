@@ -38,7 +38,7 @@ insert, so the stored package licenses are already final
 |------|--------------|-----------------|
 | 1. Parse | Declared licenses are read from the SBOM. Broken Yarn Berry PURLs are repaired here (see [D7](#d7-repair-yarn-berry-purls)). | `declared` |
 | 2. GitHub | For unknown licenses whose PURL maps to a GitHub repository, the repository license is used. | `github` |
-| 3. Registries | Still-unknown packages are offered to the registry resolvers, **in this order**: npm → NuGet → deps.dev → Packagist → PyPI. The first resolver that returns a license wins. | `npm`, `nuget`, `depsdev`, `packagist`, `pypi` |
+| 3. Registries | Still-unknown packages are offered to the registry resolvers, **in this order**: npm → NuGet → deps.dev → Packagist → PyPI → ClearlyDefined. The first resolver that returns a license wins. | `npm`, `nuget`, `depsdev`, `packagist`, `pypi`, `clearlydefined` |
 | 4. Normalize | Every license (declared or resolved) is rewritten to its SPDX form (see [D2](#d2-normalize-only-unambiguous-free-text)). If that changed it, `+normalized` is appended. | `…+normalized` |
 | 5. Explain | Every package that is *still* unknown gets the reason why (see the vocabulary below). | a reason |
 | 6. Compliance | First-party packages are excluded; everything else is categorized against the license policy. | – |
@@ -59,7 +59,7 @@ up at most once across all workers and restarts.
 | `depsdev` | origin | deps.dev version batch API (Maven, PyPI, Cargo, Go, npm, NuGet). |
 | `packagist` | origin | repo.packagist.org (Composer). |
 | `pypi` | origin | pypi.org JSON API. |
-| `clearlydefined` | origin | clearlydefined.io definitions API (Linux Foundation). |
+| `clearlydefined` | origin | clearlydefined.io definitions API (Linux Foundation): npm, PyPI, Maven, NuGet, Cargo, RubyGems, Composer, and Go modules and repositories on GitHub. The only resolver for RubyGems. |
 | `latest` | modifier | The exact version had no license (or the SBOM gave no usable version), so the newest release's license was used. |
 | `normalized` | modifier | Free text such as `Apache License 2.0` was rewritten to an SPDX ID. |
 | `first-party` | reason | The project's own code (SBOM root, Yarn workspace, Maven `${project.*}` module). Excluded from the compliance check. |
