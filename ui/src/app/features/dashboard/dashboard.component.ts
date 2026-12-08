@@ -57,6 +57,13 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
               <span class="kpi-label">Total Vulns</span>
             }
           </div>
+          <a class="kpi-card kpi-link" [class.warn]="(stats.kev_count ?? 0) > 0"
+             routerLink="/vulnerabilities"
+             [queryParams]="cluster ? { kev: 'true', cluster } : { kev: 'true' }"
+             title="Findings listed in the CISA Known Exploited Vulnerabilities catalogue">
+            <span class="kpi-value">{{ (stats.kev_count ?? 0) | number }}</span>
+            <span class="kpi-label">CISA KEV</span>
+          </a>
           <div class="kpi-card ok">
             <span class="kpi-value">{{ stats.suppressed_by_vex | number }}</span>
             <span class="kpi-label">Suppressed by VEX</span>
@@ -268,6 +275,8 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .kpi-card.ok .kpi-value { color: var(--status-success); }
     a.kpi-card { text-decoration: none; }
     .kpi-sub { font-size: 0.7rem; color: var(--text-secondary); }
+    .kpi-link { text-decoration: none; transition: border-color 0.15s; }
+    .kpi-link:hover { border-color: var(--accent); }
 
     .charts-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
     .charts-row.two-col { grid-template-columns: repeat(2, 1fr); }

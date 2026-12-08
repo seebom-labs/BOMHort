@@ -21,6 +21,7 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
 import { VulnAliasesComponent } from '../../shared/vuln-aliases/vuln-aliases.component';
 import { AdvisoryBadgeComponent } from '../../shared/advisory-badge/advisory-badge.component';
 import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.component';
+import { KevBadgeComponent } from '../../shared/kev-badge/kev-badge.component';
 import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
@@ -75,7 +76,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent, CryptoStatusComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent, CryptoStatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="project-detail" *ngIf="detail">
@@ -149,6 +150,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
                 title="Distinct vulnerability IDs — one ID can affect several packages, or several versions of the same package. Click to open the list.">
           {{ distinctVulnIds | number }} distinct IDs
         </button>
+        <div class="stat critical" *ngIf="(detail.kev_count ?? 0) > 0" title="Distinct findings listed in the CISA KEV catalogue">{{ detail.kev_count | number }} KEV</div>
         <div class="stat critical" *ngIf="detail.critical_vulns">{{ detail.critical_vulns | number }} critical</div>
         <div class="stat high" *ngIf="detail.high_vulns">{{ detail.high_vulns | number }} high</div>
         <div class="stat medium" *ngIf="detail.medium_vulns">{{ detail.medium_vulns | number }} medium</div>
@@ -191,6 +193,11 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
           <div class="kpi-card warn">
             <span class="kpi-value">{{ effectiveVulns | number }}</span>
             <span class="kpi-label">{{ suppressedVulns > 0 ? 'Effective Vulns' : 'Vulnerabilities' }}</span>
+          </div>
+          <div class="kpi-card" [class.warn]="(detail.kev_count ?? 0) > 0"
+               title="Distinct findings in this project listed in the CISA KEV catalogue">
+            <span class="kpi-value">{{ (detail.kev_count ?? 0) | number }}</span>
+            <span class="kpi-label">CISA KEV</span>
           </div>
           <div class="kpi-card ok" *ngIf="suppressedVulns > 0">
             <span class="kpi-value">{{ suppressedVulns | number }}</span>
@@ -340,6 +347,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
                 <app-vuln-aliases [vuln]="vuln"></app-vuln-aliases>
               <app-cwe-chips [cwes]="vuln.cwe_ids"></app-cwe-chips>
               <app-advisory-badge [vuln]="vuln"></app-advisory-badge>
+              <app-kev-badge [vuln]="vuln"></app-kev-badge>
               <app-exploit-badge [vuln]="vuln"></app-exploit-badge>
               </span>
               <span class="summary">{{ vuln.summary }}</span>

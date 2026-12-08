@@ -75,7 +75,7 @@ export class ApiError extends Error {
   }
 }
 
-type Params = Record<string, string | number | undefined>;
+type Params = Record<string, string | number | boolean | undefined>;
 
 /** Query string from the given params; empty strings and undefined are omitted, like the Angular service. */
 export function query(params: Params): string {

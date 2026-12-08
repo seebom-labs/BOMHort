@@ -234,6 +234,8 @@ export interface DashboardStats {
   average_quality_score?: number;
   overdue_count?: number;
   due_within_7d_count?: number;
+  /** Count of findings listed in the CISA KEV catalogue (#410). */
+  kev_count?: number;
 }
 
 export interface ArchivedPackageInfo {
@@ -398,6 +400,13 @@ export interface VulnerabilityListItem {
   exploit_available?: boolean;
   exploit_sources?: ExploitSource[];
   exploits?: ExploitRef[];
+  /** CISA KEV catalogue status and metadata (#410). */
+  kev_listed?: boolean;
+  kev_date_added?: string;
+  kev_due_date?: string;
+  kev_ransomware?: boolean;
+  kev_required_action?: string;
+  kev_sources?: string[];
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
   /** Remediation SLA fields derived at query time (#411). */
@@ -866,6 +875,8 @@ export interface ProjectDetail {
   low_vulns: number;
   overdue_count?: number;
   due_within_7d_count?: number;
+  /** Distinct KEV-listed findings in this project (#410). */
+  kev_count?: number;
   scope_breakdown?: ScopeBreakdown;
 
   latest_ingested?: string;
@@ -1020,6 +1031,8 @@ export interface VulnListFilter extends OwnerFilter {
   min_cvss?: number;
   sort?: 'severity' | 'cvss_score' | '';
   status?: RemediationStatus | '';
+  /** When true, keep only findings listed in the CISA KEV catalogue (#410). */
+  kev?: boolean;
 }
 
 export interface ClusterListItem {
