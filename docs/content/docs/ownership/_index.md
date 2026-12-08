@@ -164,6 +164,11 @@ assets. **Crypto not inspected** means no inspection is recorded, while
 **Crypto inspected: 0 assets** means no assets were declared in that document;
 neither establishes completeness or the absence of cryptography. A format
 such as CycloneDX alone does not determine whether a document is a CBOM.
+An inspected document opens on its **Cryptography** tab, with declared assets,
+their classifications and metadata; an inspected document with no assets
+shows an explicit empty state. Software tabs remain available because one
+document may contain both software and cryptographic information. Uninspected
+documents open on the software view instead.
 
 Folder names cannot tie parent and subproject together: they differ between
 sources (`argo/` in one bucket, `argo-cd/` in the other), and many setups have
