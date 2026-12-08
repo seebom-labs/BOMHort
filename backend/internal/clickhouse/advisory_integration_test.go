@@ -31,12 +31,16 @@ func TestAdvisoryRecordsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	versions, err := c.AdvisoryRecordVersions(ctx, source)
-	if err != nil {
+	if versions, err := c.AdvisoryRecordVersions(ctx, source); err != nil {
 		t.Fatal(err)
-	}
-	if got := versions[fmt.Sprintf("FX-%d", n)]; !got.Equal(mod) {
+	} else if got := versions[fmt.Sprintf("FX-%d", n)]; !got.Equal(mod) {
 		t.Errorf("stored modified = %v, want %v", got, mod)
+	}
+
+	if byID, err := c.LookupAdvisoryRecordsByIDs(ctx, source, []string{fmt.Sprintf("FX-%d", n), "FX-missing"}); err != nil {
+		t.Fatal(err)
+	} else if r, ok := byID[fmt.Sprintf("FX-%d", n)]; !ok || !r.Modified.Equal(mod) || r.RecordJSON != rec || len(byID) != 1 {
+		t.Errorf("LookupAdvisoryRecordsByIDs = %+v, want single live row", byID)
 	}
 
 	got, err := c.LookupAdvisoryRecords(ctx, []string{source}, []string{"apk/other/x", key})

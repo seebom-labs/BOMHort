@@ -107,3 +107,13 @@ func DistroRelease(distro string) string {
 	}
 	return d
 }
+
+// WithEpoch prepends epoch to version ("1:2.66-4") when epoch is non-empty
+// and version does not already carry one.
+func WithEpoch(version, epoch string) string {
+	epoch = strings.TrimSpace(epoch)
+	if epoch != "" && version != "" && !strings.Contains(version, ":") {
+		return epoch + ":" + version
+	}
+	return version
+}

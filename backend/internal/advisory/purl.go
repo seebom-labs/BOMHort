@@ -10,6 +10,7 @@ import (
 type purl struct {
 	typ        string
 	ns         string // namespace, lower-cased
+	name       string
 	key        string // "type/namespace/name", lower-cased, no version
 	version    string
 	qualifiers map[string]string
@@ -47,14 +48,19 @@ func parsePURL(s string) (purl, bool) {
 	if !ok {
 		return purl{}, false
 	}
-	return purl{typ: q.Type, ns: strings.ToLower(q.Namespace), key: q.Key(), version: q.Version, qualifiers: q.Qualifiers}, true
+	return purl{typ: q.Type, ns: strings.ToLower(q.Namespace), name: q.Name, key: q.Key(), version: q.Version, qualifiers: q.Qualifiers}, true
 }
 
-// sourcePackage returns p as the distribution's source package. OSV keys
-// Debian and Alpine records by source package (openssl), while an SBOM lists
-// the binary package (libssl3). Syft keeps the source name, and sometimes its
-// own version, in the upstream qualifier: "openssl" or "util-linux@2.38.1-5".
+// sourcePackage normalizes p to match OSV's record keying: Debian and Alpine
+// records name the source package (kept in Syft's upstream qualifier), and
+// Red Hat records cover rhel and centos packages under the redhat namespace.
 func sourcePackage(p purl) purl {
+	if p.typ == "rpm" && (p.ns == "rhel" || p.ns == "centos") {
+		src := p
+		src.ns = "redhat"
+		src.key = (pkgpurl.PURL{Type: p.typ, Namespace: src.ns, Name: p.name}).Key()
+		return src
+	}
 	if p.typ != "deb" && p.typ != "apk" {
 		return p
 	}
@@ -63,6 +69,7 @@ func sourcePackage(p purl) purl {
 		return p
 	}
 	src := p
+	src.name = name
 	src.key = (pkgpurl.PURL{Type: p.typ, Namespace: p.ns, Name: name}).Key()
 	if version != "" {
 		src.version = version
@@ -166,10 +173,10 @@ func releaseMatches(p purl, release string) bool {
 }
 
 // purlVersion returns the version of p to use for range comparisons,
-// including epoch for RPM packages when specified via the epoch qualifier.
+// including epoch for Debian and RPM packages when specified via the epoch qualifier.
 func purlVersion(p purl) string {
-	if p.typ == "rpm" && p.qualifiers["epoch"] != "" && !strings.Contains(p.version, ":") {
-		return p.qualifiers["epoch"] + ":" + p.version
+	if p.typ == "deb" || p.typ == "rpm" {
+		return pkgpurl.WithEpoch(p.version, p.qualifiers["epoch"])
 	}
 	return p.version
 }

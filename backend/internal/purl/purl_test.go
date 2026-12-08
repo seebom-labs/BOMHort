@@ -55,3 +55,20 @@ func TestDistroRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestWithEpoch(t *testing.T) {
+	cases := []struct {
+		version, epoch, want string
+	}{
+		{"2.66-4+deb12u3+b1", "1", "1:2.66-4+deb12u3+b1"},
+		{"1:2.66-4+deb12u3+b1", "1", "1:2.66-4+deb12u3+b1"},
+		{"2.66-4+deb12u3+b1", "", "2.66-4+deb12u3+b1"},
+		{"2.66-4+deb12u3+b1", " 2 ", "2:2.66-4+deb12u3+b1"},
+		{"", "1", ""},
+	}
+	for _, tc := range cases {
+		if got := WithEpoch(tc.version, tc.epoch); got != tc.want {
+			t.Errorf("WithEpoch(%q, %q) = %q, want %q", tc.version, tc.epoch, got, tc.want)
+		}
+	}
+}

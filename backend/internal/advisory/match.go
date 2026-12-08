@@ -33,8 +33,10 @@ type Finding struct {
 	Source string
 	// Status is "" for a plain osv.dev finding, else a Status* value.
 	Status string
-	// FixedVersion is the feed's fixed version; "" keeps the entry's.
+	// FixedVersion is the feed's fixed version; "" keeps the entry's unless
+	// fixDecided is set (evaluated OS hit where this release has no fix).
 	FixedVersion string
+	fixDecided   bool
 	Components   []Component
 	// FeedOnly marks a finding osv.dev did not report: Entry is the feed
 	// record, which usually lacks severity (see Enrich).
@@ -377,9 +379,8 @@ func FilterOSVHit(purlStr string, h osv.VulnEntry) (Finding, bool) {
 			// Version is past the fixed version or marked not affected.
 			return Finding{}, false
 		}
-		if v.fixed != "" {
-			f.FixedVersion = v.fixed
-		}
+		f.FixedVersion = v.fixed
+		f.fixDecided = true
 		return f, true
 	}
 

@@ -110,11 +110,18 @@ Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by ecosystem,
 release and name instead (`Debian:12`, `Alpine:v3.19`, `Red Hat`). Debian and
 Alpine records name the source package, so a binary package such as `libssl3`
 is queried as `openssl`, the name Syft keeps in the `upstream` qualifier, with
-the source version when the qualifier has one. RPM versions include the
-`epoch` qualifier. The hits then go through the same release and version
-checks as feed records, so advisories for other releases, or already fixed in
-the installed version, are dropped. Hits for language packages are kept as
-osv.dev returns them.
+the source version when the qualifier has one. Trivy PURLs carry no `upstream`
+qualifier, so binary names are queried for them (producing fewer matches when
+binary and source package names differ). Debian and RPM versions include the
+`epoch` qualifier when present. The hits then go through the same release and
+version checks as feed records, so advisories for other releases, or already
+fixed in the installed version, are dropped, and rows matched to an affected
+release carry that release's fixed version (or empty if that release has no fix
+yet). Hits for language packages are kept as osv.dev returns them.
+
+Findings stored before this update (such as earlier cross-release RPM hits) are
+not removed automatically by the refresher; run a re-scan (`make re-scan`)
+after upgrading to clear them.
 
 Versions are compared in the package's own order: **apk** (`-rN`, `_rc`,
 `_p`), **dpkg** (epochs, `~`, `+deb12u1`) and **rpm** (`~`, `^`, `.el9_2`), plus

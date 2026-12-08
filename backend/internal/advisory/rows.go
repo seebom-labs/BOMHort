@@ -30,10 +30,10 @@ func (f Finding) Vulnerability(sbomID uuid.UUID, sourceFile string, depth uint16
 		v.AdvisorySource = OSVSource
 	}
 	v.AdvisoryStatus = f.Status
-	if f.Source != OSVSource && f.Source != "" {
-		// The feed's fixed version is the one that applies to this
-		// package: osv.dev's is the upstream fix, which a distro may
-		// never ship under that version string.
+	if (f.Source != OSVSource && f.Source != "") || f.fixDecided {
+		// Use the release/feed fix version when evaluated: osv.dev's top-level
+		// ExtractFixedVersion returns the first fix across any release, and a
+		// release without a fix should keep "".
 		v.FixedVersion = f.FixedVersion
 	}
 	if len(f.Components) > 0 {

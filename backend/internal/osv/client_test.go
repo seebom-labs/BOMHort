@@ -357,6 +357,20 @@ func TestPURLToQuery(t *testing.T) {
 			wantVersion:   "2.38.1-5+deb12u3",
 		},
 		{
+			name:          "Debian Trivy epoch qualifier",
+			purl:          "pkg:deb/debian/libcap2@2.66-4%2Bdeb12u3%2Bb1?distro=debian-12&epoch=1",
+			wantEcosystem: "Debian:12",
+			wantName:      "libcap2",
+			wantVersion:   "1:2.66-4+deb12u3+b1",
+		},
+		{
+			name:          "Debian git with epoch qualifier",
+			purl:          "pkg:deb/debian/git@2.39.2-1.1?distro=debian-12.7&epoch=1",
+			wantEcosystem: "Debian:12",
+			wantName:      "git",
+			wantVersion:   "1:2.39.2-1.1",
+		},
+		{
 			name:          "Alpine binary package uses the origin name",
 			purl:          "pkg:apk/alpine/libcrypto3@3.1.4-r0?distro=alpine-3.19.1&upstream=openssl",
 			wantEcosystem: "Alpine:v3.19",
@@ -453,5 +467,48 @@ func TestPURLToQuery(t *testing.T) {
 				t.Errorf("q.Version = %q, want %q", q.Version, tt.wantVersion)
 			}
 		})
+	}
+}
+
+func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
+	var captured BatchRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+			t.Fatalf("decode BatchRequest: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"CVE-1"}]},{"vulns":[]},{"vulns":[{"id":"RHSA-1"}]},{"vulns":[]}]}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+	purls := []string{
+		"pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12.7&upstream=openssl",
+		"pkg:deb/debian/libcap2@2.66-4+deb12u3+b1?distro=debian-12&epoch=1",
+		"pkg:rpm/rhel/expat@2.5.0-1.el9?distro=rhel-9.2",
+		"pkg:npm/lodash@4.17.21",
+	}
+	if _, err := client.QueryBatch(context.Background(), purls); err != nil {
+		t.Fatalf("QueryBatch: %v", err)
+	}
+	if len(captured.Queries) != 4 {
+		t.Fatalf("sent %d queries, want 4", len(captured.Queries))
+	}
+	if q := captured.Queries[0]; q.Package.PURL != "" || q.Package.Ecosystem != "Debian:12" || q.Package.Name != "openssl" || q.Version != "3.0.11-1~deb12u1" {
+		t.Errorf("Debian query = %+v", q)
+	}
+	if q := captured.Queries[1]; q.Package.PURL != "" || q.Package.Ecosystem != "Debian:12" || q.Package.Name != "libcap2" || q.Version != "1:2.66-4+deb12u3+b1" {
+		t.Errorf("Debian epoch query = %+v", q)
+	}
+	if q := captured.Queries[2]; q.Package.PURL != "" || q.Package.Ecosystem != "Red Hat" || q.Package.Name != "expat" || q.Version != "2.5.0-1.el9" {
+		t.Errorf("RHEL query = %+v", q)
+	}
+	if q := captured.Queries[3]; q.Package.PURL != "pkg:npm/lodash@4.17.21" || q.Package.Ecosystem != "" {
+		t.Errorf("NPM query = %+v, want raw PURL", q)
 	}
 }
