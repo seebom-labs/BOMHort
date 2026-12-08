@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/internal/sourcerepo"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
@@ -66,7 +67,7 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 			var err error
 			sbomID, err = resolver.ResolveSBOMByProductRef(ctx, ref)
 			if err != nil {
-				log.Printf("  WARNING: VEX %s: failed to resolve product %q: %v", job.SourceFile, ref, err)
+				log.Printf("  WARNING: VEX %s: failed to resolve product %q: %v", sanitize.LogParamLimit(job.SourceFile, 0), ref, err)
 				sbomID = ""
 			}
 			// Retry with the normalised repo-URL form: product IRIs like
@@ -76,7 +77,7 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 				if norm, _ := sourcerepo.Normalize(ref); norm != "" && norm != ref {
 					sbomID, err = resolver.ResolveSBOMByProductRef(ctx, norm)
 					if err != nil {
-						log.Printf("  WARNING: VEX %s: failed to resolve product %q: %v", job.SourceFile, norm, err)
+						log.Printf("  WARNING: VEX %s: failed to resolve product %q: %v", sanitize.LogParamLimit(job.SourceFile, 0), norm, err)
 						sbomID = ""
 					}
 				}
@@ -98,6 +99,6 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 	}
 
 	for ref := range unresolved {
-		log.Printf("  WARNING: VEX %s: product %q matches no SBOM — statements stored unscoped and will not suppress any findings. Map explicitly with ?sbom_id= on upload.", job.SourceFile, ref)
+		log.Printf("  WARNING: VEX %s: product %q matches no SBOM — statements stored unscoped and will not suppress any findings. Map explicitly with ?sbom_id= on upload.", sanitize.LogParamLimit(job.SourceFile, 0), ref)
 	}
 }
