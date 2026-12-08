@@ -39,4 +39,3 @@ func TestDocsReachabilityInSync(t *testing.T) {
 		t.Errorf("reachability documentation missing govulncheck -json reference")
 	}
 }
-
