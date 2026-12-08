@@ -16,6 +16,7 @@ import (
 // deduplicated on (vuln_id, purl) forever and never repaired (#485).
 func BuildVulnerability(entry osv.VulnEntry, sbomID uuid.UUID, sourceFile, purl string, depth uint16) models.Vulnerability {
 	rawJSON, _ := json.Marshal(entry)
+	cvssScore, cvssVector, cvssVersion := ExtractCVSS(entry)
 	return models.Vulnerability{
 		DiscoveredAt:     time.Now(),
 		SBOMID:           sbomID,
@@ -23,6 +24,9 @@ func BuildVulnerability(entry osv.VulnEntry, sbomID uuid.UUID, sourceFile, purl 
 		PURL:             purl,
 		VulnID:           entry.ID,
 		Severity:         ClassifySeverity(entry),
+		CVSSScore:        float32(cvssScore),
+		CVSSVector:       cvssVector,
+		CVSSVersion:      cvssVersion,
 		Summary:          entry.Summary,
 		Aliases:          entry.Aliases,
 		CWEIDs:           ExtractCWEs(entry),

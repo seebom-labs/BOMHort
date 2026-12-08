@@ -668,6 +668,8 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 | `exploit` | string | all | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or an advisory feed name |
+| `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
 
 **Response:** `200 OK`
 ```json
@@ -678,6 +680,9 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
     "aliases": ["CVE-2023-44487", "GO-2023-2102"],
     "cwe_ids": ["CWE-755"],
     "severity": "HIGH",
+    "cvss_score": 7.5,
+    "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+    "cvss_version": "3.1",
     "purl": "pkg:golang/golang.org/x/net@v0.17.0",
     "summary": "HTTP/2 rapid reset vulnerability",
     "fixed_version": "v0.23.0",
@@ -704,7 +709,7 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 ]
 ```
 
-`vex_justification`, `vex_timestamp`, `vex_statement_id`, `vex_author` and `vex_tooling` describe the **winning** statement and are omitted (like `vex_status`) when no VEX statement covers the pair. `vex_author`/`vex_tooling` carry the provenance captured by migration `017` (#334) and are empty for statements ingested before it. `vex_action_statement` and `vex_impact_statement` are the winning statement's remediation record (#413) — "we know, here is what we do about it" — and `vex_action_statement_timestamp` is the OpenVEX `action_statement_timestamp`, the time that statement was issued; both remediation fields and the timestamp are omitted for statements without them and for rows ingested before migration `036`. `vex_timestamp` enables re-triage policies such as "re-open `under_investigation` older than 30 days" without paging through `/api/v1/vex/statements`. `cwe_ids` are the weakness classes of the flaw (#409), read from OSV `database_specific.cwe_ids` (migration `035` backfilled existing rows from the stored OSV documents) and omitted for findings without CWEs. `reachability` (`reachable`, `not_reachable`, or `unknown`), `evidence_source`, `evidence_ref`, and `evidence_at` carry the reachability evidence (#535).
+`vex_justification`, `vex_timestamp`, `vex_statement_id`, `vex_author` and `vex_tooling` describe the **winning** statement and are omitted (like `vex_status`) when no VEX statement covers the pair. `vex_author`/`vex_tooling` carry the provenance captured by migration `017` (#334) and are empty for statements ingested before it. `vex_action_statement` and `vex_impact_statement` are the winning statement's remediation record (#413) — "we know, here is what we do about it" — and `vex_action_statement_timestamp` is the OpenVEX `action_statement_timestamp`, the time that statement was issued; both remediation fields and the timestamp are omitted for statements without them and for rows ingested before migration `036`. `vex_timestamp` enables re-triage policies such as "re-open `under_investigation` older than 30 days" without paging through `/api/v1/vex/statements`. `cwe_ids` are the weakness classes of the flaw (#409), read from OSV `database_specific.cwe_ids` (migration `035` backfilled existing rows from the stored OSV documents) and omitted for findings without CWEs. `cvss_score`, `cvss_vector`, and `cvss_version` (`3.0`, `3.1`, `4.0`) carry the highest-version CVSS rating from OSV (#408; migration `038` backfills CVSS 3.x scores and all vectors/versions from stored `osv_json`, while CVSS 4.0 scores and updated severity buckets appear after the next `cve-refresher` run or `make backfill-cvss`) and are omitted when unknown. `reachability` (`reachable`, `not_reachable`, or `unknown`), `evidence_source`, `evidence_ref`, and `evidence_at` carry the reachability evidence (#535).
 
 
 ### `POST /api/v1/sboms/{id}/evidence`
@@ -885,6 +890,8 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
+| `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
 
 The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
 
@@ -899,6 +906,9 @@ The ownership filters (#459) take comma-separated values: values within one para
     "aliases": ["CVE-2024-45338", "GHSA-w32m-9786-jp63"],
     "cwe_ids": ["CWE-776"],
     "severity": "CRITICAL",
+    "cvss_score": 9.8,
+    "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+    "cvss_version": "3.1",
       "purl": "pkg:golang/golang.org/x/net@v0.21.0",
       "summary": "Denial of service in net/http",
       "fixed_version": "v0.23.0",
@@ -998,6 +1008,8 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `exploit` | string | — | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
+| `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
 
 The ownership filters work as on the JSON listing.
 
@@ -1006,14 +1018,15 @@ A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 **Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
-cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author
-CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team
+cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version
+CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1
 ```
 
 - `cve_id` comes first because that is the id audit questionnaires ask for. It is empty when the flaw has no CVE (see [Vulnerability ids and aliases](#vulnerability-ids)). `aliases` are `;`-joined.
 - `dependency_depth` is empty when unknown.
 - `exploit_available` is `true` or `false`; `exploit_sources` is `;`-joined and empty when no [public exploit code](#exploit-code) is known.
 - `remediation_status`, `action_statement`, `action_statement_timestamp` and `vex_author` carry the winning VEX statement's remediation record (#413) — what is being done, decided when, by whom. `action_statement_timestamp` is empty for statements ingested before migration `036` or produced without the OpenVEX timestamp.
+- `cvss_score`, `cvss_vector` and `cvss_version` carry the highest-version CVSS rating from OSV (#408) and are empty when unknown.
 - Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them as formulas (CSV injection). Summaries come from OSV, and PURLs and file names come from uploaded SBOMs, so the export cannot trust them.
 - The status line goes out before the first row. If the database fails mid-export, the file is cut short and the gateway logs `vulnerability report truncated`. A query that fails up front returns `500` with a JSON error and no file.
 
@@ -1314,7 +1327,7 @@ One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
 among all statements scoped to any of the project's SBOMs that cover the pair,
 the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=`, `?exploit=available`, and `?source=` (e.g. `private` or `osv`) like `GET /api/v1/vulnerabilities`.
+project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), `?min_cvss=`, and `?sort=cvss_score` like `GET /api/v1/vulnerabilities`.
 
 ### `GET /api/v1/projects/{name}/packages`
 
