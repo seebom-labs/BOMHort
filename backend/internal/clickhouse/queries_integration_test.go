@@ -123,7 +123,10 @@ func TestQueriesExecute(t *testing.T) {
 		{"QuerySBOMs", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", "", "", "", "", 0); return err }},
 		{"QuerySBOMs/search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "test", "", "", "", "", "", "", 0); return err }},
 		{"QuerySBOMs/project", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "payment-api", "", "", "", "", "", 0); return err }},
-		{"QuerySBOMs/project+search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "v1", "payment-api", "", "", "", "", "", 0); return err }},
+		{"QuerySBOMs/project+search", func() error {
+			_, err := c.QuerySBOMs(ctx, 1, 10, "v1", "payment-api", "", "", "", "", "", 0)
+			return err
+		}},
 		{"QuerySBOMs/origin", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", "ci", "", "", "", 0); return err }},
 		{"QuerySBOMs/image filters", func() error {
 			_, err := c.QuerySBOMsByImage(ctx, 1, 10, "", "", "", "", "", "", "", 0, "sha256:"+strings.Repeat("a", 64), "ghcr.io/acme")

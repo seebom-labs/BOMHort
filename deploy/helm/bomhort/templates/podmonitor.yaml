@@ -1,0 +1,28 @@
+{{- $m := .Values.metrics | default dict -}}
+{{- $pm := $m.podMonitor | default dict -}}
+{{- if and $m.enabled $pm.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}-workers
+  labels:
+    app.kubernetes.io/name: bomhort
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- with $pm.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bomhort
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - parsing-worker
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ $pm.interval | default "30s" }}
+{{- end }}

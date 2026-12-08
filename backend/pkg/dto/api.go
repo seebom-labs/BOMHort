@@ -382,14 +382,14 @@ type SBOMDetail struct {
 	Project         string `json:"project,omitempty"`
 	Origin          string `json:"origin,omitempty"`
 	// UploadedBy (#456) records which named API key uploaded the document.
-	UploadedBy      string `json:"uploaded_by,omitempty"`
-	WorkloadKind    string `json:"workload_kind,omitempty"`
-	WorkloadName    string `json:"workload_name,omitempty"`
-	WorkloadUID     string `json:"workload_uid,omitempty"`
-	CriticalVulns   uint64 `json:"critical_vulns"`
-	HighVulns       uint64 `json:"high_vulns"`
-	MediumVulns     uint64 `json:"medium_vulns"`
-	LowVulns        uint64 `json:"low_vulns"`
+	UploadedBy    string `json:"uploaded_by,omitempty"`
+	WorkloadKind  string `json:"workload_kind,omitempty"`
+	WorkloadName  string `json:"workload_name,omitempty"`
+	WorkloadUID   string `json:"workload_uid,omitempty"`
+	CriticalVulns uint64 `json:"critical_vulns"`
+	HighVulns     uint64 `json:"high_vulns"`
+	MediumVulns   uint64 `json:"medium_vulns"`
+	LowVulns      uint64 `json:"low_vulns"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).

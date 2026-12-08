@@ -40,7 +40,7 @@ func TestProcessCBOMIntegration(t *testing.T) {
 	job := models.IngestionJob{SourceFile: "test.cdx.json", SHA256Hash: uuid.NewString(), Cluster: "c", Namespace: "n", Project: "p"}
 	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(input)), nil }
 	ctx := context.Background()
-	err = processSBOMJob(ctx, cfg, client, nil, func() *license.ExceptionIndex { return nil }, nil, nil, nil, open, nil, job)
+	err = processSBOMJob(ctx, cfg, client, nil, func() *license.ExceptionIndex { return nil }, nil, nil, nil, open, nil, nil, job)
 	if err != nil {
 		t.Fatal(err)
 	}

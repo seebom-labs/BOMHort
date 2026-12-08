@@ -759,3 +759,18 @@ migrations:
 # Set to false to keep Job resources after completion (for debugging, or better visibility in ArgoCD). By default, Jobs are cleaned up after 5 minutes to prevent clutter.
 # Argo CD: set to false. A Job deleted by its TTL is reported missing and recreated by selfHeal, re-running it every few minutes.
 cleanBatchJobs: true
+
+metrics:
+  enabled: false
+  port: 9090
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  podMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  prometheusRule:
+    enabled: false
+    labels: {}

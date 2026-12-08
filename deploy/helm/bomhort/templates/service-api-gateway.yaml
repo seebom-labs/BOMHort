@@ -16,6 +16,13 @@ spec:
       {{- if and (eq .Values.apiGateway.service.type "NodePort") .Values.apiGateway.service.nodePort }}
       nodePort: {{ .Values.apiGateway.service.nodePort }}
       {{- end }}
+    {{- $m := .Values.metrics | default dict }}
+    {{- if $m.enabled }}
+    - port: {{ $m.port | default 9090 }}
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+    {{- end }}
   selector:
     app.kubernetes.io/name: bomhort
     app.kubernetes.io/component: api-gateway

@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/metrics"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
@@ -57,11 +59,23 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
+	m := metrics.New()
+	if cfg.MetricsPort > 0 {
+		metricsAddr := ":" + strconv.Itoa(cfg.MetricsPort)
+		log.Printf("Metrics server listening on %s", metricsAddr)
+		go func() {
+			if err := m.ListenAndServe(context.Background(), metricsAddr); err != nil {
+				log.Printf("Metrics server failed: %v", err)
+			}
+		}()
+	}
+
 	chClient, err := clickhouse.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("Failed to connect to ClickHouse: %v", err)
 	}
 	defer chClient.Close()
+	chClient.SetMetrics(m)
 
 	claimLocker, err := claimlock.New(cfg.WorkerID)
 	if err != nil {
@@ -281,6 +295,12 @@ func main() {
 		default:
 		}
 
+		if counts, err := chClient.QueryQueueDepth(ctx); err == nil {
+			for _, st := range []string{"pending", "processing", "completed", "failed"} {
+				m.IngestionQueueDepth.WithLabelValues(st).Set(float64(counts[st]))
+			}
+		}
+
 		jobs, err := chClient.ClaimJobs(ctx, cfg.WorkerID, cfg.WorkerBatchSize, claimLocker)
 		if err != nil {
 			log.Printf("ERROR: Failed to claim jobs: %v", err)
@@ -300,7 +320,7 @@ func main() {
 		// by a cancelled write is never claimed again.
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
-			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
+			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, m, job); err != nil {
 				safeSource := sanitize.LogParamLimit(job.SourceFile, 0)
 				safeErr := sanitize.LogParamLimit(err.Error(), 0)
 				var deferErr *deferError
@@ -336,7 +356,7 @@ func main() {
 	}
 }
 
-func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
+func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
 	// Determine how to open the file: S3 URI or local path.
 	openFile := func() (io.ReadCloser, error) {
 		if strings.HasPrefix(job.SourceFile, "s3://") {
@@ -375,7 +395,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 		return pvtWatcher.Current().Value
 	}
 
-	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
+	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, m, job)
 }
 
 func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
@@ -478,7 +498,7 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 	return outNames, outLics
 }
 
-func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
+func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
 
 	// 1. Read the whole document once. The bytes are needed twice — for the
 	// parser and for the Tier-2 original capture (#256) — and sbom.Parse reads
@@ -493,7 +513,16 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		return fmt.Errorf("failed to read SBOM source %s: %w", job.SourceFile, err)
 	}
 
+	parseStart := time.Now()
 	result, err := sbom.Parse(bytes.NewReader(raw), job.SourceFile, job.SHA256Hash)
+	if m != nil {
+		if err != nil {
+			m.ParseFailuresTotal.WithLabelValues("unknown", "parse_error").Inc()
+		} else {
+			m.ParseDuration.WithLabelValues("sbom").Observe(time.Since(parseStart).Seconds())
+			m.LastSuccessfulParseTS.SetToCurrentTime()
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -611,6 +640,13 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		log.Printf("  SKIP_OSV=true, skipping OSV scan for %s (%d PURLs)", sanitize.LogParamLimit(job.SourceFile, 0), len(result.Packages.PackagePURLs))
 	}
 	findings, err := evaluateWorkerVulnerabilities(ctx, cfg.SkipOSV, osvClient, matcher, privateVulns, purls)
+	if m != nil && !cfg.SkipOSV && len(purls) > 0 {
+		if err != nil {
+			m.OSVRequestsTotal.WithLabelValues("error").Inc()
+		} else {
+			m.OSVRequestsTotal.WithLabelValues("success").Inc()
+		}
+	}
 	if err != nil {
 		return err
 	}

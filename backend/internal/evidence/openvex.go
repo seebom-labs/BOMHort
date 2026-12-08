@@ -30,4 +30,3 @@ func IsReachabilityVEX(stmt models.VEXStatement) (status string, ok bool) {
 
 	return "", false
 }
-
