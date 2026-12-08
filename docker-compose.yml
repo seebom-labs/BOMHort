@@ -310,6 +310,8 @@ services:
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       SKIP_EXPLOIT_REFS: ${SKIP_EXPLOIT_REFS:-false}
       EXPLOIT_SOURCES: ${EXPLOIT_SOURCES:-nuclei,metasploit,exploitdb}
+      SKIP_KEV: ${SKIP_KEV:-false}
+      KEV_FEED_URL: ${KEV_FEED_URL:-}
     volumes:
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro
