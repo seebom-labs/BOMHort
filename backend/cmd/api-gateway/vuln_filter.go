@@ -95,6 +95,7 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 		}
 		f.MinCVSS = opts.MinCVSS
 		f.Sort = opts.Sort
+		f.KEVOnly = opts.KEVOnly
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
@@ -370,6 +371,19 @@ func parseVulnSort(raw string) (string, bool) {
 	}
 }
 
+const invalidKEVMsg = "Invalid kev (expected true or false)"
+
+func parseKEV(raw string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "false":
+		return false, true
+	case "true":
+		return true, true
+	default:
+		return false, false
+	}
+}
+
 func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, string) {
 	q := r.URL.Query()
 	var opts clickhouse.VulnListOptions
@@ -381,7 +395,12 @@ func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, str
 	if !ok {
 		return opts, http.StatusBadRequest, invalidSortMsg
 	}
+	kevOnly, ok := parseKEV(q.Get("kev"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidKEVMsg
+	}
 	opts.MinCVSS = minCVSS
 	opts.Sort = sortBy
+	opts.KEVOnly = kevOnly
 	return opts, 0, ""
 }
