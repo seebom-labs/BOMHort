@@ -266,8 +266,17 @@ func TestQueriesExecute(t *testing.T) {
 			_, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, "no-such-project", "", VulnListOptions{MinCVSS: &min, Sort: "cvss_score"})
 			return err
 		}},
-		{"QueryProjectPackages", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, ""); return err }},
-		{"QueryProjectPackages/search", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "curl"); return err }},
+		{"QueryProjectPackages", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "", false); return err }},
+		{"QueryProjectPackages/search", func() error {
+			_, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "curl", false)
+			return err
+		}},
+		// Components no advisory source evaluates (#634), alone and with search.
+		{"QueryProjectPackages/not_evaluated", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "", true); return err }},
+		{"QueryProjectPackages/search+not_evaluated", func() error {
+			_, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "curl", true)
+			return err
+		}},
 		// The archived-repo pair shipped broken three times: once semantically
 		// (a LIKE that could never match gopkg.in/yaml.v3 against go-yaml/yaml),
 		// once as a plain type error ClickHouse only raises at plan time, and

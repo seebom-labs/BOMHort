@@ -561,11 +561,14 @@ Detailed SBOM information including vulnerability severity breakdown.
   "scope_breakdown": {
     "direct":     { "total": 4, "critical": 1, "high": 1, "medium": 2, "low": 0 },
     "transitive": { "total": 8, "critical": 0, "high": 2, "medium": 4, "low": 2 }
-  }
+  },
+  "not_evaluated": { "no_ecosystem": 2 }
 }
 ```
 
 `scope_breakdown` splits the severity counts by dependency scope (`root`, `direct`, `transitive`, `unknown` — same vocabulary as the `scope` filter). Scopes without findings are omitted; the field is absent on an SBOM without vulnerabilities.
+
+`not_evaluated` counts the packages no advisory source evaluates, by reason, per package entry like `package_count`. Reasons without packages are left out, and the field is absent when every package is evaluated. See [Advisory Feeds]({{< relref "/docs/advisory-feeds" >}}#components-no-source-evaluates).
 
 **Errors:**
 - `400` — Invalid UUID format
@@ -1276,7 +1279,11 @@ no component identity) and answers "what does this project ship under" as a
 proportion. `scope_breakdown` splits the de-duplicated findings by dependency
 scope (a pair seen at several depths counts under its shallowest), so a project
 can see how much of its noise is transitive. `parents` are the entries of `tags` that are themselves project
-names; sub-projects are `GET /api/v1/projects?tag={name}`.
+names; sub-projects are `GET /api/v1/projects?tag={name}`. `not_evaluated`
+counts the distinct components no advisory source evaluates, by reason
+(`generic_purl`, `no_ecosystem`, `no_purl`); their zero findings are not a
+clean result. The field is absent when every component is evaluated. See
+[Advisory Feeds]({{< relref "/docs/advisory-feeds" >}}#components-no-source-evaluates).
 
 The UI's project page renders this as its **Overview** tab — the dashboard
 scoped to one project: KPI cards, severity and license donuts, and the VEX
@@ -1303,6 +1310,7 @@ percent-encoded. `404` when no SBOM resolves to that name.
   "clusters": ["prod-eu"],
   "namespaces": ["platform"],
   "license_breakdown": { "permissive": 7, "copyleft": 3, "unapproved": 1, "unknown": 1 },
+  "not_evaluated": { "generic_purl": 1 },
   "parent": "platform-suite",
   "parent_source": "repo",
   "parent_owner": "acme-platform",
@@ -1333,7 +1341,9 @@ project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `priv
 
 Distinct components across the project's SBOMs, most exposed first
 (`vuln_count` desc, then `sbom_count` desc). Paginated; `search` matches name
-or PURL.
+or PURL. `evaluation=not_evaluated` keeps only the components no advisory
+source evaluates; any other value is `400`. Such a component carries
+`not_evaluated` with the reason; the field is omitted on evaluated ones.
 
 **Response:** `200 OK`
 ```json
@@ -1341,7 +1351,10 @@ or PURL.
   "data": [
     { "name": "github.com/example/and-with-copyleft", "version": "v3.2.0",
       "purl": "pkg:golang/github.com/example/and-with-copyleft@v3.2.0",
-      "sbom_count": 1, "vuln_count": 0 }
+      "sbom_count": 1, "vuln_count": 0 },
+    { "name": "postgresql", "version": "16.16",
+      "purl": "pkg:generic/postgresql@16.16",
+      "sbom_count": 1, "vuln_count": 0, "not_evaluated": "generic_purl" }
   ],
   "total": 12, "page": 1, "page_size": 50
 }

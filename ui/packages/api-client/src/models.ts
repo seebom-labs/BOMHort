@@ -358,6 +358,8 @@ export interface SBOMDetail {
   medium_vulns: number;
   low_vulns: number;
   scope_breakdown?: ScopeBreakdown;
+  /** Packages no advisory source evaluates, by reason (#634). */
+  not_evaluated?: NotEvaluatedCounts;
   /** Quality evaluation score (0-100) and deduction flags (#537). */
   quality_score?: number;
   quality_flags?: string[];
@@ -625,6 +627,8 @@ export interface ProjectDetail {
   clusters: string[];
   namespaces: string[];
   license_breakdown: Record<string, number>;
+  /** Distinct components no advisory source evaluates, by reason (#634). */
+  not_evaluated?: NotEvaluatedCounts;
 
   /** The resolved parent (product) of this project; see ProjectListItem. */
   parent?: string;
@@ -635,6 +639,16 @@ export interface ProjectDetail {
   children: string[];
 }
 
+/**
+ * Why no advisory source evaluates a component (#634): it has no PURL, a
+ * pkg:generic PURL, or a PURL type no OSV ecosystem or configured feed covers.
+ * Such a component's zero vuln_count is not a clean result.
+ */
+export type NotEvaluatedReason = 'no_purl' | 'generic_purl' | 'no_ecosystem';
+
+/** Components no advisory source evaluates, by reason; absent reasons are 0. */
+export type NotEvaluatedCounts = Partial<Record<NotEvaluatedReason, number>>;
+
 /** One distinct component across a project's SBOMs (#398). */
 export interface ProjectPackageItem {
   name: string;
@@ -644,6 +658,8 @@ export interface ProjectPackageItem {
   sbom_count: number;
   /** Distinct vulnerability ids known against it within the project. */
   vuln_count: number;
+  /** Set when no advisory source evaluates it (#634); omitted otherwise. */
+  not_evaluated?: NotEvaluatedReason;
 }
 
 /**

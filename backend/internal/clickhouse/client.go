@@ -9,6 +9,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
+	"github.com/seebom-labs/bomhort/backend/internal/advisory"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
 )
 
@@ -22,6 +23,9 @@ type Client struct {
 
 	// archivedListMu serialises unscoped QueryArchivedPackages calls.
 	archivedListMu sync.Mutex
+
+	// evaluable are the PURL prefixes an advisory source answers for (#634).
+	evaluable []string
 }
 
 // NewClient creates a new ClickHouse client from config.
@@ -43,7 +47,7 @@ func NewClient(cfg *config.Config) (*Client, error) {
 		return nil, fmt.Errorf("failed to ping ClickHouse: %w", err)
 	}
 
-	return &Client{Conn: conn}, nil
+	return &Client{Conn: conn, evaluable: advisory.EvaluablePrefixes(cfg.AdvisorySources)}, nil
 }
 
 // querySettings turns the configured per-query limits (#344-I) into session

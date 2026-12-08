@@ -23,6 +23,7 @@ import { AdvisoryBadgeComponent } from '../../shared/advisory-badge/advisory-bad
 import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.component';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
+import { notEvaluatedSummary, notEvaluatedTotal } from '../../shared/not-evaluated';
 
 type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
 
@@ -62,6 +63,11 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
       <div class="stats-row">
         <div class="stat"><strong>{{ detail.package_count | number }}</strong> packages</div>
         <div class="stat"><strong>{{ detail.vuln_count | number }}</strong> vulnerabilities</div>
+        <!-- #634: packages no advisory source evaluates are not clean. -->
+        <div class="stat not-evaluated" *ngIf="notEvaluatedCount"
+             [title]="'Not checked against any advisory source, so no vulnerability count applies:\n' + notEvaluatedSummary">
+          {{ notEvaluatedCount | number }} not checked
+        </div>
         <div class="stat critical" *ngIf="detail.critical_vulns">{{ detail.critical_vulns | number }} critical</div>
         <div class="stat high" *ngIf="detail.high_vulns">{{ detail.high_vulns | number }} high</div>
         <div class="stat medium" *ngIf="detail.medium_vulns">{{ detail.medium_vulns | number }} medium</div>
@@ -328,6 +334,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
     .stats-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
     .stat { background: var(--surface-alt); padding: 6px 14px; border-radius: 2px; font-size: 0.8rem; border: 1px solid var(--border); }
     .stat.quality.good { border-color: var(--status-success); color: var(--status-success); }
+    .stat.not-evaluated { border-color: var(--status-warning); color: var(--status-warning); background: var(--status-warning-bg); cursor: help; }
     .stat.quality.fair, .medium { border-color: var(--status-warning); color: var(--status-warning); }
     .stat.quality.poor, .critical { border-color: var(--severity-critical); color: var(--severity-critical); }
     .quality-flags-row {
@@ -547,6 +554,8 @@ export class SbomDetailComponent implements OnInit {
   readonly formatSeverityBadge = formatSeverityBadge;
   readonly cvssTooltip = cvssTooltip;
   detail: SBOMDetail | null = null;
+  notEvaluatedCount = 0;
+  notEvaluatedSummary = '';
   vulns: VulnerabilityListItem[] = [];
   vexStatements: VEXStatementItem[] = [];
   licenses: SBOMLicenseBreakdownItem[] = [];
@@ -574,6 +583,8 @@ export class SbomDetailComponent implements OnInit {
       archived: this.api.getArchivedPackages(sbomId).pipe(catchError(() => of([] as ArchivedPackageInfo[]))),
     }).subscribe(({ detail, vulns, licenses, deps, vex, archived }) => {
       this.detail = detail;
+      this.notEvaluatedCount = notEvaluatedTotal(detail.not_evaluated);
+      this.notEvaluatedSummary = notEvaluatedSummary(detail.not_evaluated);
       this.vulns = vulns;
       this.vexStatements = vex;
       this.licenses = licenses;

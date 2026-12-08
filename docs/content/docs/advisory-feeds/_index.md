@@ -161,6 +161,44 @@ for findings osv.dev reported, including every finding stored before feeds
 existed), `advisory_status` and `advisory_components`. See the
 [API reference](../api-reference/).
 
+## Components no source evaluates
+
+osv.dev answers an unknown PURL type with an empty result, not an error. A
+component that no source can look up would then show zero vulnerabilities,
+the same as one that was checked and found clean. BOMHort reports such
+components as **not evaluated** instead, with a reason:
+
+| Reason | Meaning | Example |
+|---|---|---|
+| `generic_purl` | A `pkg:generic` PURL names no ecosystem. | `pkg:generic/postgresql@16.16`, from Syft's binary classifier in `postgres:16-alpine` |
+| `no_ecosystem` | No OSV ecosystem and no configured feed covers the PURL's type or namespace. | `pkg:rpm/rocky/...` (osv.dev knows `rocky-linux`), `pkg:conan/...`, `pkg:github/...` |
+| `no_purl` | The component has no PURL to look up. | |
+
+A component counts as evaluated when its PURL starts with a type osv.dev
+answers for, or with a prefix of a configured feed (see
+[Configuring feeds](#configuring-feeds)). A feed prefix matches at a PURL
+boundary only, the same rule the feeds use. The status is computed from the
+stored PURLs when the API is asked, so it needs no re-scan and follows
+`ADVISORY_SOURCES` after a restart.
+
+The project and SBOM endpoints return `not_evaluated` counts per reason, and
+`GET /api/v1/projects/{name}/packages` returns the reason per component and
+filters with `?evaluation=not_evaluated`. The UI shows the count as "not
+checked" on the project and SBOM pages, marks each component in the Packages
+tab, and lists them when the count is clicked.
+
+Limits:
+
+- The status says whether a source *can* answer for the PURL type, not
+  whether it answered for this version. A lookup that failed is not shown
+  here.
+- OS packages osv.dev covers by type count as evaluated even where it returns
+  nothing for Syft's PURLs today (Debian, Alpine; see #639). Packages from a
+  vendor's own repository under a distro PURL, such as PGDG's
+  `pkg:deb/debian/postgresql-16@16.16-1.pgdg13+1`, also count as evaluated.
+- Private advisories (`PRIVATE_VULNERABILITIES_FILE`) do not make a
+  component evaluated.
+
 ## Licensing of feeds
 
 Some vendor feeds carry a **non-commercial or otherwise restricted licence**.

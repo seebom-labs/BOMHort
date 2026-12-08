@@ -40,7 +40,7 @@ const calls: Record<string, unknown[]> = {
   getProjectDetail: ['org/project'],
   getProjectSboms: ['org/project', 1, 50],
   getProjectVulnerabilities: ['org/project', 'root'],
-  getProjectPackages: ['org/project', 1, 50, 'x'],
+  getProjectPackages: ['org/project', 1, 50, 'x', 'not_evaluated'],
   globalSearch: ['go', 5],
   getFleet: [],
   getClusters: [],
@@ -184,6 +184,15 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
 
     await client.getClusterSboms('prod-eu', 1, 50, 'ci', controller.signal);
     expect(capturedUrl).toBe('/api/v1/clusters/prod-eu/sboms?page=1&page_size=50&origin=ci');
+    expect(capturedSignal).toBe(controller.signal);
+
+    // getProjectPackages(..., controller.signal), before and after #634's evaluation filter.
+    await client.getProjectPackages('prj', 1, 50, '', controller.signal);
+    expect(capturedUrl).toBe('/api/v1/projects/prj/packages?page=1&page_size=50');
+    expect(capturedSignal).toBe(controller.signal);
+
+    await client.getProjectPackages('prj', 1, 50, '', 'not_evaluated', controller.signal);
+    expect(capturedUrl).toBe('/api/v1/projects/prj/packages?page=1&page_size=50&evaluation=not_evaluated');
     expect(capturedSignal).toBe(controller.signal);
 
     // 7. getNamespaceSboms(..., controller.signal)

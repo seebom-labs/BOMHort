@@ -377,6 +377,10 @@ type SBOMDetail struct {
 	LowVulns        uint64 `json:"low_vulns"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
+	// NotEvaluated counts the packages no advisory source evaluates, by
+	// reason (#634): a zero VulnCount does not cover them. Reasons with no
+	// packages are left out; omitted when every package is evaluated.
+	NotEvaluated map[string]uint64 `json:"not_evaluated,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).
 	QualityScore uint8 `json:"quality_score"`
 	// QualityFlags lists reasons for quality deductions (#537).
@@ -784,6 +788,10 @@ type ProjectDetail struct {
 	Clusters         []string          `json:"clusters"`
 	Namespaces       []string          `json:"namespaces"`
 	LicenseBreakdown map[string]uint64 `json:"license_breakdown"`
+	// NotEvaluated counts the distinct components no advisory source
+	// evaluates, by reason (#634): a zero VulnCount does not cover them.
+	// Omitted when every component is evaluated.
+	NotEvaluated map[string]uint64 `json:"not_evaluated,omitempty"`
 	// Parent / ParentSource / ParentOwner: the resolved parent (product) of
 	// this project, see ProjectListItem. Omitted when it has none.
 	Parent       string `json:"parent,omitempty"`
@@ -806,6 +814,10 @@ type ProjectPackageItem struct {
 	// VulnCount is the number of distinct vulnerability ids on this component
 	// anywhere in the project.
 	VulnCount uint64 `json:"vuln_count"`
+	// NotEvaluated says why no advisory source evaluates this component
+	// (no_purl, generic_purl, no_ecosystem), so its zero VulnCount is not a
+	// clean result (#634). Empty when it is evaluated.
+	NotEvaluated string `json:"not_evaluated,omitempty"`
 }
 
 // TagListItem describes one grouping label and its reach, powering a

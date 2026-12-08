@@ -373,6 +373,31 @@ func (c *Client) QuerySBOMDetail(ctx context.Context, sbomID string) (*dto.SBOMD
 		return nil, err
 	}
 
+	// Packages no advisory source evaluates, by reason (#634). Counted per
+	// package entry, like PackageCount. The prefixes placeholder comes first.
+	detail.NotEvaluated = make(map[string]uint64)
+	evalRows, err := c.Conn.Query(ctx, fmt.Sprintf(`
+		SELECT %s AS reason, count()
+		FROM (SELECT arrayJoin(package_purls) AS purl FROM sbom_packages FINAL WHERE sbom_id = ?)
+		GROUP BY reason
+		HAVING reason != ''
+	`, notEvaluatedExpr("purl")), c.evaluablePrefixes(), sbomID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count unevaluated packages for sbom %s: %w", sbomID, err)
+	}
+	defer evalRows.Close()
+	for evalRows.Next() {
+		var reason string
+		var n uint64
+		if err := evalRows.Scan(&reason, &n); err != nil {
+			return nil, fmt.Errorf("failed to scan unevaluated packages for sbom %s: %w", sbomID, err)
+		}
+		detail.NotEvaluated[reason] = n
+	}
+	if err := evalRows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to count unevaluated packages for sbom %s: %w", sbomID, err)
+	}
+
 	return &detail, nil
 }
 

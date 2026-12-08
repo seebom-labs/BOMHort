@@ -734,7 +734,12 @@ func main() {
 		page := parseUint64(r.URL.Query().Get("page"), 1)
 		pageSize := clampPageSize(parseUint64(r.URL.Query().Get("page_size"), 50))
 		search := sanitizeSearchTerm(r.URL.Query().Get("search"))
-		resp, err := chClient.QueryProjectPackages(r.Context(), name, page, pageSize, search)
+		notEvaluatedOnly, ok := parseEvaluation(r.URL.Query().Get("evaluation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid evaluation (expected not_evaluated)")
+			return
+		}
+		resp, err := chClient.QueryProjectPackages(r.Context(), name, page, pageSize, search, notEvaluatedOnly)
 		if err != nil {
 			log.Printf("ERROR: project packages for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project packages")
@@ -1341,6 +1346,20 @@ func parseScope(raw string) (string, bool) {
 		return "", false
 	}
 	return raw, true
+}
+
+// parseEvaluation validates the optional ?evaluation= filter (#634).
+// "not_evaluated" keeps the components no advisory source evaluates; ""
+// means no filter. Anything else is rejected so a typo is not read as
+// "show everything".
+func parseEvaluation(raw string) (notEvaluatedOnly, ok bool) {
+	switch raw {
+	case "":
+		return false, true
+	case "not_evaluated":
+		return true, true
+	}
+	return false, false
 }
 
 // parseOrigin validates the optional ?origin= filter (#455). "" means no

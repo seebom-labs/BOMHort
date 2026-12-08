@@ -24,3 +24,23 @@ func TestParseScope(t *testing.T) {
 		}
 	}
 }
+
+func TestParseEvaluation(t *testing.T) {
+	cases := []struct {
+		raw              string
+		notEvaluatedOnly bool
+		ok               bool
+	}{
+		{"", false, true},
+		{"not_evaluated", true, true},
+		{"NOT_EVALUATED", false, false},
+		{"evaluated", false, false},
+		{"not_evaluated ", false, false},
+	}
+	for _, c := range cases {
+		only, ok := parseEvaluation(c.raw)
+		if only != c.notEvaluatedOnly || ok != c.ok {
+			t.Errorf("parseEvaluation(%q) = (%v, %v), want (%v, %v)", c.raw, only, ok, c.notEvaluatedOnly, c.ok)
+		}
+	}
+}
