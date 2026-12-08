@@ -543,7 +543,9 @@ func TestFilterOSVHit_BinaryPackageUsesSourceRecord(t *testing.T) {
 
 func TestFilterOSVHit_LanguagePackagesPassThrough(t *testing.T) {
 	// osv.dev already matched these by version; the filter must not re-judge
-	// them, even when the record's range looks closed for this version.
+	// them, even when the record carries a SEMVER range already fixed below
+	// the installed version. Using SEMVER ensures evaluation would close and
+	// drop the hit if FilterOSVHit ever ran range filtering on it.
 	for _, tc := range []struct{ purl, eco, name string }{
 		{"pkg:npm/lodash@4.17.21", "npm", "lodash"},
 		{"pkg:pypi/requests@2.31.0", "PyPI", "requests"},
@@ -552,7 +554,7 @@ func TestFilterOSVHit_LanguagePackagesPassThrough(t *testing.T) {
 			ID: "GHSA-test",
 			Affected: []osv.Affected{{
 				Package: osv.AffectedPackage{Ecosystem: tc.eco, Name: tc.name},
-				Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.0.0"}}}},
+				Ranges:  []osv.Range{{Type: "SEMVER", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.0.0"}}}},
 			}},
 		}
 		f, ok := FilterOSVHit(tc.purl, h)
@@ -588,5 +590,213 @@ func TestFromOSV_FiltersWrongReleases(t *testing.T) {
 	}
 	if findings[0].Entry.ID != "RHSA-2026:9999" {
 		t.Fatalf("unexpected finding: %+v", findings[0])
+	}
+}
+
+func TestFilterOSVHit_RHELAndCentOSNormalizeToRedHat(t *testing.T) {
+	centosPURL := "pkg:rpm/centos/sudo@1.8.29-6.el8?distro=centos-8"
+	rhsaEl9 := osv.VulnEntry{
+		ID: "RHSA-2025:0001",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Red Hat:enterprise_linux:9::appstream", Name: "sudo"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.9.5-1.el9"}}}},
+		}},
+	}
+	if _, ok := FilterOSVHit(centosPURL, rhsaEl9); ok {
+		t.Error("RHEL 9 sudo advisory must be filtered out for centos-8 package")
+	}
+	rhsaEl8 := osv.VulnEntry{
+		ID: "RHSA-2023:0281",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Red Hat:enterprise_linux:8::baseos", Name: "sudo"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.8.29-8.el8_7"}}}},
+		}},
+	}
+	if f, ok := FilterOSVHit(centosPURL, rhsaEl8); !ok || f.FixedVersion != "1.8.29-8.el8_7" {
+		t.Fatalf("centos-8 open sudo advisory = (%+v, %v), want kept", f, ok)
+	}
+
+	rhelPURL := "pkg:rpm/rhel/expat@2.5.0-1.el9?distro=rhel-9.2"
+	expatEl8 := osv.VulnEntry{
+		ID: "RHSA-2022:1111",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Red Hat:enterprise_linux:8::baseos", Name: "expat"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.2.5-10.el8"}}}},
+		}},
+	}
+	if _, ok := FilterOSVHit(rhelPURL, expatEl8); ok {
+		t.Error("RHEL 8 expat advisory must be filtered out for rhel-9.2 package")
+	}
+	expatEl9 := osv.VulnEntry{
+		ID: "RHSA-2024:2518",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Red Hat:enterprise_linux:9::baseos", Name: "expat"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.5.0-2.el9_4"}}}},
+		}},
+	}
+	if f, ok := FilterOSVHit(rhelPURL, expatEl9); !ok || f.FixedVersion != "2.5.0-2.el9_4" {
+		t.Fatalf("rhel-9.2 open expat advisory = (%+v, %v), want kept", f, ok)
+	}
+}
+
+func TestFilterOSVHit_DebianEpoch(t *testing.T) {
+	// With epoch=1, 1:2.66-4+deb12u3+b1 is past 1:2.66-4+deb12u1 (whereas
+	// without epoch, 0:2.66 < 1:2.66 would wrongly stay open).
+	fixedRec := osv.VulnEntry{
+		ID: "DEBIAN-CVE-2025-1390",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Debian:12", Name: "libcap2"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1:2.66-4+deb12u1"}}}},
+		}},
+	}
+	libcap2 := "pkg:deb/debian/libcap2@2.66-4+deb12u3+b1?distro=debian-12&epoch=1"
+	if _, ok := FilterOSVHit(libcap2, fixedRec); ok {
+		t.Error("libcap2 with epoch=1 is already past fixed 1:2.66-4+deb12u1")
+	}
+
+	// Open epoch=1 finding below fixed 1:2.39.5-0+deb12u1 is kept.
+	openRec := osv.VulnEntry{
+		ID: "DEBIAN-CVE-2024-32002",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Debian:12", Name: "git"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1:2.39.5-0+deb12u1"}}}},
+		}},
+	}
+	git := "pkg:deb/debian/git@2.39.2-1.1?distro=debian-12.7&epoch=1"
+	if _, ok := FilterOSVHit(git, openRec); !ok {
+		t.Error("git 1:2.39.2-1.1 should stay open before 1:2.39.5-0+deb12u1")
+	}
+}
+
+func TestFindingVulnerability_FixedVersionHandling(t *testing.T) {
+	sbomID := uuid.New()
+
+	// 1. Alpine 3.19 row must take Alpine:v3.19's fix, not Alpine:v3.18's earlier entry.
+	busyboxHit := osv.VulnEntry{
+		ID: "CVE-2024-0001",
+		Affected: []osv.Affected{
+			{
+				Package: osv.AffectedPackage{Ecosystem: "Alpine:v3.18", Name: "busybox"},
+				Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.35.0-r31"}}}},
+			},
+			{
+				Package: osv.AffectedPackage{Ecosystem: "Alpine:v3.19", Name: "busybox"},
+				Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.36.1-r17"}}}},
+			},
+		},
+	}
+	f, ok := FilterOSVHit("pkg:apk/alpine/busybox@1.36.1-r15?distro=alpine-3.19.1", busyboxHit)
+	if !ok {
+		t.Fatal("expected busybox finding to stay open")
+	}
+	if row := f.Vulnerability(sbomID, "a.json", 1); row.FixedVersion != "1.36.1-r17" {
+		t.Errorf("Alpine 3.19 FixedVersion = %q, want 1.36.1-r17", row.FixedVersion)
+	}
+
+	// 2. Debian 12 entry with no fix must store "", never Debian 13's fix.
+	curlHit := osv.VulnEntry{
+		ID: "DEBIAN-CVE-2024-9999",
+		Affected: []osv.Affected{
+			{
+				Package: osv.AffectedPackage{Ecosystem: "Debian:13", Name: "curl"},
+				Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "8.7.1-1"}}}},
+			},
+			{
+				Package: osv.AffectedPackage{Ecosystem: "Debian:12", Name: "curl"},
+				Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}}}},
+			},
+		},
+	}
+	f, ok = FilterOSVHit("pkg:deb/debian/curl@7.88.1-10+deb12u5?distro=debian-12.7", curlHit)
+	if !ok {
+		t.Fatal("expected unfixed Debian 12 curl finding to stay open")
+	}
+	if row := f.Vulnerability(sbomID, "a.json", 1); row.FixedVersion != "" {
+		t.Errorf("Debian 12 unfixed FixedVersion = %q, want empty string", row.FixedVersion)
+	}
+
+	// 3. Language package passes through and still extracts FixedVersion.
+	npmHit := osv.VulnEntry{
+		ID: "GHSA-npm-1",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "npm", Name: "lodash"},
+			Ranges:  []osv.Range{{Type: "SEMVER", Events: []osv.Event{{Introduced: "0"}, {Fixed: "4.17.21"}}}},
+		}},
+	}
+	f, ok = FilterOSVHit("pkg:npm/lodash@4.17.20", npmHit)
+	if !ok {
+		t.Fatal("expected npm hit to pass through")
+	}
+	if row := f.Vulnerability(sbomID, "a.json", 1); row.FixedVersion != "4.17.21" {
+		t.Errorf("npm FixedVersion = %q, want 4.17.21", row.FixedVersion)
+	}
+}
+
+func TestReleaseMatches(t *testing.T) {
+	cases := []struct {
+		purl    string
+		release string
+		want    bool
+	}{
+		// Codename resolves to its Debian release number and rejects other releases.
+		{"pkg:deb/debian/openssl@3.0.11?distro=bookworm", "12", true},
+		{"pkg:deb/debian/openssl@3.0.11?distro=bookworm", "11", false},
+		// Unknown or unstable codenames only match their exact normalized token.
+		{"pkg:deb/debian/openssl@3.0.11?distro=sid", "unstable", true},
+		{"pkg:deb/debian/openssl@3.0.11?distro=sid", "12", false},
+		{"pkg:deb/debian/openssl@3.0.11?distro=futurename", "12", false},
+		{"pkg:deb/debian/openssl@3.0.11?distro=futurename", "futurename", true},
+		// Major release ("9") matches minor record ("9.2") and vice versa.
+		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9", "9.2", true},
+		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9.2", "9", true},
+		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9.2", "9.3", false},
+	}
+	for _, tc := range cases {
+		pp, ok := parsePURL(tc.purl)
+		if !ok {
+			t.Fatalf("parsePURL(%q) failed", tc.purl)
+		}
+		if got := releaseMatches(pp, tc.release); got != tc.want {
+			t.Errorf("releaseMatches(%q, %q) = %v, want %v", tc.purl, tc.release, got, tc.want)
+		}
+	}
+}
+
+func TestMatcher_CombineFiltersUnhandledOSVHits(t *testing.T) {
+	rhel9 := "pkg:rpm/redhat/openssl-libs@3.5.9-1.el9_9?distro=rhel-9.9&epoch=1"
+	wolfiPkg := "pkg:apk/wolfi/curl@8.0.0-r0"
+
+	// Configured Wolfi feed covers curl (CVE-2026-0001 fixed), while osv.dev
+	// returns a stale RHEL 8 hit and an open RHEL 9 hit for openssl-libs, plus
+	// an upstream hit for curl that the feed already patched.
+	store := &memStore{recs: []StoredRecord{
+		{Source: "wolfi", Record: wolfiRecord("CGA-curl", "CVE-2026-0001", "curl", "8.0.0-r0")},
+	}}
+	hits := map[string][]osv.VulnEntry{
+		wolfiPkg: {upstreamHit("GHSA-curl", "CVE-2026-0001")},
+		rhel9: {
+			{
+				ID: "RHSA-2020:5588",
+				Affected: []osv.Affected{{
+					Package: osv.AffectedPackage{Ecosystem: "Red Hat:rhel_e4s:8.0::baseos", Name: "openssl-libs"},
+					Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1:1.1.1-9.el8_0"}}}},
+				}},
+			},
+			{
+				ID: "RHSA-2026:9999",
+				Affected: []osv.Affected{{
+					Package: osv.AffectedPackage{Ecosystem: "Red Hat:enterprise_linux:9::baseos", Name: "openssl-libs"},
+					Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1:3.5.10-1.el9_9"}}}},
+				}},
+			},
+		},
+	}
+
+	got, err := NewMatcher([]Source{wolfi}, store).Match(context.Background(), []string{wolfiPkg, rhel9}, hits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Entry.ID != "RHSA-2026:9999" || got[0].FixedVersion != "1:3.5.10-1.el9_9" {
+		t.Fatalf("Match with feeds = %+v, want only filtered RHSA-2026:9999", got)
 	}
 }
