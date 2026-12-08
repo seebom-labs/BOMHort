@@ -1,7 +1,9 @@
 package remediation
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -84,10 +86,17 @@ func LoadPolicy(path string) (Policy, error) {
 }
 
 // ParsePolicy decodes and validates a remediation policy JSON document.
+// Omitted optional keys fall back to DefaultPolicy(); unknown keys are rejected.
 func ParsePolicy(data []byte) (Policy, error) {
-	var p Policy
-	if err := json.Unmarshal(data, &p); err != nil {
+	p := DefaultPolicy()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
 		return Policy{}, fmt.Errorf("invalid JSON: %w", err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return Policy{}, fmt.Errorf("invalid JSON: unexpected trailing data")
 	}
 	p = normalizePolicy(p)
 	if err := p.Validate(); err != nil {

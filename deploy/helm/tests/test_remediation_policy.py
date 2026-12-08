@@ -42,9 +42,18 @@ class RemediationPolicyTest(unittest.TestCase):
         self.assertIn('"critical": 7', rendered)
 
     def test_invalid_custom_policy_fails_render(self):
-        bad = json.dumps({"sla_days": {"critical": 0, "high": 14, "medium": 60, "low": 120}})
-        err = self.render({"remediationPolicy": {"custom": bad}}, success=False)
-        self.assertIn("sla_days.critical", err)
+        cases = [
+            ("zero sla_days", {"sla_days": {"critical": 0, "high": 14, "medium": 60, "low": 120}}, "sla_days.critical"),
+            ("string sla_days", {"sla_days": {"critical": "7", "high": 14, "medium": 60, "low": 120}}, "sla_days.critical"),
+            ("bad clock_starts_at", {"clock_starts_at": "published_at"}, "clock_starts_at"),
+            ("bad paused_by_vex_status", {"paused_by_vex_status": ["bogus"]}, "paused_by_vex_status"),
+            ("negative grace_days", {"under_investigation_grace_days": -1}, "under_investigation_grace_days"),
+            ("unknown key", {"under_investigation_grace_day": 5}, "unknown key"),
+        ]
+        for label, payload, want in cases:
+            with self.subTest(label):
+                err = self.render({"remediationPolicy": {"custom": json.dumps(payload)}}, success=False)
+                self.assertIn(want, err)
 
     def test_existing_configmap_and_custom_mutually_exclusive(self):
         err = self.render({

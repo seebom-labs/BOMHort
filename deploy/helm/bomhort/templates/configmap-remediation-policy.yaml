@@ -5,17 +5,68 @@
 {{- end }}
 {{- if $rp.custom }}
 {{- $parsed := fromJson $rp.custom }}
-{{- if not $parsed }}
-{{- fail "remediationPolicy.custom must be valid JSON" }}
+{{- if or (not $parsed) (not (kindIs "map" $parsed)) }}
+{{- fail "remediationPolicy.custom must be a valid JSON object" }}
 {{- end }}
+{{- $allowedTop := list "description" "sla_days" "kev_overrides_sla" "clock_starts_at" "paused_by_vex_status" "under_investigation_grace_days" }}
+{{- range $k, $_ := $parsed }}
+{{- if not (has $k $allowedTop) }}
+{{- fail (printf "remediationPolicy.custom contains unknown key %q" $k) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $parsed "sla_days" }}
 {{- $sla := index $parsed "sla_days" }}
-{{- if not $sla }}
-{{- fail "remediationPolicy.custom must define sla_days" }}
+{{- if not (kindIs "map" $sla) }}
+{{- fail "remediationPolicy.custom sla_days must be a JSON object" }}
 {{- end }}
-{{- range $sev := list "critical" "high" "medium" "low" }}
+{{- $allowedSev := list "critical" "high" "medium" "low" }}
+{{- range $k, $_ := $sla }}
+{{- if not (has $k $allowedSev) }}
+{{- fail (printf "remediationPolicy.custom sla_days contains unknown key %q" $k) }}
+{{- end }}
+{{- end }}
+{{- range $sev := $allowedSev }}
+{{- if hasKey $sla $sev }}
 {{- $days := index $sla $sev }}
-{{- if or (not $days) (le (int $days) 0) }}
-{{- fail (printf "remediationPolicy.custom sla_days.%s must be > 0" $sev) }}
+{{- if not (or (kindIs "float64" $days) (kindIs "int" $days) (kindIs "int64" $days)) }}
+{{- fail (printf "remediationPolicy.custom sla_days.%s must be an integer > 0" $sev) }}
+{{- end }}
+{{- if or (ne (float64 (int $days)) (float64 $days)) (le (int $days) 0) }}
+{{- fail (printf "remediationPolicy.custom sla_days.%s must be an integer > 0" $sev) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if hasKey $parsed "clock_starts_at" }}
+{{- $clock := index $parsed "clock_starts_at" }}
+{{- if or (not (kindIs "string" $clock)) (ne (lower (trim $clock)) "discovered_at") }}
+{{- fail (printf "remediationPolicy.custom clock_starts_at must be \"discovered_at\", got %v" $clock) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $parsed "paused_by_vex_status" }}
+{{- $paused := index $parsed "paused_by_vex_status" }}
+{{- if not (kindIs "slice" $paused) }}
+{{- fail "remediationPolicy.custom paused_by_vex_status must be an array" }}
+{{- end }}
+{{- $allowedVex := list "not_affected" "fixed" "under_investigation" "affected" }}
+{{- range $st := $paused }}
+{{- if or (not (kindIs "string" $st)) (not (has (lower (trim $st)) $allowedVex)) }}
+{{- fail (printf "remediationPolicy.custom paused_by_vex_status contains invalid VEX status %q" $st) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if hasKey $parsed "under_investigation_grace_days" }}
+{{- $grace := index $parsed "under_investigation_grace_days" }}
+{{- if not (or (kindIs "float64" $grace) (kindIs "int" $grace) (kindIs "int64" $grace)) }}
+{{- fail "remediationPolicy.custom under_investigation_grace_days must be an integer >= 0" }}
+{{- end }}
+{{- if or (ne (float64 (int $grace)) (float64 $grace)) (lt (int $grace) 0) }}
+{{- fail "remediationPolicy.custom under_investigation_grace_days must be an integer >= 0" }}
+{{- end }}
+{{- end }}
+{{- if hasKey $parsed "kev_overrides_sla" }}
+{{- if not (kindIs "bool" (index $parsed "kev_overrides_sla")) }}
+{{- fail "remediationPolicy.custom kev_overrides_sla must be a boolean" }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -51,4 +102,3 @@ data:
     {{- end }}
 {{- end }}
 {{- end }}
-

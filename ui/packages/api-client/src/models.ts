@@ -401,7 +401,7 @@ export interface VulnerabilityListItem {
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
   /** Remediation SLA fields derived at query time (#411). */
-  remediation_status?: RemediationStatus;
+  sla_status?: RemediationStatus;
   due_date?: string;
   days_remaining?: number;
 }

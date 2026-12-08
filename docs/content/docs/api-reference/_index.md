@@ -1277,6 +1277,7 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
 | `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `status` | string | all | Filter by derived SLA status: `open`, `in_progress`, `mitigated`, `fixed`, `not_affected`, or `overdue` (#411). `mitigated` is accepted but never produced yet. |
 
 The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
 
@@ -1395,6 +1396,7 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
 | `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `status` | string | all | Filter by derived SLA status: `open`, `in_progress`, `mitigated`, `fixed`, `not_affected`, or `overdue` (#411). `mitigated` is accepted but never produced yet. |
 
 The ownership filters work as on the JSON listing.
 
@@ -1403,8 +1405,8 @@ A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 **Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
-cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version
-CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1
+cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version,sla_status,due_date,days_remaining
+CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1,not_affected,,
 ```
 
 - `cve_id` comes first because that is the id audit questionnaires ask for. It is empty when the flaw has no CVE (see [Vulnerability ids and aliases](#vulnerability-ids)). `aliases` are `;`-joined.
@@ -1412,6 +1414,7 @@ CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/g
 - `exploit_available` is `true` or `false`; `exploit_sources` is `;`-joined and empty when no [public exploit code](#exploit-code) is known.
 - `remediation_status`, `action_statement`, `action_statement_timestamp` and `vex_author` carry the winning VEX statement's remediation record (#413) — what is being done, decided when, by whom. `action_statement_timestamp` is empty for statements ingested before migration `036` or produced without the OpenVEX timestamp.
 - `cvss_score`, `cvss_vector` and `cvss_version` carry the highest-version CVSS rating from OSV (#408) and are empty when unknown.
+- `sla_status`, `due_date`, and `days_remaining` carry the policy-derived remediation SLA status and target deadline (#411). `due_date` and `days_remaining` are empty when the clock is paused or `discovered_at` is missing.
 - Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them as formulas (CSV injection). Summaries come from OSV, and PURLs and file names come from uploaded SBOMs, so the export cannot trust them.
 - The status line goes out before the first row. If the database fails mid-export, the file is cut short and the gateway logs `vulnerability report truncated`. A query that fails up front returns `500` with a JSON error and no file.
 
@@ -1943,9 +1946,17 @@ mode used to fold compound SPDX expressions (`strict` | `permissive-wins` |
 
 ### `GET /api/v1/remediation-policy`
 
-Active remediation SLA policy used to derive `remediation_status`, `due_date`, and `days_remaining` on vulnerability listings and `overdue_count` / `due_within_7d_count` on dashboard and project stats. Due dates are policy-derived targets computed at query time from `discovered_at` and effective VEX status, not per-finding commitments.
+Active remediation SLA policy used to derive `sla_status`, `due_date`, and `days_remaining` on vulnerability listings (`GET /api/v1/vulnerabilities`, `GET /api/v1/sboms/{id}/vulnerabilities`, `GET /api/v1/projects/{name}/vulnerabilities`, and CSV exports) and `overdue_count` / `due_within_7d_count` on `GET /api/v1/stats/dashboard` and `GET /api/v1/projects/{name}`. Due dates are policy-derived targets computed at query time from `discovered_at` and effective VEX status, not per-finding commitments.
 
-`GET /api/v1/vulnerabilities` also accepts `?status=open|in_progress|mitigated|fixed|not_affected|overdue`.
+`GET /api/v1/vulnerabilities` and `GET /api/v1/reports/vulnerabilities?format=csv` accept `?status=open|in_progress|mitigated|fixed|not_affected|overdue` (`400` on invalid values). Note: `mitigated` is accepted as a filter value for forward compatibility but is not produced yet, and `kev_overrides_sla` is reserved and has no effect yet until KEV data (#410) is integrated.
+
+| Field | Endpoint(s) | Description |
+|-------|-------------|-------------|
+| `sla_status` | Vulnerability listings, CSV export | Derived SLA status: `open`, `in_progress`, `fixed`, `not_affected`, or `overdue`. |
+| `due_date` | Vulnerability listings, CSV export | Policy-derived target date (`YYYY-MM-DD`); omitted when paused or `discovered_at` is missing. |
+| `days_remaining` | Vulnerability listings, CSV export | Whole days until `due_date` (negative when overdue); omitted when paused. |
+| `overdue_count` | Dashboard stats, Project detail | Count of findings whose derived `sla_status` is `overdue`. |
+| `due_within_7d_count` | Dashboard stats, Project detail | Count of active (`open` / `in_progress`) findings due within the next 7 days. |
 
 **Response:** `200 OK`
 ```json
