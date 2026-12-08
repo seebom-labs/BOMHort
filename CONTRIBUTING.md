@@ -94,11 +94,17 @@ demo data from being reported as BOMHort's own vulnerabilities (#394). Ignoring 
 does not remove tracked files from git; it only affects new ones. So when you add a
 fixture:
 
-1. `git add -f examples/<dir>/<path>/<file>.spdx.json` — a plain `git add` silently skips it
+1. `git add -f examples/<dir>/<path>/<file>.spdx.json`. Without `-f`, `git add <path>`
+   refuses the file, and `git add -A` or `git add .` skips it without a word.
 2. Document it in that directory's `README.md` (`examples/fleet/README.md`, …)
 3. Run `make check-demo-sboms` — it fails on a fixture that is on disk but untracked, on a
    README that names a file git does not have, and on a tracked fixture no README mentions.
    CI runs the same check.
+
+Parser test fixtures under `backend/**/testdata/` (`*.spdx.json`, `*.cdx.json`) are ignored
+for the same reason and need `git add -f` too. `make check-demo-sboms` covers only
+`examples/`. A forgotten test fixture fails in CI, where only tracked files are checked out;
+locally the test still passes, because the file is on disk.
 
 ## Pull Request Process
 
