@@ -5,6 +5,12 @@ import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
 import { SBOMListItem, ProjectListItem } from '../../core/api.models';
+import { CryptoStatusComponent } from './crypto-status.component';
+
+interface DocumentVersionGroup {
+  version: string;
+  documents: SBOMListItem[];
+}
 
 /**
  * The aggregated half of the SBOM Explorer (#58): one expandable row per
@@ -20,7 +26,7 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
 @Component({
   selector: 'app-project-group-list',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, CryptoStatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="project-list" [class.embedded]="embedded">
@@ -37,8 +43,8 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
           <a [routerLink]="['/projects', project.project_name]" class="row-link project-link">
             <span class="name">{{ project.project_name }}</span>
             <span class="badge tag-badge" *ngFor="let tag of project.tags" [title]="'Tag: ' + tag">{{ tag }}</span>
-            <span class="badge" [title]="project.sbom_count + ' ingested version(s)'">
-              {{ project.sbom_count | number }} {{ project.sbom_count === 1 ? 'version' : 'versions' }}
+            <span class="badge" [title]="project.sbom_count + ' ingested documents'">
+              {{ project.sbom_count | number }} {{ project.sbom_count === 1 ? 'document' : 'documents' }}
             </span>
             <!--
               These come from the project read model (#398) and are
@@ -58,14 +64,15 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
         </div>
 
         <div class="versions-panel" *ngIf="isExpanded(project.project_name)">
-          <div class="muted-line" *ngIf="isLoadingVersions(project.project_name)">Loading versions…</div>
+          <div class="muted-line" *ngIf="isLoadingVersions(project.project_name)">Loading documents…</div>
 
-          <div *ngFor="let sbom of versionsOf(project.project_name); trackBy: trackBySbom" class="version-row">
+          <div *ngFor="let group of documentGroupsOf(project.project_name)" class="version-group">
+            <div class="version-heading">{{ group.version || 'Version not recorded' }}</div>
+            <div *ngFor="let sbom of group.documents; trackBy: trackBySbom" class="version-row">
             <a [routerLink]="['/sboms', sbom.sbom_id]" class="row-link">
-              <span class="name">{{ sbom.document_name || sbom.source_file }}</span>
-              <span class="product-version" *ngIf="sbom.document_version" [title]="'Product version: ' + sbom.document_version">{{ sbom.document_version }}</span>
+              <span class="name" [title]="sbom.source_file">{{ sbom.document_name || sbom.source_file }} <span class="source-file" *ngIf="sbom.document_name"> · {{ sbom.source_file }}</span></span>
               <span class="badge">{{ sbom.spdx_version }}</span>
-              <span class="badge" *ngIf="sbom.crypto_inspected" title="Declared cryptographic assets; zero does not establish completeness">{{ sbom.crypto_asset_count | number }} crypto assets</span>
+              <app-crypto-status [inspected]="sbom.crypto_inspected" [count]="sbom.crypto_asset_count" />
               <span class="badge cluster-badge" *ngIf="sbom.cluster" [title]="'Cluster: ' + sbom.cluster">{{ sbom.cluster }}</span>
               <span class="badge" *ngIf="sbom.namespace" [title]="'Namespace: ' + sbom.namespace">{{ sbom.namespace }}</span>
               <span class="badge origin-badge" *ngIf="sbom.origin" [title]="'Origin: ' + sbom.origin">{{ sbom.origin }}</span>
@@ -73,6 +80,7 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
               <span class="vulns" [class.has-vulns]="sbom.vuln_count > 0">{{ sbom.vuln_count | number }} vulns</span>
               <span class="date">{{ sbom.ingested_at | date:'short' }}</span>
             </a>
+            </div>
           </div>
 
           <!--
@@ -86,7 +94,7 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
             class="all-versions-link"
           >
             Showing {{ versionsOf(project.project_name).length | number }} of
-            {{ versionTotalOf(project.project_name) | number }} versions — show all →
+            {{ versionTotalOf(project.project_name) | number }} documents — show all →
           </a>
         </div>
       </div>
@@ -113,6 +121,8 @@ import { SBOMListItem, ProjectListItem } from '../../core/api.models';
     .project-link { padding-left: 0; }
     .project-link .name { font-weight: 600; }
     .name { flex: 1; font-weight: 500; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .source-file { font-size: 0.72rem; color: var(--text-muted); font-weight: 400; }
+    .version-heading { padding: 10px 40px 4px; color: var(--text-secondary); font-size: 0.75rem; font-weight: 600; }
     .product-version { color: var(--text-secondary); font-size: 0.8rem; font-weight: 600; }
     .badge {
       background: var(--bg); color: var(--text-secondary); padding: 2px 6px; border-radius: 2px;
@@ -150,6 +160,7 @@ export class ProjectGroupListComponent implements OnDestroy {
 
   private readonly expanded = new Set<string>();
   private readonly versions = new Map<string, SBOMListItem[]>();
+  private readonly documentGroups = new Map<string, DocumentVersionGroup[]>();
   private readonly versionTotals = new Map<string, number>();
   private readonly versionsLoading = new Set<string>();
   private readonly destroy$ = new Subject<void>();
@@ -171,6 +182,7 @@ export class ProjectGroupListComponent implements OnDestroy {
   reset(): void {
     this.expanded.clear();
     this.versions.clear();
+    this.documentGroups.clear();
     this.versionTotals.clear();
     this.versionsLoading.clear();
     this.cdr.markForCheck();
@@ -186,6 +198,10 @@ export class ProjectGroupListComponent implements OnDestroy {
 
   versionsOf(project: string): SBOMListItem[] {
     return this.versions.get(project) ?? [];
+  }
+
+  documentGroupsOf(project: string): DocumentVersionGroup[] {
+    return this.documentGroups.get(project) ?? [];
   }
 
   versionTotalOf(project: string): number {
@@ -224,6 +240,13 @@ export class ProjectGroupListComponent implements OnDestroy {
       .subscribe({
         next: (response) => {
           this.versions.set(project, response.data);
+          const groups = new Map<string, SBOMListItem[]>();
+          for (const document of response.data) {
+            const version = document.document_version || '';
+            if (!groups.has(version)) groups.set(version, []);
+            groups.get(version)!.push(document);
+          }
+          this.documentGroups.set(project, Array.from(groups, ([version, documents]) => ({ version, documents })));
           this.versionTotals.set(project, response.total);
           this.versionsLoading.delete(project);
           this.cdr.markForCheck();

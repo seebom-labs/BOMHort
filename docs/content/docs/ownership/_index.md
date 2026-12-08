@@ -148,9 +148,18 @@ the tab appears by itself, with no configuration change.
 
 Projects can belong to a **parent** (a product). The CNCF subproject
 `argo-cd/argo-workflows` belongs to `argo`, an internal service to the product
-it is part of. The SBOM Explorer's **By project** view shows three levels —
-parent → project → version — and every project page names its parent and its
-subprojects.
+it is part of. The Document Explorer's **By project** view shows parent →
+project → recorded product version → individual documents. The project count
+is a document count, not a count of distinct versions. Expansion groups the
+first page of documents; use **show all** if more exist. Matching project and
+version do not establish that documents describe the same artifact.
+Every project page names its parent and its subprojects.
+
+The document list includes SBOMs and documents inspected for cryptographic
+assets. **Crypto not inspected** means no inspection is recorded, while
+**Crypto inspected: 0 assets** means no assets were declared in that document;
+neither establishes completeness or the absence of cryptography. A format
+such as CycloneDX alone does not determine whether a document is a CBOM.
 
 Folder names cannot tie parent and subproject together: they differ between
 sources (`argo/` in one bucket, `argo-cd/` in the other), and many setups have
@@ -487,4 +496,3 @@ the newest findings were missing from every scoped view (#480). Migration
 * [Architecture – Ownership Data Model]({{< relref "/docs/architecture" >}}#ownership-data-model)
 * [Deployment – Labelling SBOMs by Cluster, Namespace and Project]({{< relref "/docs/deployment" >}})
 * [API Reference – Clusters & Namespaces]({{< relref "/docs/api-reference" >}}#clusters)
-
