@@ -35,6 +35,9 @@ func TestParsePolicy_ValidationErrors(t *testing.T) {
 		{"unsupported clock", `{"sla_days":{"critical":14,"high":30,"medium":90,"low":180},"clock_starts_at":"published_at"}`},
 		{"negative grace days", `{"sla_days":{"critical":14,"high":30,"medium":90,"low":180},"under_investigation_grace_days":-2}`},
 		{"invalid vex status", `{"sla_days":{"critical":14,"high":30,"medium":90,"low":180},"paused_by_vex_status":["bogus"]}`},
+		{"unknown top-level key", `{"sla_days":{"critical":14,"high":30,"medium":90,"low":180},"under_investigation_grace_day":7}`},
+		{"unknown sla_days key", `{"sla_days":{"critical":14,"high":30,"medium":90,"low":180,"info":365}}`},
+		{"string sla days", `{"sla_days":{"critical":"7","high":30,"medium":90,"low":180}}`},
 	}
 
 	for _, tt := range tests {
@@ -43,6 +46,33 @@ func TestParsePolicy_ValidationErrors(t *testing.T) {
 				t.Errorf("ParsePolicy(%s) succeeded, want error", tt.raw)
 			}
 		})
+	}
+}
+
+func TestParsePolicy_MissingKeysFallbackToDefaults(t *testing.T) {
+	// Only sla_days and clock_starts_at specified: paused_by_vex_status and
+	// under_investigation_grace_days must inherit DefaultPolicy() values.
+	p, err := ParsePolicy([]byte(`{"sla_days":{"critical":7,"high":14,"medium":60,"low":120},"clock_starts_at":"discovered_at"}`))
+	if err != nil {
+		t.Fatalf("ParsePolicy() error: %v", err)
+	}
+	if p.SLADays.Critical != 7 || p.SLADays.Low != 120 {
+		t.Errorf("SLADays = %+v, want 7/14/60/120", p.SLADays)
+	}
+	if p.UnderInvestigationGraceDays != 7 {
+		t.Errorf("UnderInvestigationGraceDays = %d, want default 7", p.UnderInvestigationGraceDays)
+	}
+	if !p.PausesClock("not_affected") || !p.PausesClock("fixed") {
+		t.Errorf("PausedByVEXStatus = %v, want default [not_affected fixed]", p.PausedByVEXStatus)
+	}
+
+	// Explicit empty paused_by_vex_status and 0 grace days must still be honoured.
+	explicit, err := ParsePolicy([]byte(`{"paused_by_vex_status":[],"under_investigation_grace_days":0}`))
+	if err != nil {
+		t.Fatalf("ParsePolicy(explicit) error: %v", err)
+	}
+	if len(explicit.PausedByVEXStatus) != 0 || explicit.UnderInvestigationGraceDays != 0 {
+		t.Errorf("explicit overrides lost: paused=%v grace=%d", explicit.PausedByVEXStatus, explicit.UnderInvestigationGraceDays)
 	}
 }
 

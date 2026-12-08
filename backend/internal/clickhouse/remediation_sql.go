@@ -8,7 +8,7 @@ import (
 )
 
 // remediationStatusSQL builds a ClickHouse expression that computes the
-// query-time remediation_status for a finding row matching remediation.Evaluate.
+// query-time sla_status for a finding row matching remediation.Evaluate.
 // Every policy threshold is passed as a bound parameter.
 func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionCol string) (string, []any) {
 	dueExpr := fmt.Sprintf(
@@ -57,8 +57,12 @@ func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol string) (st
 
 // queryRemediationCounts computes overdue_count and due_within_7d_count over
 // vulnerabilities filtered by ownerWhere (for QueryDashboardStats).
+// Reuses remediationStatusSQL so KPI counts always agree with ?status=overdue
+// under any policy, including policies where fixed/not_affected do not pause
+// the clock.
 func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL string, ownerArgs []any) (overdue, due7d uint64, err error) {
 	p := remediation.GetPolicy()
+	statusExpr, statusArgs := remediationStatusSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')", "ifNull(vx.vex_action_statement, '')")
 	dueExpr, dueArgs := remediationDueSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')")
 	paused := p.PausedByVEXStatus
 	if paused == nil {
@@ -67,8 +71,8 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 
 	query := `
 		SELECT
-			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` < now('UTC')) AS overdue_cnt,
-			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` <= addDays(now('UTC'), 7)) AS due7_cnt
+			countIf(` + statusExpr + ` = 'overdue') AS overdue_cnt,
+			countIf(` + statusExpr + ` IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` <= addDays(now('UTC'), 7)) AS due7_cnt
 		FROM (
 			SELECT sbom_id, vuln_id, purl, severity, discovered_at
 			FROM vulnerabilities FINAL` + ownerWhereSQL + `
@@ -76,14 +80,15 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 		LEFT JOIN (
 			SELECT
 				toString(f.sbom_id) AS sbom_id, f.vuln_id AS vuln_id, f.purl AS purl,
-				argMax(s.status, s.vex_timestamp) AS vex_status
+				argMax(s.status, s.vex_timestamp) AS vex_status,
+				argMax(s.action_statement, s.vex_timestamp) AS vex_action_statement
 			FROM (
 				SELECT DISTINCT sbom_id, vuln_id, purl,
 					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
 				FROM vulnerabilities FINAL` + ownerWhereSQL + `
 			) AS f
 			INNER JOIN (
-				SELECT sbom_id, vuln_id, product_purl, status, vex_timestamp
+				SELECT sbom_id, vuln_id, product_purl, status, action_statement, vex_timestamp
 				FROM vex_statements FINAL
 				WHERE sbom_id != ''
 			) AS s ON s.vuln_id = f.match_id AND s.sbom_id = toString(f.sbom_id)
@@ -94,9 +99,9 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 			AND vx.sbom_id = toString(v.sbom_id)
 	`
 
-	args := make([]any, 0, 2+3*len(dueArgs)+2*len(ownerArgs))
-	args = append(args, paused)
-	args = append(args, dueArgs...)
+	args := make([]any, 0, 2*len(statusArgs)+1+2*len(dueArgs)+2*len(ownerArgs))
+	args = append(args, statusArgs...)
+	args = append(args, statusArgs...)
 	args = append(args, paused)
 	args = append(args, dueArgs...)
 	args = append(args, dueArgs...)
@@ -113,6 +118,7 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 // over distinct (vuln_id, purl) pairs of one project (matching QueryProjectDetail).
 func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string) (overdue, due7d uint64, err error) {
 	p := remediation.GetPolicy()
+	statusExpr, statusArgs := remediationStatusSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')", "ifNull(vx.vex_action_statement, '')")
 	dueExpr, dueArgs := remediationDueSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')")
 	paused := p.PausedByVEXStatus
 	if paused == nil {
@@ -124,8 +130,8 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 			SELECT sbom_id FROM %s WHERE project_name = ?
 		)
 		SELECT
-			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s < now('UTC')) AS overdue_cnt,
-			countIf(NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s <= addDays(now('UTC'), 7)) AS due7_cnt
+			countIf(%s = 'overdue') AS overdue_cnt,
+			countIf(%s IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s <= addDays(now('UTC'), 7)) AS due7_cnt
 		FROM (
 			SELECT
 				v.vuln_id AS vuln_id,
@@ -139,25 +145,26 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 		LEFT JOIN (
 			SELECT
 				m.vuln_id AS vuln_id, m.purl AS purl,
-				argMax(st.status, st.vex_timestamp) AS vex_status
+				argMax(st.status, st.vex_timestamp) AS vex_status,
+				argMax(st.action_statement, st.vex_timestamp) AS vex_action_statement
 			FROM (
 				SELECT DISTINCT vuln_id, purl,
 					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
 				FROM vulnerabilities FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)
 			) AS m
 			INNER JOIN (
-				SELECT sbom_id, vuln_id, product_purl, status, vex_timestamp
+				SELECT sbom_id, vuln_id, product_purl, status, action_statement, vex_timestamp
 				FROM vex_statements FINAL WHERE sbom_id IN (SELECT toString(sbom_id) FROM scope)
 			) AS st ON st.vuln_id = m.match_id
 			WHERE st.product_purl = m.purl OR st.product_purl = '*'
 			GROUP BY m.vuln_id, m.purl
 		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
-	`, projectSBOMs, dueExpr, dueExpr, dueExpr)
+	`, projectSBOMs, statusExpr, statusExpr, dueExpr, dueExpr)
 
-	args := make([]any, 0, 3+3*len(dueArgs))
+	args := make([]any, 0, 2+2*len(statusArgs)+2*len(dueArgs))
 	args = append(args, name)
-	args = append(args, paused)
-	args = append(args, dueArgs...)
+	args = append(args, statusArgs...)
+	args = append(args, statusArgs...)
 	args = append(args, paused)
 	args = append(args, dueArgs...)
 	args = append(args, dueArgs...)
