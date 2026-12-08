@@ -1,6 +1,8 @@
 package clickhouse
 
 import (
+	"context"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -8,6 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	ch "github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/google/uuid"
+
+	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 func TestVulnWhereMinCVSS(t *testing.T) {
@@ -222,5 +231,166 @@ func TestCVSSBackfillQueriesContract(t *testing.T) {
 	rowNorm := normalizeSQLWhitespace(rowSQLs[0])
 	if !strings.Contains(rowNorm, "WHERE (sbom_id, vuln_id, purl) IN (?) AND osv_json != ''") {
 		t.Errorf("QueryVulnerabilitiesByKeys unexpected WHERE clause:\n%s", rowSQLs[0])
+	}
+}
+
+type fakeVulnByKeysRows struct {
+	driver.Rows
+	rows []models.Vulnerability
+	idx  int
+}
+
+func (r *fakeVulnByKeysRows) Next() bool {
+	if r.idx >= len(r.rows) {
+		return false
+	}
+	r.idx++
+	return true
+}
+
+func (r *fakeVulnByKeysRows) Scan(dest ...any) error {
+	if len(dest) != 27 {
+		return fmt.Errorf("unexpected scan arg count %d, want 27", len(dest))
+	}
+	v := r.rows[r.idx-1]
+	*dest[0].(*time.Time) = v.DiscoveredAt
+	*dest[1].(*uuid.UUID) = v.SBOMID
+	*dest[2].(*string) = v.SourceFile
+	*dest[3].(*string) = v.PURL
+	*dest[4].(*string) = v.VulnID
+	*dest[5].(*string) = v.Severity
+	*dest[6].(*float32) = v.CVSSScore
+	*dest[7].(*string) = v.CVSSVector
+	*dest[8].(*string) = v.CVSSVersion
+	*dest[9].(*string) = v.Summary
+	*dest[10].(*[]string) = v.AffectedVersions
+	*dest[11].(*string) = v.FixedVersion
+	*dest[12].(*string) = v.OSVJSON
+	*dest[13].(*[]string) = v.Aliases
+	*dest[14].(*[]string) = v.CWEIDs
+	*dest[15].(*uint16) = v.DependencyDepth
+	*dest[16].(*string) = v.AdvisorySource
+	*dest[17].(*string) = v.AdvisoryStatus
+	*dest[18].(*string) = v.ComponentLocation
+	*dest[19].(*string) = v.Cluster
+	*dest[20].(*string) = v.Namespace
+	*dest[21].(*string) = v.Project
+	*dest[22].(*string) = v.ImageDigest
+	*dest[23].(*string) = v.Reachability
+	*dest[24].(*string) = v.EvidenceSource
+	*dest[25].(*string) = v.EvidenceRef
+	*dest[26].(*time.Time) = v.EvidenceAt
+	return nil
+}
+
+func (r *fakeVulnByKeysRows) Err() error   { return nil }
+func (r *fakeVulnByKeysRows) Close() error { return nil }
+
+type fakeVulnByKeysConn struct {
+	driver.Conn
+	stored     map[string]models.Vulnerability
+	batchSizes []int
+	maxBytes   int
+}
+
+func (c *fakeVulnByKeysConn) Query(_ context.Context, _ string, args ...any) (driver.Rows, error) {
+	if len(args) != 1 {
+		return nil, fmt.Errorf("expected 1 tuple arg, got %d", len(args))
+	}
+	tuples, ok := args[0].([]ch.GroupSet)
+	if !ok {
+		return nil, fmt.Errorf("expected []clickhouse.GroupSet, got %T", args[0])
+	}
+	c.batchSizes = append(c.batchSizes, len(tuples))
+
+	estBytes := 0
+	var matched []models.Vulnerability
+	for _, gs := range tuples {
+		id := gs.Value[0].(uuid.UUID)
+		vulnID := gs.Value[1].(string)
+		purl := gs.Value[2].(string)
+		estBytes += 56 + len(vulnID)*2 + len(purl)*2
+		if v, ok := c.stored[id.String()+"\x00"+vulnID+"\x00"+purl]; ok && v.OSVJSON != "" {
+			matched = append(matched, v)
+		}
+	}
+	if len(tuples) > 1 && c.maxBytes > 0 && estBytes > c.maxBytes {
+		return nil, fmt.Errorf("batch of %d keys estimated at %d bytes exceeds limit %d", len(tuples), estBytes, c.maxBytes)
+	}
+	return &fakeVulnByKeysRows{rows: matched}, nil
+}
+
+func TestQueryVulnerabilitiesByKeysSplitsLongPURLBatches(t *testing.T) {
+	sbomID := uuid.New()
+	const numKeys = 8
+	// Each PURL is ~40 KB -> worst-case rowBytes ~80 KB -> 2 keys per batch
+	// (~160 KB <= 180 KiB), splitting 8 keys into 4 batches.
+	stored := make(map[string]models.Vulnerability, numKeys)
+	keys := make([]CVSSBackfillKey, numKeys)
+	wantIDs := make([]string, numKeys)
+	for i := range numKeys {
+		vulnID := fmt.Sprintf("GHSA-long-%02d", i)
+		purl := fmt.Sprintf("pkg:golang/example.com/%s-%02d'\\@v1.0.0", strings.Repeat("a", 40000), i)
+		keys[i] = CVSSBackfillKey{SBOMID: sbomID, VulnID: vulnID, PURL: purl}
+		wantIDs[i] = vulnID
+		stored[sbomID.String()+"\x00"+vulnID+"\x00"+purl] = models.Vulnerability{
+			SBOMID:  sbomID,
+			VulnID:  vulnID,
+			PURL:    purl,
+			OSVJSON: `{"id":"` + vulnID + `"}`,
+		}
+	}
+
+	conn := &fakeVulnByKeysConn{
+		stored:   stored,
+		maxBytes: maxCVSSKeyBatchSQLBytes,
+	}
+	client := &Client{Conn: conn}
+
+	got, err := client.QueryVulnerabilitiesByKeys(context.Background(), keys)
+	if err != nil {
+		t.Fatalf("QueryVulnerabilitiesByKeys: %v", err)
+	}
+	if !slices.Equal(conn.batchSizes, []int{2, 2, 2, 2}) {
+		t.Fatalf("batch sizes = %v, want [2 2 2 2] (must split at maxCVSSKeyBatchSQLBytes and fetch all batches)", conn.batchSizes)
+	}
+	if len(got) != numKeys {
+		t.Fatalf("returned %d rows, want %d", len(got), numKeys)
+	}
+	gotIDs := make([]string, len(got))
+	for i, v := range got {
+		gotIDs[i] = v.VulnID
+		if v.PURL != keys[i].PURL {
+			t.Errorf("row %d PURL mismatch (len %d != %d)", i, len(v.PURL), len(keys[i].PURL))
+		}
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Errorf("returned vuln IDs = %v, want %v", gotIDs, wantIDs)
+	}
+
+	// A single key larger than maxCVSSKeyBatchSQLBytes must still make forward
+	// progress in its own 1-key batch instead of looping forever.
+	giantKey := CVSSBackfillKey{
+		SBOMID: sbomID,
+		VulnID: "GHSA-giant",
+		PURL:   "pkg:golang/example.com/" + strings.Repeat("z", maxCVSSKeyBatchSQLBytes),
+	}
+	giantConn := &fakeVulnByKeysConn{
+		stored: map[string]models.Vulnerability{
+			sbomID.String() + "\x00" + giantKey.VulnID + "\x00" + giantKey.PURL: {
+				SBOMID:  sbomID,
+				VulnID:  giantKey.VulnID,
+				PURL:    giantKey.PURL,
+				OSVJSON: `{"id":"GHSA-giant"}`,
+			},
+		},
+		maxBytes: maxCVSSKeyBatchSQLBytes,
+	}
+	giantGot, err := (&Client{Conn: giantConn}).QueryVulnerabilitiesByKeys(context.Background(), []CVSSBackfillKey{giantKey})
+	if err != nil {
+		t.Fatalf("single giant key QueryVulnerabilitiesByKeys: %v", err)
+	}
+	if len(giantGot) != 1 || !slices.Equal(giantConn.batchSizes, []int{1}) {
+		t.Fatalf("single giant key = (%d rows, batches=%v), want (1, [1])", len(giantGot), giantConn.batchSizes)
 	}
 }
