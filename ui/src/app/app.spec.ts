@@ -3,10 +3,18 @@ import { Router, RouterModule } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { vi } from 'vitest';
-import { App } from './app';
+import { App, shouldRetryChunkNavigation } from './app';
 import { LoadingService } from './core/loading.service';
 
 describe('App', () => {
+  it('retries a stale lazy chunk once per destination, not unrelated failures', () => {
+    sessionStorage.clear();
+    expect(shouldRetryChunkNavigation(new Error('Failed to fetch dynamically imported module: /chunk-old.js'), '/sboms/123', sessionStorage)).toBe(true);
+    expect(shouldRetryChunkNavigation(new Error('Failed to fetch dynamically imported module: /chunk-old.js'), '/sboms/123', sessionStorage)).toBe(false);
+    expect(shouldRetryChunkNavigation(new Error('unrelated error'), '/projects', sessionStorage)).toBe(false);
+    expect(shouldRetryChunkNavigation(new Error('Importing a module script failed.'), '/projects', sessionStorage)).toBe(true);
+    sessionStorage.clear();
+  });
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
@@ -164,8 +172,12 @@ describe('App', () => {
 
     // An unknown route ends in NavigationError and must not leak the count.
     await TestBed.inject(Router).navigateByUrl('/does-not-exist').catch(() => undefined);
+    fixture.detectChanges();
     expect(begin).toHaveBeenCalledTimes(2);
     expect(end).toHaveBeenCalledTimes(2);
     expect(loading.pending()).toBe(0);
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('.navigation-error[role=alert]');
+    expect(alert?.textContent).toContain('Could not open this page');
+    expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/does-not-exist');
   });
 });

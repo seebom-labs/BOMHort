@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   Router, RouterOutlet, RouterLink, RouterLinkActive,
@@ -10,6 +10,16 @@ import { ApiService } from './core/api.service';
 import { LoadingService } from './core/loading.service';
 import { GlobalSearchComponent } from './shared/global-search/global-search.component';
 import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component';
+
+const CHUNK_RETRY_KEY = 'bomhort-chunk-retry';
+
+export function shouldRetryChunkNavigation(error: unknown, url: string, storage: Storage): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!/failed to fetch dynamically imported module|importing a module script failed|error loading dynamically imported module/i.test(message)) return false;
+  if (storage.getItem(CHUNK_RETRY_KEY) === url) return false;
+  storage.setItem(CHUNK_RETRY_KEY, url);
+  return true;
+}
 
 @Component({
   selector: 'app-root',
@@ -41,6 +51,9 @@ import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component'
       </button>
     </nav>
     <app-loading-bar />
+    <div *ngIf="navigationErrorUrl" class="navigation-error" role="alert">
+      Could not open this page. <a [href]="navigationErrorUrl">Reload and try again</a>.
+    </div>
     <main class="content">
       <router-outlet />
     </main>
@@ -76,7 +89,7 @@ import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component'
       max-width: 180px;
       object-fit: contain;
     }
-    .nav-links { display: flex; gap: 2px; flex: 1; }
+    .nav-links { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
     .nav-links a {
       color: var(--nav-link);
       text-decoration: none;
@@ -85,6 +98,7 @@ import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component'
       font-size: 0.8rem;
       font-weight: 500;
       transition: color 0.15s, background 0.15s;
+      white-space: nowrap; flex-shrink: 0;
     }
     .nav-links a:hover { color: var(--nav-link-hover); background: var(--nav-link-hover-bg, rgba(255,255,255,0.08)); }
     .nav-links a.active { color: var(--nav-link-active, #fff); background: var(--nav-link-active-bg); }
@@ -105,6 +119,8 @@ import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component'
     }
     .theme-toggle:hover { background: var(--nav-link-hover-bg, rgba(255,255,255,0.1)); color: var(--nav-link-hover); }
     .content { flex: 1; overflow: auto; background: var(--bg); }
+    .navigation-error { padding: 10px 20px; color: var(--text); background: var(--severity-critical-bg); font-size: 0.85rem; }
+    .navigation-error a { color: var(--accent); font-weight: 600; }
     @media (max-width: 1000px) {
       app-global-search { display: none; }
     }
@@ -112,6 +128,7 @@ import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component'
 })
 export class App implements OnInit {
   dark = false;
+  navigationErrorUrl = '';
 
   /**
    * Whether this instance has any deployment (cluster) semantics at all.
@@ -132,6 +149,7 @@ export class App implements OnInit {
   private readonly router = inject(Router);
   private readonly loading = inject(LoadingService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   constructor(
     readonly siteConfig: SiteConfigService,
@@ -171,6 +189,8 @@ export class App implements OnInit {
     this.router.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
       if (event instanceof NavigationStart && !navigating) {
         navigating = true;
+        this.navigationErrorUrl = '';
+        this.cdr.markForCheck();
         this.loading.begin();
       } else if (
         (event instanceof NavigationEnd || event instanceof NavigationCancel || event instanceof NavigationError)
@@ -178,6 +198,16 @@ export class App implements OnInit {
       ) {
         navigating = false;
         this.loading.end();
+      }
+      if (event instanceof NavigationEnd && sessionStorage.getItem(CHUNK_RETRY_KEY) === event.urlAfterRedirects) {
+        sessionStorage.removeItem(CHUNK_RETRY_KEY);
+      }
+      if (event instanceof NavigationError) {
+        this.navigationErrorUrl = event.url;
+        this.cdr.markForCheck();
+        if (shouldRetryChunkNavigation(event.error, event.url, sessionStorage)) {
+          window.location.assign(event.url);
+        }
       }
     });
   }
