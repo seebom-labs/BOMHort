@@ -25,9 +25,9 @@ import (
 // fakeUploadStore mirrors fakePinger (health_test.go) so uploadHandler can be
 // exercised without a live ClickHouse connection.
 type fakeUploadStore struct {
-	hashExists    bool
-	hashExistsErr error
-	enqueueErr    error
+	hashExists             bool
+	hashExistsErr          error
+	enqueueErr             error
 	enqueuedJobs           []models.IngestionJob
 	imageOwner             *clickhouse.ImageSBOMRef
 	pendingJob             *models.IngestionJob

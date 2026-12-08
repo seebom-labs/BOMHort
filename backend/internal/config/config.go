@@ -109,6 +109,7 @@ type Config struct {
 
 	// API Gateway
 	APIPort              int
+	MetricsPort          int
 	CORSAllowedOrigins   string // Comma-separated allowed origins (default "*" for dev)
 	CORSAllowedMethods   string // Comma-separated allowed HTTP methods (default: empty -> route-specific defaults) (#136)
 	CORSAllowedHeaders   string // Comma-separated allowed request headers (default: empty -> standard defaults) (#136)
@@ -330,6 +331,7 @@ func Load() (*Config, error) {
 		SBOMDir:                    getEnv("SBOM_DIR", "./sboms"),
 		SBOMDirDisabled:            getEnvBool("SBOM_DIR_DISABLED", false),
 		APIPort:                    getEnvInt("API_PORT", 8080),
+		MetricsPort:                getEnvInt("METRICS_PORT", 0),
 		CORSAllowedOrigins:         getEnv("CORS_ALLOWED_ORIGINS", "*"),
 		CORSAllowedMethods:         normalizeCORSMethods(getEnv("CORS_ALLOWED_METHODS", "")),
 		CORSAllowedHeaders:         getEnv("CORS_ALLOWED_HEADERS", ""),
