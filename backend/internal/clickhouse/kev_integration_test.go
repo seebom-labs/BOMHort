@@ -12,7 +12,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
-func TestKEVCatalogOnFindings(t *testing.T) {
+func TestKEVCatalogOnFindingsSeeded(t *testing.T) {
 	c := testClient(t)
 	f := insertAliasFixture(t, c)
 	ctx := context.Background()
