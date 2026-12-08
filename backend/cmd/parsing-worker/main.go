@@ -26,6 +26,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/internal/sbom"
 	"github.com/seebom-labs/bomhort/backend/internal/vex"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -271,9 +272,11 @@ func main() {
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
 			if err := processJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
+				safeSource := sanitize.LogParamLimit(job.SourceFile, 0)
+				safeErr := sanitize.LogParamLimit(err.Error(), 0)
 				var deferErr *deferError
 				if errors.As(err, &deferErr) {
-					log.Printf("Deferred %s until %s: %v", job.SourceFile, deferErr.until.Format(time.RFC3339), deferErr.cause)
+					log.Printf("Deferred %s until %s: %s", safeSource, deferErr.until.Format(time.RFC3339), sanitize.LogParamLimit(deferErr.cause.Error(), 0))
 					if dErr := chClient.DeferJob(statusCtx, job, deferErr.until, deferErr.Error()); dErr != nil {
 						log.Printf("ERROR: Failed to defer job: %v", dErr)
 					}
@@ -282,13 +285,13 @@ func main() {
 				if ctx.Err() != nil {
 					// Shutdown, not a bad document: hand the job back so the
 					// next worker redoes it from the start.
-					log.Printf("Shutdown interrupted %s, deferring: %v", job.SourceFile, err)
+					log.Printf("Shutdown interrupted %s, deferring: %s", safeSource, safeErr)
 					if dErr := chClient.DeferJob(statusCtx, job, time.Now(), "shutdown"); dErr != nil {
 						log.Printf("ERROR: Failed to defer job: %v", dErr)
 					}
 					continue
 				}
-				log.Printf("ERROR: Failed to process %s: %v", job.SourceFile, err)
+				log.Printf("ERROR: Failed to process %s: %s", safeSource, safeErr)
 				if failErr := chClient.FailJob(statusCtx, job, err.Error()); failErr != nil {
 					log.Printf("ERROR: Failed to mark job as failed: %v", failErr)
 				}
@@ -298,7 +301,7 @@ func main() {
 			if err := chClient.CompleteJob(statusCtx, job); err != nil {
 				log.Printf("ERROR: Failed to mark job as done: %v", err)
 			} else {
-				log.Printf("Completed: %s", job.SourceFile)
+				log.Printf("Completed: %s", sanitize.LogParamLimit(job.SourceFile, 0))
 			}
 		}
 	}
@@ -358,8 +361,9 @@ func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile fu
 		return err
 	}
 
+	safeDocID := sanitize.LogParamLimit(result.DocumentID, 0)
 	log.Printf("  Parsed VEX %s: %d statements (doc: %s)",
-		job.SourceFile, len(result.Statements), result.DocumentID)
+		sanitize.LogParamLimit(job.SourceFile, 0), len(result.Statements), safeDocID)
 
 	// Idempotency guard with a rescue path: a fully scoped document is
 	// skipped, but one that still has unscoped statements is re-processed -
@@ -373,11 +377,11 @@ func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile fu
 			return err
 		}
 		if unscoped == 0 {
-			log.Printf("  Skipping VEX %s (already ingested and fully scoped, doc: %s)", job.SourceFile, result.DocumentID)
+			log.Printf("  Skipping VEX %s (already ingested and fully scoped, doc: %s)", sanitize.LogParamLimit(job.SourceFile, 0), safeDocID)
 			return nil
 		}
 		log.Printf("  Re-processing VEX %s: %d unscoped statement(s) may resolve now (doc: %s)",
-			job.SourceFile, unscoped, result.DocumentID)
+			sanitize.LogParamLimit(job.SourceFile, 0), unscoped, safeDocID)
 		replacing = true
 	}
 
@@ -466,13 +470,13 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	}
 
 	log.Printf("  Parsed %s: %d packages, %d relationships",
-		job.SourceFile,
+		sanitize.LogParamLimit(job.SourceFile, 0),
 		len(result.Packages.PackageNames),
 		len(result.Packages.RelSourceIndices))
 
 	// 1b. Skip if this SBOM was already fully ingested (idempotency guard).
 	if exists, _ := chClient.SBOMExists(ctx, result.SBOM.SBOMID); exists {
-		log.Printf("  Skipping %s (already ingested, sbom_id=%s)", job.SourceFile, result.SBOM.SBOMID)
+		log.Printf("  Skipping %s (already ingested, sbom_id=%s)", sanitize.LogParamLimit(job.SourceFile, 0), result.SBOM.SBOMID)
 		return nil
 	}
 
@@ -585,7 +589,7 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		matcher = advisory.NewMatcher(cfg.AdvisorySources, chClient)
 		src, strict = scan.src, scan.strict
 	} else {
-		log.Printf("  SKIP_OSV=true, skipping OSV scan for %s (%d PURLs)", job.SourceFile, len(result.Packages.PackagePURLs))
+		log.Printf("  SKIP_OSV=true, skipping OSV scan for %s (%d PURLs)", sanitize.LogParamLimit(job.SourceFile, 0), len(result.Packages.PackagePURLs))
 	}
 	findings, err := evaluateWorkerVulnerabilities(ctx, cfg.SkipOSV, src, matcher, privateVulns, purls, strict)
 	if err != nil {
@@ -595,7 +599,7 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		return err
 	}
 	if scan != nil {
-		scan.logCoverage(job.SourceFile)
+		scan.logCoverage(sanitize.LogParamLimit(job.SourceFile, 0))
 	}
 	var vulns []models.Vulnerability
 	var feedVEX []models.VEXStatement
@@ -610,7 +614,7 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		}
 	}
 	if len(vulns) > 0 {
-		log.Printf("  Found %d vulnerabilities in %s", len(vulns), job.SourceFile)
+		log.Printf("  Found %d vulnerabilities in %s", len(vulns), sanitize.LogParamLimit(job.SourceFile, 0))
 		if err := chClient.InsertVulnerabilities(ctx, vulns); err != nil {
 			return err
 		}

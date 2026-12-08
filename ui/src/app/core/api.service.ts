@@ -50,7 +50,7 @@ export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL');
 function ownerParams(owner: OwnerFilter): HttpParams {
   let params = new HttpParams();
   for (const [k, v] of Object.entries(owner)) {
-    if (v) params = params.set(k, v);
+    if (v !== undefined && v !== null && v !== '') params = params.set(k, String(v));
   }
   return params;
 }

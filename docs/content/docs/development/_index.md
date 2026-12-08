@@ -72,7 +72,7 @@ Copy `.env.example` to `.env` and adjust as needed. Key variables for developmen
 
 - **Standard idiomatic Go.** Handle errors explicitly; never swallow them.
 - **HTTP routing:** Go 1.22+ stdlib `net/http` with method-pattern registration (e.g., `mux.HandleFunc("GET /api/v1/sboms", ...)`). No web framework.
-- **Minimal dependencies:** Only 6 direct dependencies (`clickhouse-go/v2`, `goccy/go-json`, `google/uuid`, `minio/minio-go/v7`, `protobom/protobom`, `modelcontextprotocol/go-sdk`). Adding another one is a maintainer decision.
+- **Minimal dependencies:** Only 7 direct dependencies (`clickhouse-go/v2`, `goccy/go-json`, `google/uuid`, `minio/minio-go/v7`, `protobom/protobom`, `modelcontextprotocol/go-sdk`, `k8s.io/client-go`). Adding an 8th is a maintainer decision.
 - **JSON parsing:** Use `goccy/go-json` for all SPDX document parsing (performance-critical).
 - **OSV integration:** Use batch endpoints (`/v1/querybatch`). Shared logic in `internal/osvutil`.
 - **License logic:** All categorization and normalization in `internal/license` with externalized policy files; registry lookups in their own resolver packages (`internal/npm`, `nuget`, `depsdev`, `packagist`, `pypi`, `github`). Three rules apply:
