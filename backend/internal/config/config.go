@@ -15,6 +15,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/apikey"
 	"github.com/seebom-labs/bomhort/backend/internal/exploit"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
+	"github.com/seebom-labs/bomhort/backend/internal/kev"
 	"github.com/seebom-labs/bomhort/backend/internal/origin"
 	"github.com/seebom-labs/bomhort/backend/internal/tags"
 )
@@ -131,6 +132,12 @@ type Config struct {
 	// each index (EXPLOIT_SOURCES, EXPLOIT_<SOURCE>_URL).
 	SkipExploitRefs bool
 	ExploitFeeds    []exploit.Feed
+
+	// CISA KEV catalogue sync (cve-refresher, #410). SkipKEV disables the
+	// daily feed sync; KEVFeedURL overrides the default CISA JSON URL (https://
+	// or file:// for air-gapped mirrors).
+	SkipKEV    bool
+	KEVFeedURL string
 
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
@@ -397,6 +404,13 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.ExploitFeeds = feeds
+
+	cfg.SkipKEV = getEnvBool("SKIP_KEV", false)
+	kevURL, err := loadKEVFeedURL()
+	if err != nil {
+		return nil, err
+	}
+	cfg.KEVFeedURL = kevURL
 
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:
@@ -912,4 +926,12 @@ func loadExploitFeeds() ([]exploit.Feed, error) {
 		feeds = append(feeds, exploit.Feed{Source: n, URL: u})
 	}
 	return feeds, nil
+}
+
+func loadKEVFeedURL() (string, error) {
+	u := strings.TrimSpace(getEnv("KEV_FEED_URL", kev.DefaultFeedURL))
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "file://") {
+		return "", fmt.Errorf("invalid KEV_FEED_URL (want an https:// or file:// URL)")
+	}
+	return u, nil
 }
