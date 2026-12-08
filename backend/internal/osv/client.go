@@ -240,8 +240,8 @@ func isAllDigits(s string) bool {
 //
 // Debian and Alpine records are keyed by source package, so a binary package
 // (libssl3) is queried under the source name from Syft's upstream qualifier
-// (openssl), with the source version when the qualifier carries one. RPM
-// versions include the epoch qualifier, as Red Hat records do.
+// (openssl), with the source version when the qualifier carries one. Debian
+// and RPM versions include the epoch qualifier when present.
 func PURLToQuery(s string) BatchQuery {
 	s = strings.TrimSpace(s)
 	p, ok := purl.Parse(s)
@@ -263,6 +263,9 @@ func PURLToQuery(s string) BatchQuery {
 				version = upVersion
 			}
 		}
+		if p.Type == "deb" {
+			version = purl.WithEpoch(version, p.Qualifiers["epoch"])
+		}
 		if p.Type == "deb" && ns == "debian" {
 			if rel := releaseParts(release, 1); rel != "" {
 				return byName("Debian:"+rel, name, version)
@@ -274,10 +277,7 @@ func PURLToQuery(s string) BatchQuery {
 			}
 		}
 	case "rpm":
-		version := p.Version
-		if epoch := p.Qualifiers["epoch"]; epoch != "" && version != "" && !strings.Contains(version, ":") {
-			version = epoch + ":" + version
-		}
+		version := purl.WithEpoch(p.Version, p.Qualifiers["epoch"])
 		switch ns {
 		case "almalinux":
 			if rel := releaseParts(release, 1); rel != "" {
