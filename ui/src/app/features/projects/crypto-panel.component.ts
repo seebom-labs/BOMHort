@@ -7,27 +7,32 @@ import { catchError, switchMap, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
 import { CryptoAsset, CryptoDocument, CryptoPolicyResponse, CryptoProject, CryptoProjectDocument, CryptoSummary } from '../../core/crypto.models';
 import { CryptoLibrariesComponent } from '../crypto/crypto-libraries.component';
+import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
 
 @Component({
   selector: 'app-crypto-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, CryptoLibrariesComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, CryptoLibrariesComponent, CryptoLabelPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2>Cryptography</h2>
-    <p>Declared assets only; an empty or incomplete CBOM does not prove a project is safe or uses no cryptography.
+    <p class="notice">Declared assets only; an empty or incomplete CBOM does not prove a project is safe or uses no cryptography.
       PQC capability and runtime use are not established by this view.</p>
     <form (ngSubmit)="loadVersion()">
-      <label for="crypto-version">Product version (leave empty for latest)</label>
-      <input id="crypto-version" name="version" [(ngModel)]="version">
+      <label for="crypto-version">Product version
+        <input id="crypto-version" name="version" [(ngModel)]="version" placeholder="Latest version" aria-describedby="crypto-version-hint">
+      </label>
       <button type="submit">Show version</button>
+      <span id="crypto-version-hint" class="meta">Leave empty to show the latest version.</span>
     </form>
     <p *ngIf="project">Showing version: {{ project.version || 'unknown' }}</p>
-    <p *ngIf="summary">
-      Declared assets in this version: {{ summary.quantum_vulnerable }} quantum-vulnerable public-key,
-      {{ summary.quantum_reduced }} reduced quantum margin, {{ summary.pqc }} PQC,
-      {{ summary.hybrid }} hybrid, {{ summary.unknown }} unknown or other.
-    </p>
+    <div *ngIf="summary" class="metrics" aria-label="Declared assets in this version">
+      <div class="metric"><strong>{{ summary.quantum_vulnerable }}</strong> quantum-vulnerable public-key</div>
+      <div class="metric"><strong>{{ summary.quantum_reduced }}</strong> reduced quantum margin</div>
+      <div class="metric"><strong>{{ summary.pqc }}</strong> PQC</div>
+      <div class="metric"><strong>{{ summary.hybrid }}</strong> hybrid</div>
+      <div class="metric"><strong>{{ summary.unknown }}</strong> unknown or other</div>
+    </div>
     <p *ngIf="summaryError" role="alert">Could not load cryptography indicators.</p>
     <section *ngIf="project?.version">
       <h3>Policy for declared assets in this version</h3>
@@ -35,18 +40,18 @@ import { CryptoLibrariesComponent } from '../crypto/crypto-libraries.component';
       <p *ngIf="policyError" role="alert">Could not load cryptography policy findings.</p>
       <p *ngIf="policy && !policy.policy_present">No crypto policy is configured; assets without matching rules are unknown.</p>
       <p *ngIf="policy && !policy.total">No declared assets to evaluate.</p>
-      <cdk-virtual-scroll-viewport *ngIf="policy?.total" itemSize="112" class="asset-list" aria-label="Cryptography policy findings">
-        <div *cdkVirtualFor="let item of policy!.data" class="asset">
+      <cdk-virtual-scroll-viewport *ngIf="policy?.data?.length" itemSize="112" class="asset-list" [style.height.px]="(policy!.data.length > 3 ? 3 : policy!.data.length) * 112" aria-label="Cryptography policy findings">
+        <div *cdkVirtualFor="let item of policy!.data" class="asset policy-row" tabindex="0">
           <strong>{{ item.name }}</strong> · {{ item.cluster || 'no cluster' }} / {{ item.namespace || 'no namespace' }}
           <div>{{ item.source_file }}</div>
           <div *ngFor="let finding of item.findings">
-            {{ finding.status }} <span *ngIf="finding.rule_id">({{ finding.rule_id }})</span>
+            <span class="badge">{{ finding.status | cryptoLabel }}</span> <span *ngIf="finding.rule_id">({{ finding.rule_id }})</span>
             <span *ngIf="finding.sunset"> · sunset: {{ finding.sunset }}</span>
             <span *ngIf="finding.reason"> — {{ finding.reason }}</span>
           </div>
         </div>
       </cdk-virtual-scroll-viewport>
-      <div *ngIf="policy && policy.total > policy.page_size">
+      <div class="pagination" *ngIf="policy && policy.total > policy.page_size">
         <button type="button" (click)="loadPolicy(policy.page - 1)" [disabled]="policy.page <= 1">Previous policy findings</button>
         <span>Page {{ policy.page }}</span>
         <button type="button" (click)="loadPolicy(policy.page + 1)" [disabled]="policy.page * policy.page_size >= policy.total">Next policy findings</button>
@@ -54,33 +59,42 @@ import { CryptoLibrariesComponent } from '../crypto/crypto-libraries.component';
     </section>
     <p *ngIf="project && !project.version">Policy and library views by version are unavailable when the product version is unknown.</p>
     <p *ngIf="projectError" role="alert">Could not load cryptography documents.</p>
-    <p *ngIf="project && !project.total">No documents for this version.</p>
+    <p *ngIf="!project && !projectError" role="status">Loading cryptography documents…</p>
+    <p class="empty" *ngIf="project && !project.total">No documents for this version.</p>
+    <section *ngIf="project?.total" aria-label="Cryptography documents">
+    <h3>Source documents</h3>
     <p *ngIf="project && project.total">Documents remain separate: matching versions do not prove the same artifact.</p>
-    <ul *ngIf="project">
+    <ul class="document-list" *ngIf="project">
       <li *ngFor="let doc of project.data">
-        <button type="button" (click)="selectDocument(doc)">{{ doc.source_file }}</button>
-        — {{ doc.cluster || 'no cluster' }} / {{ doc.namespace || 'no namespace' }}:
-        {{ doc.inspected ? doc.asset_count + ' declared assets' : 'not inspected' }}
+        <button class="document-button" type="button" (click)="selectDocument(doc)" [attr.aria-pressed]="selected?.sbom_id === doc.sbom_id">
+          <strong>{{ doc.source_file }}</strong>
+          <span class="meta">{{ doc.cluster || 'no cluster' }} / {{ doc.namespace || 'no namespace' }}</span>
+          <span class="badge">{{ doc.inspected ? doc.asset_count + ' declared assets' : 'not inspected' }}</span>
+        </button>
       </li>
     </ul>
-    <div *ngIf="project && project.total > project.page_size">
+    <div class="pagination" *ngIf="project && project.total > project.page_size">
       <button type="button" (click)="loadProject(project.page - 1)" [disabled]="project.page <= 1">Previous documents</button>
       <span>Page {{ project.page }}</span>
       <button type="button" (click)="loadProject(project.page + 1)" [disabled]="project.page * project.page_size >= project.total">Next documents</button>
     </div>
+    <p class="meta" *ngIf="!selected">Select a document to explore its declared assets.</p>
+    </section>
     <p *ngIf="assetError" role="alert">Could not load cryptography assets.</p>
-    <app-crypto-libraries *ngIf="project?.version" [project]="name" [version]="project!.version"></app-crypto-libraries>
+    <p *ngIf="selected && !document && !assetError" role="status">Loading declared assets…</p>
     <section *ngIf="selected && document">
       <h3>{{ selected.source_file }}</h3>
       <p *ngIf="!document.inspected">This document has not been inspected for crypto assets.</p>
       <p *ngIf="document.inspected && !document.total">This document declares no crypto assets; coverage is unknown.</p>
       <p *ngIf="document.total">Asset sections show this page only; references are declarations, not proof of runtime use.</p>
-      <section *ngFor="let group of groups" [attr.aria-label]="group.label">
+      <section class="asset-group" *ngFor="let group of groups" [attr.aria-label]="group.label">
         <h4>{{ group.label }} ({{ group.assets.length }} on this page)</h4>
-        <cdk-virtual-scroll-viewport *ngIf="group.assets.length" itemSize="112" class="asset-list" [attr.aria-label]="group.label">
-          <div *cdkVirtualFor="let asset of group.assets" class="asset">
-            <strong>{{ asset.name }}</strong> — {{ asset.quantum_class }}
+        <cdk-virtual-scroll-viewport *ngIf="group.assets.length" itemSize="128" class="asset-list" [style.height.px]="(group.assets.length > 3 ? 3 : group.assets.length) * 128" [attr.aria-label]="group.label">
+          <div *cdkVirtualFor="let asset of group.assets" class="asset" tabindex="0">
+            <div class="row-heading"><strong>{{ asset.name }}</strong>
+            <span class="badge" [attr.data-class]="asset.quantum_class">{{ asset.quantum_class | cryptoLabel }}</span>
             <button type="button" (click)="selectedAsset = asset">Asset details</button>
+            </div>
             <div>{{ asset.properties.assetType || 'unknown type' }}
               <span *ngIf="asset.properties.algorithmProperties as algorithm">
                 {{ algorithm.primitive }} {{ algorithm.parameterSetIdentifier }} {{ algorithm.curve }}
@@ -92,20 +106,33 @@ import { CryptoLibrariesComponent } from '../crypto/crypto-libraries.component';
             <div *ngIf="asset.used_by_refs?.length">Referenced by: {{ asset.used_by_refs.join(', ') }}</div>
           </div>
         </cdk-virtual-scroll-viewport>
+        <p class="meta" *ngIf="!group.assets.length">None declared on this page.</p>
       </section>
       <section *ngIf="selectedAsset as asset" aria-label="Cryptographic asset details">
         <h4>Declared metadata: {{ asset.name }}</h4>
-        <pre>{{ asset | json }}</pre>
+        <button type="button" (click)="selectedAsset = null">Close details</button>
+        <pre tabindex="0">{{ asset | json }}</pre>
       </section>
-      <div *ngIf="document.total > document.page_size">
+      <div class="pagination" *ngIf="document.total > document.page_size">
         <button type="button" (click)="loadAssets(document.page - 1)" [disabled]="document.page <= 1">Previous assets</button>
         <span>Page {{ document.page }}</span>
         <button type="button" (click)="loadAssets(document.page + 1)" [disabled]="document.page * document.page_size >= document.total">Next assets</button>
       </div>
     </section>
+    <app-crypto-libraries *ngIf="project?.version" [project]="name" [version]="project!.version"></app-crypto-libraries>
   `,
-  styles: [`.asset-list { height: 336px; max-width: 100%; } .asset { height: 112px; overflow: auto; }
-    pre { white-space: pre-wrap; overflow-wrap: anywhere; }`],
+  styleUrls: ['../crypto/crypto.css'],
+  styles: [`
+    .notice { padding: 12px 16px; background: var(--status-info-bg); border-left: 3px solid var(--accent); border-radius: var(--radius); }
+    .asset { height: 128px; } .policy-row { height: 112px; }
+    .asset-group { margin: 16px 0; }
+    app-crypto-libraries { margin-top: 20px; }
+    .document-list { list-style: none; display: grid; gap: 8px; margin: 12px 0; padding: 0; }
+    .document-button { width: 100%; justify-content: space-between; text-align: left; flex-wrap: wrap; overflow-wrap: anywhere; }
+    .document-button[aria-pressed=true] { border-color: var(--accent); background: var(--status-info-bg); }
+    pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px;
+      background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); font-size: .75rem; }
+  `],
 })
 export class CryptoPanelComponent implements OnInit, OnDestroy {
   @Input({ required: true }) name = '';

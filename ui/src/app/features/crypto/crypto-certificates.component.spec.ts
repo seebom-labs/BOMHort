@@ -5,6 +5,43 @@ import { provideRouter } from '@angular/router';
 import { CryptoCertificatesComponent } from './crypto-certificates.component';
 
 describe('CryptoCertificatesComponent', () => {
+  it('fits a short certificate list and caps a longer list at three rows', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoCertificatesComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoCertificatesComponent);
+    fixture.detectChanges();
+    const certificate = {
+      name: 'API certificate', project: 'example', sbom_id: 'doc', version: '1',
+      cluster: '', namespace: '', properties: {
+        assetType: 'certificate',
+        certificateProperties: { notValidAfter: '2027-01-15T00:00:00Z', issuerName: 'Example CA' },
+      },
+    };
+    for (const [count, height] of [[1, '112px'], [5, '336px']] as const) {
+      http.expectOne(r => r.url === '/api/v1/crypto/certificates').flush({
+        data: Array.from({ length: count }, () => certificate), total: count, page: 1, page_size: 50,
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('cdk-virtual-scroll-viewport').style.height).toBe(height);
+      expect(fixture.nativeElement.textContent).toContain('Jan 15, 2027');
+      expect(fixture.nativeElement.querySelector('.certificate').tabIndex).toBe(0);
+      fixture.componentInstance.load(1);
+    }
+    http.expectOne(r => r.url === '/api/v1/crypto/certificates').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('cdk-virtual-scroll-viewport')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('No declared certificates with a known expiry');
+    fixture.destroy();
+    http.verify();
+  });
+
   it('paginates the selected project and surfaces errors without claiming coverage', async () => {
     await TestBed.configureTestingModule({
       imports: [CryptoCertificatesComponent],

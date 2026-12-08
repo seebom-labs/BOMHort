@@ -34,7 +34,7 @@ type CryptoLibraryFilters struct {
 	Historical                                bool
 }
 
-const cryptoLibraryIdentity = `lowerUTF8(decodeURLComponent(replaceRegexpAll(p.package_purls[idx], '[@?#].*$', '')))`
+const cryptoLibraryIdentity = `lowerUTF8(decodeURLComponent(replaceRegexpAll(pkg.4, '[@?#].*$', '')))`
 
 func cryptoLibraryFrom(catalog *cryptolibrary.Catalog, filters CryptoLibraryFilters) (string, []any) {
 	documents := `(
@@ -45,9 +45,10 @@ func cryptoLibraryFrom(catalog *cryptolibrary.Catalog, filters CryptoLibraryFilt
 	from := ` FROM ` + documents + ` AS d
 		INNER JOIN (SELECT sbom_id, package_names, package_versions, package_purls FROM sbom_packages FINAL) AS p
 		ON p.sbom_id = d.sbom_id
-		ARRAY JOIN arrayEnumerate(p.package_purls) AS idx
-		WHERE has(?, ` + cryptoLibraryIdentity + `)
-		AND (? = '' OR d.project_name = ?)
+		ARRAY JOIN arrayMap(i -> (i, p.package_names[i], p.package_versions[i], p.package_purls[i]),
+			arrayFilter((i, url) -> has(?, lowerUTF8(decodeURLComponent(replaceRegexpAll(url, '[@?#].*$', '')))),
+				arrayEnumerate(p.package_purls), p.package_purls)) AS pkg
+		WHERE (? = '' OR d.project_name = ?)
 		AND (? = '' OR d.cluster = ?)
 		AND (? = '' OR d.namespace = ?)
 		AND (? = '' OR has(d.tags, ?))`
@@ -81,11 +82,10 @@ func (c *Client) QueryCryptoLibraries(ctx context.Context, catalog *cryptolibrar
 		return result, nil
 	}
 	rows, err := c.Conn.Query(ctx, `SELECT d.project_name, d.document_version, toString(d.sbom_id),
-		d.source_file, d.cluster, d.namespace, p.package_names[idx], p.package_versions[idx], p.package_purls[idx],
+		d.source_file, d.cluster, d.namespace, pkg.2, pkg.3, pkg.4,
 		uniqExact(d.project_name) OVER (PARTITION BY
-			lowerUTF8(decodeURLComponent(replaceRegexpAll(p.package_purls[idx], '[@?#].*$', ''))),
-			p.package_versions[idx])`+
-		from+` ORDER BY d.project_name, d.document_version, d.sbom_id, idx LIMIT ? OFFSET ?`,
+			`+cryptoLibraryIdentity+`, pkg.3)`+
+		from+` ORDER BY d.project_name, d.document_version, d.sbom_id, pkg.1 LIMIT ? OFFSET ?`,
 		append(args, pageSize, (page-1)*pageSize)...)
 	if err != nil {
 		return nil, fmt.Errorf("query crypto libraries: %w", err)

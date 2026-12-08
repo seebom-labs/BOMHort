@@ -21,6 +21,7 @@ describe('CryptoLibrariesComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('does not prove build configuration, runtime use');
     expect(fixture.nativeElement.textContent).toContain('No catalogued libraries found');
+    expect(fixture.nativeElement.querySelector('cdk-virtual-scroll-viewport')).toBeNull();
     fixture.componentRef.setInput('version', '1');
     fixture.detectChanges();
     const old = http.expectOne(r => r.url === '/api/v1/crypto/libraries');
@@ -53,6 +54,9 @@ describe('CryptoLibrariesComponent', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('does not prove build configuration');
+    expect(fixture.nativeElement.querySelector('[aria-label="Cryptographic libraries"]').style.height).toBe('180px');
+    expect(fixture.nativeElement.textContent).toContain('Catalogued capability');
+    expect(fixture.nativeElement.textContent).not.toContain('catalogued_capability');
     expect(fixture.componentInstance.result?.data[0].pqc_source).toBe('https://example.test/openssl');
     expect(fixture.componentInstance.result?.data[0].open_vulnerabilities).toBe(1);
     fixture.nativeElement.querySelectorAll('button')[3].click();
@@ -92,6 +96,7 @@ describe('CryptoLibrariesComponent', () => {
       reason: 'multiple PURLs in group; inspect individual declarations' }], total: 51, page: 1, page_size: 50 });
     fixture.detectChanges();
     expect(fixture.componentInstance.summary?.data[0].project_count).toBe(2);
+    expect(fixture.nativeElement.querySelector('[aria-label="Grouped cryptographic libraries"]').style.height).toBe('180px');
     expect(fixture.nativeElement.textContent).toContain('not unique vulnerabilities across the fleet');
     fixture.componentInstance.cluster = 'unapplied';
     fixture.componentInstance.loadSummary(2);

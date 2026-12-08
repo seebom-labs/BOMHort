@@ -30,15 +30,15 @@ func (c *Client) QueryCryptoLibrarySummary(ctx context.Context, catalog *cryptol
 		return result, nil
 	}
 	from, args := cryptoLibraryFrom(catalog, filters)
-	groups := `SELECT ` + cryptoLibraryIdentity + ` AS library_key, p.package_versions[idx] AS package_version` + from + ` GROUP BY library_key, package_version`
+	groups := `SELECT ` + cryptoLibraryIdentity + ` AS library_key, pkg.3 AS package_version` + from + ` GROUP BY library_key, package_version`
 	if err := c.Conn.QueryRow(ctx, `SELECT count() FROM (`+groups+`)`, args...).Scan(&result.Total); err != nil {
 		return nil, fmt.Errorf("count crypto library groups: %w", err)
 	}
 	if page == 0 || pageSize == 0 || page-1 > ^uint64(0)/pageSize {
 		return result, nil
 	}
-	rows, err := c.Conn.Query(ctx, `SELECT `+cryptoLibraryIdentity+` AS library_key, p.package_versions[idx] AS package_version,
-		uniqExact(d.project_name), uniqExact(d.sbom_id), any(p.package_purls[idx]), uniqExact(p.package_purls[idx])`+
+	rows, err := c.Conn.Query(ctx, `SELECT `+cryptoLibraryIdentity+` AS library_key, pkg.3 AS package_version,
+		uniqExact(d.project_name), uniqExact(d.sbom_id), any(pkg.4), uniqExact(pkg.4)`+
 		from+` GROUP BY library_key, package_version ORDER BY library_key, package_version LIMIT ? OFFSET ?`,
 		append(args, pageSize, (page-1)*pageSize)...)
 	if err != nil {
@@ -79,9 +79,9 @@ func (c *Client) QueryCryptoLibrarySummary(ctx context.Context, catalog *cryptol
 		return result, nil
 	}
 
-	matching := `SELECT DISTINCT d.sbom_id AS sbom_id, p.package_purls[idx] AS purl,
-		` + cryptoLibraryIdentity + ` AS library_key, p.package_versions[idx] AS package_version` +
-		from + ` AND has(?, ` + cryptoLibraryIdentity + `) AND has(?, p.package_versions[idx])`
+	matching := `SELECT DISTINCT d.sbom_id AS sbom_id, pkg.4 AS purl,
+		` + cryptoLibraryIdentity + ` AS library_key, pkg.3 AS package_version` +
+		from + ` AND has(?, ` + cryptoLibraryIdentity + `) AND has(?, pkg.3)`
 	countRows, err := c.Conn.Query(ctx, `WITH matching AS (`+matching+`)
 		SELECT m.library_key, m.package_version, count()
 		FROM matching AS m

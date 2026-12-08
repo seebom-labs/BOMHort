@@ -15,26 +15,31 @@ import { CryptoInventoryItem } from '../../core/crypto.models';
   imports: [CommonModule, RouterLink, ScrollingModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h3>Declared certificates expiring within 90 days</h3>
+    <h3>Certificate expiry · next 90 days</h3>
     <p>Includes expired certificates. Missing or invalid expiry dates and uninspected documents are not counted;
       the list does not establish certificate coverage or runtime use.</p>
     <p *ngIf="error" role="alert">Could not load certificate expiries.</p>
+    <p *ngIf="!result && !error" role="status">Loading certificate expiries…</p>
     <p *ngIf="result">{{ result.total }} declarations in the selected documents.</p>
-    <cdk-virtual-scroll-viewport *ngIf="result?.total" itemSize="108" class="certificates" aria-label="Expiring declared certificates">
-      <article *cdkVirtualFor="let item of result!.data" class="certificate">
-        <strong>{{ item.name }}</strong> · expires {{ item.properties.certificateProperties?.notValidAfter }}
+    <p class="empty" *ngIf="result && !result.total">No declared certificates with a known expiry in this window.</p>
+    <cdk-virtual-scroll-viewport *ngIf="result?.data?.length" itemSize="112" class="certificates" [style.height.px]="(result!.data.length > 3 ? 3 : result!.data.length) * 112" aria-label="Expiring declared certificates">
+      <article *cdkVirtualFor="let item of result!.data" class="certificate" tabindex="0">
+        <div class="row-heading"><strong>{{ item.name }}</strong> <span class="badge">Expiry: {{ item.properties.certificateProperties?.notValidAfter | date:'mediumDate' }}</span></div>
         <div>{{ item.project }} · {{ item.version || 'unknown version' }} · {{ item.cluster || 'no cluster' }} / {{ item.namespace || 'no namespace' }}</div>
         <div>Issuer: {{ item.properties.certificateProperties?.issuerName || 'unknown' }}</div>
         <a [routerLink]="['/sboms', item.sbom_id]">Document {{ item.sbom_id }}</a>
       </article>
     </cdk-virtual-scroll-viewport>
-    <div *ngIf="result && result.total > result.page_size">
+    <div class="pagination" *ngIf="result && result.total > result.page_size">
       <button type="button" (click)="load(result.page - 1)" [disabled]="result.page <= 1">Previous certificates</button>
       <span>Page {{ result.page }}</span>
       <button type="button" (click)="load(result.page + 1)" [disabled]="result.page * result.page_size >= result.total">Next certificates</button>
     </div>
   `,
-  styles: [`.certificates { height: 324px; max-width: 100%; } .certificate { height: 108px; overflow: auto; border-bottom: 1px solid var(--border-color, #ccc); overflow-wrap: anywhere; }`],
+  styleUrls: ['./crypto.css'],
+  styles: [`:host { padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+    .certificate { height: 112px; }
+    @media (max-width: 640px) { :host { padding: 12px; } }`],
 })
 export class CryptoCertificatesComponent implements OnInit, OnChanges, OnDestroy {
   @Input() project = '';

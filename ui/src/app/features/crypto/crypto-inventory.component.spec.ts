@@ -5,6 +5,44 @@ import { provideRouter } from '@angular/router';
 import { CryptoInventoryComponent } from './crypto-inventory.component';
 
 describe('CryptoInventoryComponent', () => {
+  it('sizes inventory to the current page rather than the fleet total and caps long pages', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoInventoryComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoInventoryComponent);
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/crypto/libraries').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/certificates').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    const asset = {
+      name: 'RSA-2048', quantum_class: 'quantum_vulnerable', project: 'example',
+      version: '1', cluster: '', namespace: '', source_file: 'cbom.json', sbom_id: 'doc', ref: 'rsa',
+    };
+    for (const [count, height] of [[1, '160px'], [5, '480px']] as const) {
+      http.expectOne(r => r.url === '/api/v1/crypto/inventory').flush({
+        data: Array.from({ length: count }, () => asset), total: 51, page: 1, page_size: 50,
+      });
+      http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({
+        documents: 10, inspected: 5, with_assets: 1, without_assets: 4, uninspected: 5,
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[aria-label="Declared cryptographic assets"]').style.height).toBe(height);
+      expect(fixture.nativeElement.textContent).toContain('Quantum-vulnerable public-key');
+      expect(fixture.nativeElement.textContent).not.toContain('quantum_vulnerable');
+      expect(fixture.nativeElement.querySelector('.asset').tabIndex).toBe(0);
+      fixture.componentInstance.load(1);
+    }
+    http.expectOne(r => r.url === '/api/v1/crypto/inventory').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({
+      documents: 0, inspected: 0, with_assets: 0, without_assets: 0, uninspected: 0,
+    });
+    fixture.destroy();
+    http.verify();
+  });
+
   it('filters declared assets and warns that an empty result is not coverage', async () => {
     await TestBed.configureTestingModule({
       imports: [CryptoInventoryComponent],

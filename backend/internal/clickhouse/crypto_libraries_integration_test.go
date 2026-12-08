@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +85,43 @@ func TestCryptoLibrariesIntegration(t *testing.T) {
 	got, err = c.QueryCryptoLibraries(ctx, catalog, CryptoLibraryFilters{Project: name, Cluster: "stage", Namespace: "prod-ns", Tag: "cncf"}, 1, 50)
 	if err != nil || got.Total != 0 {
 		t.Fatalf("namespace intersection: %+v, %v", got, err)
+	}
+}
+
+func TestCryptoLibrariesLargeDocumentIntegration(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	now, id, project := time.Now().UTC(), uuid.New(), "crypto-large-"+uuid.NewString()
+	if err := c.InsertSBOM(ctx, &models.SBOM{
+		SBOMID: id, IngestedAt: now, SourceFile: id.String(), SPDXVersion: "SPDX-2.3",
+		DocumentName: project, DocumentVersion: "1", Project: project, CreationDate: now, SHA256Hash: uuid.NewString(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const size = 4000
+	ids, names, versions, purls, licenses := make([]string, size), make([]string, size), make([]string, size), make([]string, size), make([]string, size)
+	for i := range ids {
+		ids[i], names[i], versions[i], purls[i], licenses[i] = fmt.Sprint(i), "other", "1", "pkg:generic/"+strings.Repeat("x", 160), "MIT"
+	}
+	names[size-1], purls[size-1] = "ring", "pkg:cargo/ring@1"
+	if err := c.InsertSBOMPackages(ctx, &models.SBOMPackages{
+		SBOMID: id, IngestedAt: now, SourceFile: id.String(),
+		PackageSPDXIDs: ids, PackageNames: names, PackageVersions: versions, PackagePURLs: purls, PackageLicenses: licenses,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := cryptolibrary.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	filters := CryptoLibraryFilters{Project: project, Version: "1"}
+	got, err := c.QueryCryptoLibraries(ctx, catalog, filters, 1, 50)
+	if err != nil || got.Total != 1 || len(got.Data) != 1 || got.Data[0].PackageName != "ring" {
+		t.Fatalf("large document: %+v, %v", got, err)
+	}
+	groups, err := c.QueryCryptoLibrarySummary(ctx, catalog, filters, 1, 50)
+	if err != nil || groups.Total != 1 || len(groups.Data) != 1 || groups.Data[0].DocumentCount != 1 {
+		t.Fatalf("large document groups: %+v, %v", groups, err)
 	}
 }
 

@@ -26,6 +26,8 @@ describe('CryptoPanelComponent', () => {
     expect(policy.request.params.get('version')).toBe('2');
     policy.flush({ data: [], total: 0, page: 1, page_size: 50, policy_present: false });
     fixture.detectChanges();
+    const documentButton = fixture.nativeElement.querySelector('.document-button') as HTMLButtonElement;
+    expect(documentButton.getAttribute('aria-pressed')).toBe('false');
     const libraries = http.expectOne(r => r.url === '/api/v1/crypto/libraries');
     expect(libraries.request.params.get('project')).toBe('cncf/example');
     expect(libraries.request.params.get('version')).toBe('2');
@@ -33,7 +35,7 @@ describe('CryptoPanelComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('not inspected');
     expect(fixture.nativeElement.textContent).toContain('1 quantum-vulnerable public-key');
     expect(fixture.nativeElement.textContent).toContain('No crypto policy is configured');
-    fixture.componentInstance.selectDocument(fixture.componentInstance.project!.data[0]);
+    documentButton.click();
     http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto').flush({
       inspected: true, total: 5, page: 1, page_size: 50,
       data: [
@@ -51,10 +53,19 @@ describe('CryptoPanelComponent', () => {
     ]);
     expect(fixture.componentInstance.groups[0].assets[0].used_by_components?.[0].name).toBe('example library');
     await fixture.whenStable();
-    fixture.componentInstance.selectedAsset = fixture.componentInstance.document!.data[0];
-    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.document-button').getAttribute('aria-pressed')).toBe('true');
+    const viewports = fixture.nativeElement.querySelectorAll('cdk-virtual-scroll-viewport');
+    expect(viewports.length).toBe(5);
+    for (const viewport of viewports) expect(viewport.style.height).toBe('128px');
+    expect(fixture.nativeElement.textContent).toContain('Quantum-vulnerable public-key');
+    expect(fixture.nativeElement.textContent).not.toContain('quantum_vulnerable');
+    fixture.nativeElement.querySelector('[aria-label="Algorithms"] button').click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('pre').textContent).toContain('RSA-2048');
+    fixture.nativeElement.querySelector('[aria-label="Cryptographic asset details"] button').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('pre')).toBeNull();
     const versionInput = fixture.nativeElement.querySelector('#crypto-version') as HTMLInputElement;
     versionInput.value = '1';
     versionInput.dispatchEvent(new Event('input'));
@@ -92,6 +103,7 @@ describe('CryptoPanelComponent', () => {
     });
     fixture.detectChanges();
     http.expectOne(r => r.url === '/api/v1/crypto/libraries').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    expect(fixture.nativeElement.querySelector('[aria-label="Cryptography policy findings"]').style.height).toBe('112px');
     expect(fixture.componentInstance.policy?.data[0].findings[0].status).toBe('violation');
     fixture.componentInstance.loadPolicy(2);
     const pending = http.expectOne(r => r.url === '/api/v1/crypto/policy' && r.params.get('page') === '2');
