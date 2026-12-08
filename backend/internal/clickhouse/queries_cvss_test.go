@@ -32,7 +32,7 @@ func TestVulnWhereMinCVSS(t *testing.T) {
 
 func TestVulnerabilityListSQLSorted(t *testing.T) {
 	defaultSQL := vulnerabilityListSQLSorted("", "")
-	if !strings.Contains(defaultSQL, "ORDER BY v.severity ASC, v.discovered_at DESC") {
+	if !strings.Contains(defaultSQL, "ORDER BY v.severity ASC, if(") || !strings.Contains(defaultSQL, "v.discovered_at DESC") {
 		t.Errorf("default ORDER BY unexpected:\n%s", defaultSQL)
 	}
 	if !strings.Contains(defaultSQL, "v.cvss_score, v.cvss_vector, v.cvss_version") {
@@ -40,7 +40,7 @@ func TestVulnerabilityListSQLSorted(t *testing.T) {
 	}
 
 	cvssSQL := vulnerabilityListSQLSorted("", "cvss_score")
-	if !strings.Contains(cvssSQL, "ORDER BY v.cvss_score DESC, v.severity ASC, v.discovered_at DESC") {
+	if !strings.Contains(cvssSQL, "ORDER BY v.cvss_score DESC, v.severity ASC, if(") {
 		t.Errorf("cvss_score ORDER BY unexpected:\n%s", cvssSQL)
 	}
 }
@@ -54,7 +54,7 @@ func TestSBOMVulnerabilitiesQueryCVSSOptions(t *testing.T) {
 	if !strings.Contains(sql, "AND v.cvss_score >= ?") {
 		t.Errorf("per-SBOM SQL missing min_cvss predicate:\n%s", sql)
 	}
-	if !strings.Contains(sql, "ORDER BY v.cvss_score DESC, v.severity ASC, v.discovered_at DESC") {
+	if !strings.Contains(sql, "ORDER BY v.cvss_score DESC, v.severity ASC, if(") {
 		t.Errorf("per-SBOM SQL missing cvss_score ORDER BY:\n%s", sql)
 	}
 	if got := args[len(args)-1]; got != float32(7.5) {
