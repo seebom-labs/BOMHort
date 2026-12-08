@@ -109,7 +109,31 @@ describe('DashboardComponent', () => {
     expect(summaries).toHaveBeenLastCalledWith({ cluster: 'prod' });
     expect(fixture.componentInstance.cryptoSummary?.quantum_vulnerable).toBe(1);
     expect(fixture.componentInstance.primitiveBars).toEqual([{ label: 'signature', value: 2, color: 'var(--accent)' }]);
-    expect(fixture.nativeElement.textContent).toContain('Quantum-vulnerable public-key: 1');
+    const metrics = fixture.nativeElement.querySelectorAll('.crypto-metric');
+    expect(metrics.length).toBe(5);
+    expect(metrics[0].textContent).toContain('1');
+    expect(metrics[0].textContent).toContain('Quantum-vulnerable public-key');
+    expect(fixture.nativeElement.textContent).toContain('Counts describe declarations, not projects');
+    expect(fixture.nativeElement.textContent).toContain('do not establish safety');
     fixture.destroy();
+  });
+
+  it('distinguishes an empty primitive list from an unavailable summary', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({ license_breakdown: {} } as unknown as DashboardStats));
+    const summaries = vi.spyOn(api, 'getCryptoSummary').mockReturnValue(of({
+      total: 0, quantum_vulnerable: 0, quantum_reduced: 0, pqc: 0, hybrid: 0, unknown: 0, primitives: [],
+    }));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No algorithm primitives declared');
+    fixture.destroy();
+
+    summaries.mockReturnValue(throwError(() => new Error('unavailable')));
+    const failed = TestBed.createComponent(DashboardComponent);
+    failed.detectChanges();
+    expect(failed.nativeElement.querySelector('.crypto-overview [role=alert]').textContent).toContain('unavailable');
+    expect(failed.nativeElement.querySelectorAll('.crypto-metric').length).toBe(0);
+    failed.destroy();
   });
 });
