@@ -1,0 +1,164 @@
+package clickhouse
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/seebom-labs/bomhort/backend/internal/kev"
+	"github.com/seebom-labs/bomhort/backend/pkg/models"
+)
+
+func TestKEVCatalogOnFindings(t *testing.T) {
+	c := testClient(t)
+	f := insertAliasFixture(t, c)
+	ctx := context.Background()
+
+	// Insert a second non-KEV finding of the same severity (HIGH) with a newer
+	// discovered_at in the same SBOM so we can verify KEV-first sorting within
+	// a severity bucket.
+	nonKEVID := fmt.Sprintf("CVE-2099-%04d", time.Now().UnixNano()%9000+1000)
+	sbomUUID, err := uuid.Parse(f.sbomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{{
+		SBOMID:       sbomUUID,
+		SourceFile:   "kev-sort.spdx.json",
+		VulnID:       nonKEVID,
+		PURL:         "pkg:golang/example.com/nonkev@v1.0.0",
+		Severity:     "HIGH",
+		Summary:      "Non-KEV newer high finding",
+		DiscoveredAt: time.Now().UTC().Add(time.Minute),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	source := "kev-fx-" + f.project
+	oldTime := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
+	now := oldTime.Add(24 * time.Hour)
+	added := time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
+	due := time.Date(2024, 5, 22, 0, 0, 0, 0, time.UTC)
+
+	if err := c.InsertKEVEntries(ctx, []kev.Row{{
+		Entry: kev.Entry{
+			Source:         source,
+			CVEID:          fmt.Sprintf("CVE-2097-%s", f.cveID[9:]),
+			DateAdded:      added,
+			DueDate:        due,
+			RequiredAction: "Old snapshot entry.",
+		},
+		CatalogVersion: "2024.05.01",
+		DateReleased:   "2024-05-01T12:00:00Z",
+		FetchedAt:      oldTime,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.InsertKEVEntries(ctx, []kev.Row{{
+		Entry: kev.Entry{
+			Source:             source,
+			CVEID:              f.cveID,
+			DateAdded:          added,
+			DueDate:            due,
+			KnownRansomwareUse: true,
+			RequiredAction:     "Apply vendor patch immediately.",
+		},
+		CatalogVersion: "2024.05.02",
+		DateReleased:   "2024-05-02T12:00:00Z",
+		FetchedAt:      now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = c.Conn.Exec(ctx, "ALTER TABLE kev_catalog DELETE WHERE source = ? SETTINGS mutations_sync = 1", source)
+	})
+
+	meta, err := c.LatestKEVMeta(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.CatalogVersion != "2024.05.02" || meta.DateReleased != "2024-05-02T12:00:00Z" {
+		t.Errorf("LatestKEVMeta = %+v, want 2024.05.02 / 2024-05-02T12:00:00Z", meta)
+	}
+
+	// Per-SBOM listing: KEV finding (matched via alias) is sorted before newer non-KEV HIGH finding.
+	vulns, err := c.QuerySBOMVulnerabilities(ctx, f.sbomID, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vulns) != 2 {
+		t.Fatalf("expected 2 SBOM vulns, got %d: %+v", len(vulns), vulns)
+	}
+	if !vulns[0].KEVListed || vulns[0].VulnID != f.goID {
+		t.Fatalf("expected KEV finding %s first in SBOM listing, got %+v", f.goID, vulns)
+	}
+	if !vulns[0].KEVRansomware || vulns[0].KEVDateAdded != "2024-05-01" || vulns[0].KEVDueDate != "2024-05-22" {
+		t.Errorf("KEV metadata mismatch: %+v", vulns[0])
+	}
+	if !slices.Equal(vulns[0].KEVSources, []string{source}) {
+		t.Errorf("KEVSources = %v, want [%s]", vulns[0].KEVSources, source)
+	}
+	if vulns[1].KEVListed {
+		t.Errorf("second finding should not be KEV-listed: %+v", vulns[1])
+	}
+
+	// Project detail KEVCount and project vulnerability listing.
+	detail, err := c.QueryProjectDetail(ctx, f.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.KEVCount != 1 {
+		t.Errorf("ProjectDetail.KEVCount = %d, want 1", detail.KEVCount)
+	}
+
+	projVulns, err := c.QueryProjectVulnerabilities(ctx, f.project, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projVulns) != 2 || !projVulns[0].KEVListed {
+		t.Errorf("project listing should put KEV finding first: %+v", projVulns)
+	}
+
+	// DashboardStats KEVCount filtered to project.
+	stats, err := c.QueryDashboardStats(ctx, VulnFilter{Projects: []string{f.project}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.KEVCount != 1 {
+		t.Errorf("DashboardStats.KEVCount = %d, want 1", stats.KEVCount)
+	}
+
+	// ?kev=true filter returns only the KEV finding.
+	filtered, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, KEVOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filtered.Total != 1 || len(filtered.Data) != 1 || !filtered.Data[0].KEVListed {
+		t.Errorf("?kev=true: total=%d data=%+v", filtered.Total, filtered.Data)
+	}
+
+	// Snapshot replacement: newer snapshot without f.cveID drops it from KEV.
+	if err := c.InsertKEVEntries(ctx, []kev.Row{{
+		Entry: kev.Entry{
+			Source:    source,
+			CVEID:     fmt.Sprintf("CVE-2096-%s", f.cveID[9:]),
+			DateAdded: added,
+			DueDate:   due,
+		},
+		CatalogVersion: "2024.05.03",
+		DateReleased:   "2024-05-03T12:00:00Z",
+		FetchedAt:      now.Add(time.Hour),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	filtered, err = c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, KEVOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filtered.Total != 0 {
+		t.Errorf("finding still KEV-listed after snapshot dropped its CVE: %+v", filtered.Data)
+	}
+}
