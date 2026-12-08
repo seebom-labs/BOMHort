@@ -176,6 +176,12 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		return nil, fmt.Errorf("failed to query quality stats: %w", err)
 	}
 
+	// KEV-listed findings count (#410).
+	if err := c.Conn.QueryRow(ctx,
+		"SELECT countIf("+kevPredicate+") FROM vulnerabilities FINAL"+w, args...).Scan(&stats.KEVCount); err != nil {
+		return nil, fmt.Errorf("failed to count KEV findings: %w", err)
+	}
+
 	// Origin breakdown (#455): how many SBOMs were produced under each
 	// provenance class. Scoped by the same filter as total_sboms, so the
 	// breakdown adds up to the SBOMs the rest of the response counts.
@@ -439,6 +445,8 @@ type VulnFilter struct {
 	// exploit code. Honoured by the finding listings (vulnWhere), not by the
 	// dashboard counts.
 	ExploitAvailable bool
+	// KEVOnly (?kev=true) keeps only findings listed in the KEV catalogue (#410).
+	KEVOnly bool
 	// Origin (#455) restricts to findings from SBOMs produced under that origin.
 	Origin string
 	// CWE filters findings by weakness class (#409): ?cwe=CWE-79. Exact
@@ -456,11 +464,12 @@ type VulnFilter struct {
 	Status string
 }
 
-// VulnListOptions carries optional CVSS filtering and ordering for per-SBOM
-// and per-project vulnerability listings (#408).
+// VulnListOptions carries optional CVSS and KEV filtering and ordering for
+// per-SBOM and per-project vulnerability listings (#408, #410).
 type VulnListOptions struct {
 	MinCVSS *float32
 	Sort    string
+	KEVOnly bool
 }
 
 // ownerPredicate restricts sbom_id to the SBOMs matching f, or returns ""
@@ -539,6 +548,9 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 	if f.ExploitAvailable {
 		preds = append(preds, exploitPredicate)
 	}
+	if f.KEVOnly {
+		preds = append(preds, kevPredicate)
+	}
 	if len(preds) == 0 {
 		return "", nil
 	}
@@ -550,7 +562,7 @@ func vulnerabilityListSQL(scopeWhere string) string {
 }
 
 func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
-	orderBy := "v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
+	orderBy := "v.severity ASC, if(" + kevPredicateFor("v") + ", 0, 1) ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
 	if sortBy == "cvss_score" {
 		orderBy = "v.cvss_score DESC, " + orderBy
 	}
@@ -730,6 +742,10 @@ func (cur *VulnerabilityCursor) fill() bool {
 			cur.err = err
 			return false
 		}
+		if err := cur.c.enrichKEV(cur.ctx, cur.buf); err != nil {
+			cur.err = err
+			return false
+		}
 	}
 	return true
 }
@@ -812,6 +828,9 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		return nil, fmt.Errorf("failed to read vulnerability rows: %w", err)
 	}
 	if err := c.enrichExploits(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichKEV(ctx, items); err != nil {
 		return nil, err
 	}
 
