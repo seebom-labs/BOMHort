@@ -452,6 +452,10 @@ func TestCVSSBackfillQueryVulnerabilitiesByKeysLongPURLBatchSplit(t *testing.T) 
 		keys[i] = CVSSBackfillKey{SBOMID: sbomID, VulnID: vulnID, PURL: purl}
 		wantByID[vulnID] = purl
 	}
+	t.Cleanup(func() {
+		_ = c.Conn.Exec(context.Background(),
+			"ALTER TABLE vulnerabilities DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", sbomID)
+	})
 	if err := c.InsertVulnerabilities(ctx, vulns); err != nil {
 		t.Fatalf("InsertVulnerabilities: %v", err)
 	}
