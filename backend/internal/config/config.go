@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -99,9 +100,13 @@ type Config struct {
 	S3Buckets []S3BucketConfig
 
 	// API Gateway
-	APIPort            int
-	CORSAllowedOrigins string // Comma-separated allowed origins (default "*" for dev)
-	RateLimitMax       int    // Requests per IP per 10s window; 0 disables the limiter
+	APIPort              int
+	CORSAllowedOrigins   string // Comma-separated allowed origins (default "*" for dev)
+	CORSAllowedMethods   string // Comma-separated allowed HTTP methods (default: empty -> route-specific defaults) (#136)
+	CORSAllowedHeaders   string // Comma-separated allowed request headers (default: empty -> standard defaults) (#136)
+	CORSAllowCredentials bool   // Whether to set Access-Control-Allow-Credentials: true (not with wildcard "*") (#136)
+	CORSMaxAge           int    // Preflight cache duration in seconds (default: 86400) (#136)
+	RateLimitMax         int    // Requests per IP per 10s window; 0 disables the limiter
 
 	// Worker
 	WorkerID        string
@@ -144,6 +149,15 @@ type Config struct {
 	// a ConfigMap edit or a new remote version takes effect without a
 	// restart. 0 disables polling.
 	ExceptionsRefreshInterval time.Duration
+	// PrivateVulnerabilitiesFile is the path to private-vulnerabilities.json.
+	PrivateVulnerabilitiesFile string
+	// PrivateVulnerabilitiesSource replaces PrivateVulnerabilitiesFile with
+	// a remote document: an https:// URL or an s3://bucket/key URI.
+	PrivateVulnerabilitiesSource      string
+	PrivateVulnerabilitiesSourceToken string
+	// PrivateVulnerabilitiesRefreshInterval is how often the private advisories
+	// are re-read. 0 disables polling.
+	PrivateVulnerabilitiesRefreshInterval time.Duration
 	// ProjectGroupsFile is the optional mapping file that assigns projects
 	// to parents explicitly (internal/projectgroup). A missing file means
 	// "no explicit rules"; the automatic grouping still applies.
@@ -265,49 +279,54 @@ const (
 // Load reads configuration from environment variables with sensible defaults.
 func Load() (*Config, error) {
 	cfg := &Config{
-		ClickHouseHost:            getEnv("CLICKHOUSE_HOST", "localhost"),
-		ClickHousePort:            getEnvInt("CLICKHOUSE_PORT", 9000),
-		ClickHouseDatabase:        getEnv("CLICKHOUSE_DATABASE", "bomhort"),
-		ClickHouseUser:            getEnv("CLICKHOUSE_USER", "default"),
-		ClickHousePassword:        getEnv("CLICKHOUSE_PASSWORD", ""),
-		SBOMDir:                   getEnv("SBOM_DIR", "./sboms"),
-		SBOMDirDisabled:           getEnvBool("SBOM_DIR_DISABLED", false),
-		APIPort:                   getEnvInt("API_PORT", 8080),
-		CORSAllowedOrigins:        getEnv("CORS_ALLOWED_ORIGINS", "*"),
-		RateLimitMax:              getEnvInt("RATE_LIMIT_MAX", 100),
-		WorkerID:                  getEnv("WORKER_ID", ""),
-		WorkerBatchSize:           getEnvInt("WORKER_BATCH_SIZE", 10),
-		SkipOSV:                   getEnvBool("SKIP_OSV", false),
-		DedupByImageDigest:        getEnvBool("DEDUP_BY_IMAGE_DIGEST", false),
-		SkipGitHubResolve:         getEnvBool("SKIP_GITHUB_RESOLVE", false),
-		SkipNPMResolve:            getEnvBool("SKIP_NPM_RESOLVE", false),
-		SkipNuGetResolve:          getEnvBool("SKIP_NUGET_RESOLVE", false),
-		SkipDepsDevResolve:        getEnvBool("SKIP_DEPSDEV_RESOLVE", false),
-		SkipPackagistResolve:      getEnvBool("SKIP_PACKAGIST_RESOLVE", false),
-		SkipPyPIResolve:           getEnvBool("SKIP_PYPI_RESOLVE", false),
-		SkipClearlyDefinedResolve: getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),
-		PrivatePackagePrefixes:    parseCSV(getEnv("PRIVATE_PACKAGE_PREFIXES", "")),
-		SBOMLimit:                 getEnvInt("SBOM_LIMIT", 0),
-		IgnorePrefix:              getEnv("SBOM_IGNORE_PREFIX", "_"),
-		ExceptionsFile:            getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
-		ProjectGroupsFile:         getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
-		LicensePolicyFile:         getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
-		LicenseExpressionMode:     strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
-		GitHubToken:               getEnv("GITHUB_TOKEN", ""),
-		ClusterName:               getEnv("CLUSTER_NAME", ""),
-		Namespace:                 getEnv("NAMESPACE", ""),
-		Project:                   getEnv("PROJECT", ""),
-		Origin:                    origin.Normalize(getEnv("ORIGIN", "")),
-		Parent:                    strings.TrimSpace(getEnv("PARENT", "")),
-		Tags:                      tags.Parse(getEnv("TAGS", "")),
-		IngestPathLayout:          getEnv("INGEST_PATH_LAYOUT", ""),
-		AuthEnabled:               getEnvBool("AUTH_ENABLED", false),
-		ServiceToken:              getEnv("SERVICE_TOKEN", ""),
-		APIKeys:                   parseAPIKeys(getEnv("API_KEYS", "")),
-		BadgesPublic:              getEnvBool("BADGES_PUBLIC", false),
-		BrandName:                 getEnv("BRAND_NAME", "BOMHort"),
-		MaxUploadSizeMB:           getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
-		TEABaseURL:                strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
+		ClickHouseHost:             getEnv("CLICKHOUSE_HOST", "localhost"),
+		ClickHousePort:             getEnvInt("CLICKHOUSE_PORT", 9000),
+		ClickHouseDatabase:         getEnv("CLICKHOUSE_DATABASE", "bomhort"),
+		ClickHouseUser:             getEnv("CLICKHOUSE_USER", "default"),
+		ClickHousePassword:         getEnv("CLICKHOUSE_PASSWORD", ""),
+		SBOMDir:                    getEnv("SBOM_DIR", "./sboms"),
+		SBOMDirDisabled:            getEnvBool("SBOM_DIR_DISABLED", false),
+		APIPort:                    getEnvInt("API_PORT", 8080),
+		CORSAllowedOrigins:         getEnv("CORS_ALLOWED_ORIGINS", "*"),
+		CORSAllowedMethods:         normalizeCORSMethods(getEnv("CORS_ALLOWED_METHODS", "")),
+		CORSAllowedHeaders:         getEnv("CORS_ALLOWED_HEADERS", ""),
+		CORSAllowCredentials:       getEnvBool("CORS_ALLOW_CREDENTIALS", false),
+		CORSMaxAge:                 parseCORSMaxAge(os.Getenv("CORS_MAX_AGE"), 86400),
+		RateLimitMax:               getEnvInt("RATE_LIMIT_MAX", 100),
+		WorkerID:                   getEnv("WORKER_ID", ""),
+		WorkerBatchSize:            getEnvInt("WORKER_BATCH_SIZE", 10),
+		SkipOSV:                    getEnvBool("SKIP_OSV", false),
+		DedupByImageDigest:         getEnvBool("DEDUP_BY_IMAGE_DIGEST", false),
+		SkipGitHubResolve:          getEnvBool("SKIP_GITHUB_RESOLVE", false),
+		SkipNPMResolve:             getEnvBool("SKIP_NPM_RESOLVE", false),
+		SkipNuGetResolve:           getEnvBool("SKIP_NUGET_RESOLVE", false),
+		SkipDepsDevResolve:         getEnvBool("SKIP_DEPSDEV_RESOLVE", false),
+		SkipPackagistResolve:       getEnvBool("SKIP_PACKAGIST_RESOLVE", false),
+		SkipPyPIResolve:            getEnvBool("SKIP_PYPI_RESOLVE", false),
+		SkipClearlyDefinedResolve:  getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),
+		PrivatePackagePrefixes:     parseCSV(getEnv("PRIVATE_PACKAGE_PREFIXES", "")),
+		SBOMLimit:                  getEnvInt("SBOM_LIMIT", 0),
+		IgnorePrefix:               getEnv("SBOM_IGNORE_PREFIX", "_"),
+		ExceptionsFile:             getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
+		PrivateVulnerabilitiesFile: getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
+		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
+		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
+		LicenseExpressionMode:      strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
+		GitHubToken:                getEnv("GITHUB_TOKEN", ""),
+		ClusterName:                getEnv("CLUSTER_NAME", ""),
+		Namespace:                  getEnv("NAMESPACE", ""),
+		Project:                    getEnv("PROJECT", ""),
+		Origin:                     origin.Normalize(getEnv("ORIGIN", "")),
+		Parent:                     strings.TrimSpace(getEnv("PARENT", "")),
+		Tags:                       tags.Parse(getEnv("TAGS", "")),
+		IngestPathLayout:           getEnv("INGEST_PATH_LAYOUT", ""),
+		AuthEnabled:                getEnvBool("AUTH_ENABLED", false),
+		ServiceToken:               getEnv("SERVICE_TOKEN", ""),
+		APIKeys:                    parseAPIKeys(getEnv("API_KEYS", "")),
+		BadgesPublic:               getEnvBool("BADGES_PUBLIC", false),
+		BrandName:                  getEnv("BRAND_NAME", "BOMHort"),
+		MaxUploadSizeMB:            getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
+		TEABaseURL:                 strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
 
 		OriginalStoreBackend:  strings.ToLower(getEnv("ORIGINAL_STORE_BACKEND", OriginalStoreAuto)),
 		OriginalStoreS3Bucket: getEnv("ORIGINAL_STORE_S3_BUCKET", ""),
@@ -373,6 +392,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid EXCEPTIONS_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("EXCEPTIONS_REFRESH_INTERVAL"))
 	}
 	cfg.ExceptionsRefreshInterval = interval
+
+	cfg.PrivateVulnerabilitiesSource = strings.TrimSpace(getEnv("PRIVATE_VULNERABILITIES_SOURCE", ""))
+	cfg.PrivateVulnerabilitiesSourceToken = getEnv("PRIVATE_VULNERABILITIES_SOURCE_TOKEN", "")
+	pvtInterval, err := time.ParseDuration(getEnv("PRIVATE_VULNERABILITIES_REFRESH_INTERVAL", "60s"))
+	if err != nil || pvtInterval < 0 {
+		return nil, fmt.Errorf("invalid PRIVATE_VULNERABILITIES_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("PRIVATE_VULNERABILITIES_REFRESH_INTERVAL"))
+	}
+	cfg.PrivateVulnerabilitiesRefreshInterval = pvtInterval
 
 	switch cfg.LicenseExpressionMode {
 	case "", "strict", "permissive-wins", "off":
@@ -612,6 +639,41 @@ func getEnvInt(key string, fallback int) int {
 		return fallback
 	}
 	return i
+}
+
+// parseCORSMaxAge parses CORS_MAX_AGE, defaulting to 86400.
+// Per W3C CORS, 0 disables preflight caching and must be honored.
+// Negative or non-numeric values are logged as warnings and fall back to 86400.
+func parseCORSMaxAge(val string, fallback int) int {
+	if val == "" {
+		return fallback
+	}
+	i, err := strconv.Atoi(val)
+	if err != nil {
+		log.Printf("WARNING: invalid CORS_MAX_AGE %q, falling back to %d", val, fallback)
+		return fallback
+	}
+	if i < 0 {
+		log.Printf("WARNING: negative CORS_MAX_AGE %d is not allowed, falling back to %d", i, fallback)
+		return fallback
+	}
+	return i
+}
+
+// normalizeCORSMethods normalizes a comma-separated list of HTTP methods to uppercase.
+func normalizeCORSMethods(methods string) string {
+	if methods == "" {
+		return ""
+	}
+	parts := strings.Split(methods, ",")
+	norm := make([]string, 0, len(parts))
+	for _, p := range parts {
+		m := strings.ToUpper(strings.TrimSpace(p))
+		if m != "" {
+			norm = append(norm, m)
+		}
+	}
+	return strings.Join(norm, ", ")
 }
 
 // loadClickHouseLimits reads the per-query limits. Unlike getEnvInt it

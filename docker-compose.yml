@@ -63,6 +63,7 @@ services:
       NAMESPACE: ${NAMESPACE:-}
       PROJECT: ${PROJECT:-}
       PARENT: ${PARENT:-}
+      ORIGIN: ${ORIGIN:-}
       INGEST_PATH_LAYOUT: ${INGEST_PATH_LAYOUT:-}
       # TAGS (#357) are deployment-neutral grouping labels applied to every
       # ingested document, e.g. TAGS=sandbox-applications. They group projects
@@ -70,6 +71,10 @@ services:
       # instances that have no cluster at all.
       TAGS: ${TAGS:-}
       EXCEPTIONS_FILE: /data/config/license-exceptions.json
+      PRIVATE_VULNERABILITIES_FILE: /data/config/private-vulnerabilities.json
+      PRIVATE_VULNERABILITIES_SOURCE: ${PRIVATE_VULNERABILITIES_SOURCE:-}
+      PRIVATE_VULNERABILITIES_SOURCE_TOKEN: ${PRIVATE_VULNERABILITIES_SOURCE_TOKEN:-}
+      PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       PROJECT_GROUPS_FILE: /data/config/project-groups.json
       LICENSE_POLICY_FILE: /data/config/license-policy.json
       PRIVATE_PACKAGE_PREFIXES: ${PRIVATE_PACKAGE_PREFIXES:-}
@@ -95,9 +100,16 @@ services:
       # Original SBOM bytes and immutable TEA snapshots.
       ORIGINAL_STORE_BACKEND: ${ORIGINAL_STORE_BACKEND:-auto}
       ORIGINAL_STORE_FS_PATH: /data/originals
+      # CORS configuration (#136)
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
+      CORS_ALLOWED_METHODS: ${CORS_ALLOWED_METHODS:-}
+      CORS_ALLOWED_HEADERS: ${CORS_ALLOWED_HEADERS:-}
+      CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-false}
+      CORS_MAX_AGE: ${CORS_MAX_AGE:-86400}
     volumes:
       - ${SBOM_SOURCE_DIR:-./sboms}:/data/sboms:ro
       - ./sboms/license-exceptions.json:/data/config/license-exceptions.json:ro
+      - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ./sboms/project-groups.json:/data/config/project-groups.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
       - originals_data:/data/originals
@@ -127,6 +139,7 @@ services:
       NAMESPACE: ${NAMESPACE:-}
       PROJECT: ${PROJECT:-}
       PARENT: ${PARENT:-}
+      ORIGIN: ${ORIGIN:-}
       INGEST_PATH_LAYOUT: ${INGEST_PATH_LAYOUT:-}
       # TAGS (#357) are deployment-neutral grouping labels applied to every
       # ingested document, e.g. TAGS=sandbox-applications. They group projects
@@ -191,6 +204,10 @@ services:
       PRIVATE_PACKAGE_PREFIXES: ${PRIVATE_PACKAGE_PREFIXES:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       EXCEPTIONS_FILE: /data/config/license-exceptions.json
+      PRIVATE_VULNERABILITIES_FILE: /data/config/private-vulnerabilities.json
+      PRIVATE_VULNERABILITIES_SOURCE: ${PRIVATE_VULNERABILITIES_SOURCE:-}
+      PRIVATE_VULNERABILITIES_SOURCE_TOKEN: ${PRIVATE_VULNERABILITIES_SOURCE_TOKEN:-}
+      PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       LICENSE_POLICY_FILE: /data/config/license-policy.json
       # strict (default) | permissive-wins | off — how compound SPDX expressions
       # ("Apache-2.0 AND MIT") are classified. Overrides the policy file.
@@ -212,6 +229,7 @@ services:
     volumes:
       - ${SBOM_SOURCE_DIR:-./sboms}:/data/sboms:ro
       - ./sboms/license-exceptions.json:/data/config/license-exceptions.json:ro
+      - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
       - originals_data:/data/originals
     depends_on:
@@ -251,8 +269,14 @@ services:
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: ""
       ADVISORY_SOURCES: ${ADVISORY_SOURCES:-}
+      PRIVATE_VULNERABILITIES_FILE: /data/config/private-vulnerabilities.json
+      PRIVATE_VULNERABILITIES_SOURCE: ${PRIVATE_VULNERABILITIES_SOURCE:-}
+      PRIVATE_VULNERABILITIES_SOURCE_TOKEN: ${PRIVATE_VULNERABILITIES_SOURCE_TOKEN:-}
+      PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       SKIP_EXPLOIT_REFS: ${SKIP_EXPLOIT_REFS:-false}
       EXPLOIT_SOURCES: ${EXPLOIT_SOURCES:-nuclei,metasploit,exploitdb}
+    volumes:
+      - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -282,6 +306,7 @@ services:
       MCP_API_BASE_URL: http://api-gateway:8080
       MCP_SERVICE_TOKEN: ${SERVICE_TOKEN:-}
       MCP_API_KEY: ${MCP_API_KEY:-}
+      MCP_REQUEST_TIMEOUT_SECONDS: ${MCP_REQUEST_TIMEOUT_SECONDS:-30}
     depends_on:
       - api-gateway
 

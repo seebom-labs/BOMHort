@@ -49,7 +49,7 @@ export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL');
 function ownerParams(owner: OwnerFilter): HttpParams {
   let params = new HttpParams();
   for (const [k, v] of Object.entries(owner)) {
-    if (v) params = params.set(k, v);
+    if (v !== undefined && v !== null && v !== '') params = params.set(k, String(v));
   }
   return params;
 }
@@ -265,6 +265,10 @@ export class ApiService {
 
   getLicenseExceptions(): Observable<LicenseExceptionsFile> {
     return this.http.get<LicenseExceptionsFile>(`${this.baseUrl}/license-exceptions`);
+  }
+
+  getPrivateVulnerabilities(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.baseUrl}/private-vulnerabilities`);
   }
 
   getArchivedRepos(page = 1, pageSize = 20): Observable<PaginatedResponse<ArchivedRepoGroup>> {

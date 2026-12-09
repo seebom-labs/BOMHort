@@ -61,6 +61,9 @@ func TestNormalizeLicenses(t *testing.T) {
 		{"single", []string{"Apache-2.0"}, "Apache-2.0"},
 		{"compound single", []string{"Unicode-DFS-2016 AND (Apache-2.0 OR MIT)"}, "Unicode-DFS-2016 AND (Apache-2.0 OR MIT)"},
 		{"multiple", []string{"MIT OR Apache-2.0", "BSD-3-Clause"}, "(MIT OR Apache-2.0) AND BSD-3-Clause"},
+		{"multiple compound with outer parens on parts", []string{"(MIT) OR (Apache-2.0)", "GPL-3.0-only"}, "((MIT) OR (Apache-2.0)) AND GPL-3.0-only"},
+		{"multiple compound with newlines", []string{"MIT\nOR\nApache-2.0", "GPL-3.0-only"}, "(MIT\nOR\nApache-2.0) AND GPL-3.0-only"},
+		{"multiple compound without spaces around parens", []string{"(MIT)OR(Apache-2.0)", "GPL-3.0-only"}, "((MIT)OR(Apache-2.0)) AND GPL-3.0-only"},
 		{"non-standard", []string{"non-standard"}, ""},
 		{"empty entries", []string{"", "  "}, ""},
 	}
@@ -315,6 +318,31 @@ func TestResolveBatch_VersionlessUsesDefaultVersion(t *testing.T) {
 	// Second call is served from the cache.
 	if got := r.Resolve(context.Background(), "pkg:pypi/requests"); got != "Apache-2.0" || packageCalls != 1 {
 		t.Fatalf("cached Resolve = %q (package calls %d)", got, packageCalls)
+	}
+}
+
+func TestTransientFailureIsRetried(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"licenses":["Apache-2.0"]}`))
+	}))
+	defer srv.Close()
+
+	r := NewResolverWithBaseURL(srv.URL)
+	ctx := context.Background()
+	if got := r.Resolve(ctx, "pkg:maven/com.example/flaky@1.0.0"); got != "" {
+		t.Fatalf("503: got %q, want empty", got)
+	}
+	if _, found := r.LoadValue("MAVEN:com.example:flaky@1.0.0"); found {
+		t.Fatal("503 must not be cached")
+	}
+	if got := r.Resolve(ctx, "pkg:maven/com.example/flaky@1.0.0"); got != "Apache-2.0" {
+		t.Errorf("retry: got %q, want Apache-2.0", got)
 	}
 }
 

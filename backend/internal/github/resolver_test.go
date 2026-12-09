@@ -28,14 +28,11 @@ func TestResolve_HappyPath(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// Override the global githubAPIBase for this test via a custom resolver.
-	resolver := newTestResolver()
-	resolver.httpClient = server.Client()
+	resolver := newTestResolverWithServer(server)
 
-	// We need to override fetchLicense to use the test server.
-	// Since fetchLicense uses githubAPIBase const, we test via ResolveWithMetadata
-	// which uses fetchRepoMetadata.
-	// For Resolve, we test the caching behavior and non-GitHub PURLs.
+	if got := resolver.Resolve(context.Background(), "pkg:github/test-org/test-repo@v1.0.0"); got != "Apache-2.0" {
+		t.Errorf("Resolve(github purl) = %q, want %q", got, "Apache-2.0")
+	}
 
 	// Test non-GitHub PURL returns empty.
 	result := resolver.Resolve(context.Background(), "pkg:npm/test@1.0.0")
@@ -45,18 +42,29 @@ func TestResolve_HappyPath(t *testing.T) {
 }
 
 func TestResolve_NonGitHubPURL(t *testing.T) {
-	resolver := NewResolver("")
-	resolver.limiter = newTokenBucket(1000, 100)
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		if r.URL.Path == "/repos/golang/crypto/license" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"license": {"spdx_id": "BSD-3-Clause", "name": "BSD 3-Clause License"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	resolver := newTestResolverWithServer(server)
 
 	result := resolver.Resolve(context.Background(), "pkg:npm/@angular/core@17.0.0")
 	if result != "" {
 		t.Errorf("Resolve(npm) = %q, want empty string", result)
 	}
 
-	// golang.org/x/crypto resolves now via well-known mapping → github.com/golang/crypto
+	// golang.org/x/crypto resolves via the well-known mapping → github.com/golang/crypto
 	result = resolver.Resolve(context.Background(), "pkg:golang/golang.org/x/crypto@v0.21.0")
-	if result == "" {
-		t.Error("Resolve(golang.org/x/crypto) should resolve via well-known mapping, got empty string")
+	if result != "BSD-3-Clause" {
+		t.Errorf("Resolve(golang.org/x/crypto) = %q, want %q via the well-known mapping", result, "BSD-3-Clause")
 	}
 
 	// Truly unknown non-GitHub Go module
@@ -68,6 +76,11 @@ func TestResolve_NonGitHubPURL(t *testing.T) {
 	result = resolver.Resolve(context.Background(), "")
 	if result != "" {
 		t.Errorf("Resolve(empty) = %q, want empty string", result)
+	}
+
+	// Only the mapped module reaches GitHub; the other PURLs never make a request.
+	if len(requests) != 1 || requests[0] != "/repos/golang/crypto/license" {
+		t.Errorf("GitHub requests = %v, want [/repos/golang/crypto/license]", requests)
 	}
 }
 
@@ -283,77 +296,13 @@ func TestMetadataCacheEntries(t *testing.T) {
 	}
 }
 
-// newTestResolverWithServer creates a resolver that uses a test HTTP server
-// by overriding the internal fetch methods to point to the test server.
-// Since githubAPIBase is a const, we create a custom httptest server
-// and wrap the resolver to redirect requests.
+// newTestResolverWithServer returns a resolver whose GitHub API base is the
+// given test server.
 func newTestResolverWithServer(server *httptest.Server) *Resolver {
-	// Create a proxy handler that redirects to our test server.
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Forward the request to the mock server.
-		proxyReq, _ := http.NewRequest(r.Method, server.URL+r.URL.Path, r.Body)
-		proxyReq.Header = r.Header
-
-		resp, err := http.DefaultClient.Do(proxyReq)
-		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		defer resp.Body.Close()
-
-		for key, values := range resp.Header {
-			for _, v := range values {
-				w.Header().Add(key, v)
-			}
-		}
-		w.WriteHeader(resp.StatusCode)
-
-		buf := make([]byte, 4096)
-		for {
-			n, readErr := resp.Body.Read(buf)
-			if n > 0 {
-				_, _ = w.Write(buf[:n])
-			}
-			if readErr != nil {
-				break
-			}
-		}
-	}))
-
-	r := &Resolver{
-		apiBase:    githubAPIBase,
-		httpClient: proxy.Client(),
-		limiter:    newTokenBucket(1000, 100),
-	}
-
-	// We need to override fetchRepoMetadata to use our proxy.
-	// Since the const githubAPIBase can't be changed, we use a workaround:
-	// Create a transport that redirects github.com API requests to our mock.
-	r.httpClient = &http.Client{
-		Transport: &rewriteTransport{
-			base:      http.DefaultTransport,
-			targetURL: server.URL,
-		},
-	}
-
+	r := newTestResolver()
+	r.apiBase = server.URL
+	r.httpClient = server.Client()
 	return r
-}
-
-// rewriteTransport rewrites requests to the GitHub API to point to a test server.
-type rewriteTransport struct {
-	base      http.RoundTripper
-	targetURL string
-}
-
-func (t *rewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// Rewrite the URL to point to the test server, keeping the path.
-	newURL := t.targetURL + req.URL.Path
-	newReq, err := http.NewRequestWithContext(req.Context(), req.Method, newURL, req.Body)
-	if err != nil {
-		return nil, err
-	}
-	newReq.Header = req.Header
-	return t.base.RoundTrip(newReq)
 }
 
 // GitHub responses larger than maxResponseSize are cut off and fail to decode

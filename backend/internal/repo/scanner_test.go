@@ -1,8 +1,11 @@
 package repo
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -194,14 +197,15 @@ func TestScanner_GenericJSON(t *testing.T) {
 
 	// Generic .json files should be classified as "sbom" (format detected at parse time).
 	testFiles := map[string]string{
-		"unknown-format.json":     `{"some": "json"}`,
-		"my-bom.json":             `{"bomFormat": "CycloneDX"}`,
-		"project.spdx.json":       `{"spdxVersion": "SPDX-2.3"}`,
-		"advisory.openvex.json":   `{"@context": "openvex"}`,
-		"not-json.txt":            `plain text`,
-		"license-policy.json":     `{"permissive":["MIT"]}`,
-		"license-exceptions.json": `{"exceptions":[]}`,
-		"project-groups.json":     `{"groups":[]}`,
+		"unknown-format.json":          `{"some": "json"}`,
+		"my-bom.json":                  `{"bomFormat": "CycloneDX"}`,
+		"project.spdx.json":            `{"spdxVersion": "SPDX-2.3"}`,
+		"advisory.openvex.json":        `{"@context": "openvex"}`,
+		"not-json.txt":                 `plain text`,
+		"license-policy.json":          `{"permissive":["MIT"]}`,
+		"license-exceptions.json":      `{"exceptions":[]}`,
+		"project-groups.json":          `{"groups":[]}`,
+		"private-vulnerabilities.json": `[]`,
 	}
 
 	for name, content := range testFiles {
@@ -266,5 +270,34 @@ func TestClassifyFileType_CaseInsensitive(t *testing.T) {
 				t.Errorf("ClassifyFileType(%q) = (%q, %v), want (%q, %v)", tc.name, gotType, gotOK, tc.wantType, tc.wantOK)
 			}
 		})
+	}
+}
+
+func TestScan_SanitizesUnreadablePathLog(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("skipping permission test when running as root")
+	}
+
+	tmpDir := t.TempDir()
+	unreadableDir := filepath.Join(tmpDir, "bad\nERROR: forged log line")
+	if err := os.Mkdir(unreadableDir, 0o000); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(unreadableDir, 0o755) })
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	if _, err := NewScanner(tmpDir).Scan(); err != nil {
+		t.Fatalf("Scan() returned unexpected error: %v", err)
+	}
+
+	logged := buf.String()
+	if !strings.Contains(logged, "Skipping unreadable path") {
+		t.Fatalf("expected unreadable path log, got %q", logged)
+	}
+	if strings.Contains(logged, "\nERROR: forged log line") {
+		t.Errorf("log injection detected in output: %q", logged)
 	}
 }

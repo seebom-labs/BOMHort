@@ -70,6 +70,21 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
+	// Warn if CORS credentials are enabled alongside wildcard origins,
+	// because browsers disallow credentials with wildcard origins.
+	if cfg.CORSAllowCredentials {
+		hasWildcard := false
+		for _, o := range strings.Split(cfg.CORSAllowedOrigins, ",") {
+			if strings.TrimSpace(o) == "*" {
+				hasWildcard = true
+				break
+			}
+		}
+		if hasWildcard {
+			log.Printf("WARNING: CORS_ALLOW_CREDENTIALS=true is configured with wildcard origin %q. Browsers reject credentialed requests with wildcard origins; configure explicit origins in CORS_ALLOWED_ORIGINS.", cfg.CORSAllowedOrigins)
+		}
+	}
+
 	chClient, err := clickhouse.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("Failed to connect to ClickHouse: %v", err)
@@ -138,18 +153,28 @@ func main() {
 		log.Printf("WARNING: no upload storage available — POST %s will return 503 until either S3_BUCKETS has a skipScan bucket or SBOM_DIR (%s) is writable", uploadPath, cfg.SBOMDir)
 	}
 
-	var exceptionsS3 rulesource.ObjectGetter
+	var rulesourceS3 rulesource.ObjectGetter
 	if s3c != nil {
-		exceptionsS3 = s3c
+		rulesourceS3 = s3c
 	}
 	exceptions, err := watchExceptions(context.Background(), rulesource.Options{
 		Source: cfg.ExceptionsSource,
 		Paths:  []string{cfg.ExceptionsFile, cfg.SBOMDir + "/license-exceptions.json"},
 		Token:  cfg.ExceptionsSourceToken,
-		S3:     exceptionsS3,
+		S3:     rulesourceS3,
 	}, cfg.ExceptionsRefreshInterval)
 	if err != nil {
 		log.Fatalf("Invalid license exceptions source: %v", err)
+	}
+
+	privateVulns, err := watchPrivateVulnerabilities(context.Background(), rulesource.Options{
+		Source: cfg.PrivateVulnerabilitiesSource,
+		Paths:  []string{cfg.PrivateVulnerabilitiesFile, cfg.SBOMDir + "/private-vulnerabilities.json"},
+		Token:  cfg.PrivateVulnerabilitiesSourceToken,
+		S3:     rulesourceS3,
+	}, cfg.PrivateVulnerabilitiesRefreshInterval)
+	if err != nil {
+		log.Fatalf("Invalid private vulnerabilities source: %v", err)
 	}
 
 	// Load license policy (permissive/copyleft classification).
@@ -404,43 +429,7 @@ func main() {
 	})
 
 	// Vulnerabilities for a specific SBOM.
-	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", func(w http.ResponseWriter, r *http.Request) {
-		sbomID := r.PathValue("id")
-		if !isValidUUID(sbomID) {
-			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
-			return
-		}
-		scope, ok := parseScope(r.URL.Query().Get("scope"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
-			return
-		}
-		reachability, ok := parseReachability(r.URL.Query().Get("reachability"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid reachability (expected reachable, not_reachable, or unknown)")
-			return
-		}
-		exploitOnly, ok := parseExploit(r.URL.Query().Get("exploit"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, invalidExploitMsg)
-			return
-		}
-		cwe, ok := parseCWE(r.URL.Query().Get("cwe"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid cwe (expected CWE-<number>)")
-			return
-		}
-		vulns, err := chClient.QuerySBOMVulnerabilities(r.Context(), sbomID, scope, reachability, cwe)
-		if err != nil {
-			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
-			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM vulnerabilities")
-			return
-		}
-		if exploitOnly {
-			vulns = onlyExploitable(vulns)
-		}
-		writeJSON(w, http.StatusOK, vulns)
-	})
+	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(chClient))
 
 	// Reachability evidence ingest for a specific SBOM (#535).
 	mux.HandleFunc("POST /api/v1/sboms/{id}/evidence", func(w http.ResponseWriter, r *http.Request) {
@@ -713,7 +702,17 @@ func main() {
 			writeError(w, http.StatusBadRequest, invalidExploitMsg)
 			return
 		}
-		items, err := chClient.QueryProjectVulnerabilities(r.Context(), name, scope)
+		source, ok := parseSource(r.URL.Query().Get("source"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
+			return
+		}
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			writeError(w, optStatus, optMsg)
+			return
+		}
+		items, err := chClient.QueryProjectVulnerabilitiesWithOptions(r.Context(), name, scope, opts)
 		if err != nil {
 			log.Printf("ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")
@@ -722,6 +721,7 @@ func main() {
 		if exploitOnly {
 			items = onlyExploitable(items)
 		}
+		items = onlySource(items, source)
 		writeJSON(w, http.StatusOK, items)
 	})
 
@@ -870,6 +870,9 @@ func main() {
 
 	// ── License Exceptions (read-only from config file or SBOM dir) ────
 	mux.HandleFunc("GET /api/v1/license-exceptions", licenseExceptionsHandler(exceptions))
+
+	// ── Private Vulnerabilities (read-only OSV schema from config file or source) ──
+	mux.HandleFunc("GET /api/v1/private-vulnerabilities", privateVulnerabilitiesHandler(privateVulns))
 
 	// ── License Policy (read-only, permissive/copyleft classification) ─
 	mux.HandleFunc("GET /api/v1/license-policy", func(w http.ResponseWriter, r *http.Request) {
@@ -1205,7 +1208,7 @@ func main() {
 	// Auth sits closest to the mux so 401s still get CORS + security headers.
 	handler := securityHeadersMiddleware(
 		rateLimitMiddleware(cfg.RateLimitMax,
-			corsMiddleware(cfg.CORSAllowedOrigins,
+			corsMiddleware(cfg,
 				authMiddleware(cfg.AuthEnabled, cfg.BadgesPublic, cfg.ServiceToken, cfg.APIKeys, mux),
 			),
 		),
@@ -1455,10 +1458,35 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// corsMiddleware handles CORS with configurable allowed origins.
-func corsMiddleware(allowedOrigins string, next http.Handler) http.Handler {
+// isSBOMPatchPath reports whether the request path matches /api/v1/sboms/{id}.
+func isSBOMPatchPath(p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	if len(parts) == 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "sboms" {
+		return isValidUUID(parts[3])
+	}
+	return false
+}
+
+// corsMiddleware handles CORS with configurable allowed origins, methods, headers,
+// credentials, and preflight max-age (#136).
+func corsMiddleware(cfg *config.Config, next http.Handler) http.Handler {
+	allowedOrigins := "*"
+	maxAge := 86400
+	allowedMethodsCfg := ""
+	allowedHeadersCfg := ""
+	allowCredentials := false
+
+	if cfg != nil {
+		allowedOrigins = cfg.CORSAllowedOrigins
+		maxAge = cfg.CORSMaxAge
+		allowedMethodsCfg = cfg.CORSAllowedMethods
+		allowedHeadersCfg = cfg.CORSAllowedHeaders
+		allowCredentials = cfg.CORSAllowCredentials
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
+		matchedSpecificOrigin := false
 
 		if allowedOrigins == "*" {
 			w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -1467,19 +1495,47 @@ func corsMiddleware(allowedOrigins string, next http.Handler) http.Handler {
 				if strings.TrimSpace(allowed) == origin {
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Set("Vary", "Origin")
+					matchedSpecificOrigin = true
 					break
 				}
 			}
 		}
 
-		// POST is valid on the upload route and evidence routes.
-		allowedMethods := "GET, HEAD, OPTIONS"
-		if r.URL.Path == uploadPath || (strings.HasPrefix(r.URL.Path, "/api/v1/sboms/") && strings.HasSuffix(r.URL.Path, "/evidence")) {
-			allowedMethods = "GET, POST, OPTIONS"
+		// Access-Control-Allow-Credentials: only valid with explicit origins,
+		// never with wildcard "*" (W3C CORS specification).
+		if allowCredentials && matchedSpecificOrigin {
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+
+		// Allowed methods: use configured methods if provided, otherwise route-specific defaults.
+		allowedMethods := allowedMethodsCfg
+		if allowedMethods == "" {
+			allowedMethods = "GET, HEAD, OPTIONS"
+			if r.URL.Path == uploadPath || (strings.HasPrefix(r.URL.Path, "/api/v1/sboms/") && strings.HasSuffix(r.URL.Path, "/evidence")) {
+				allowedMethods = "GET, POST, OPTIONS"
+			} else if isSBOMPatchPath(r.URL.Path) {
+				allowedMethods = "GET, HEAD, PATCH, OPTIONS"
+			}
+		} else {
+			parts := strings.Split(allowedMethodsCfg, ",")
+			norm := make([]string, 0, len(parts))
+			for _, p := range parts {
+				m := strings.ToUpper(strings.TrimSpace(p))
+				if m != "" {
+					norm = append(norm, m)
+				}
+			}
+			allowedMethods = strings.Join(norm, ", ")
 		}
 		w.Header().Set("Access-Control-Allow-Methods", allowedMethods)
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref")
-		w.Header().Set("Access-Control-Max-Age", "86400")
+
+		// Allowed headers: use configured headers if provided, otherwise default set.
+		allowedHeaders := allowedHeadersCfg
+		if allowedHeaders == "" {
+			allowedHeaders = "Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref"
+		}
+		w.Header().Set("Access-Control-Allow-Headers", allowedHeaders)
+		w.Header().Set("Access-Control-Max-Age", strconv.Itoa(maxAge))
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

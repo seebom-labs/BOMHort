@@ -23,9 +23,15 @@ func TestTEASnapshotRecoveryIntegration(t *testing.T) {
 	if host == "" {
 		t.Skip("CLICKHOUSE_HOST not set")
 	}
-	port, err := strconv.Atoi(os.Getenv("CLICKHOUSE_PORT"))
+	// Same default as the internal/clickhouse integration tests, so the
+	// documented CLICKHOUSE_HOST=localhost invocation runs this test too.
+	portEnv := os.Getenv("CLICKHOUSE_PORT")
+	if portEnv == "" {
+		portEnv = "9000"
+	}
+	port, err := strconv.Atoi(portEnv)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("CLICKHOUSE_PORT: %v", err)
 	}
 	cfg := &config.Config{ClickHouseHost: host, ClickHousePort: port, ClickHouseDatabase: "bomhort", ClickHouseUser: "default"}
 	ch, err := clickhouse.NewClient(cfg)
