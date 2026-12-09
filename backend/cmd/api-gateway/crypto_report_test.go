@@ -29,7 +29,8 @@ func (r *fakeCryptoRows) Close() error                         { return nil }
 
 func TestCryptoReport(t *testing.T) {
 	stream := func(_ context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
-		if filters.Project != "example" || filters.Class != "pqc" || !filters.Historical || filters.Cluster != "prod" || filters.Namespace != "ns" || filters.Tag != "cncf" {
+		if filters.Project != "example" || filters.Class != "pqc" || !filters.Historical || filters.Cluster != "prod" || filters.Namespace != "ns" || filters.Tag != "cncf" ||
+			filters.Primitive != "signature" || filters.ParameterSet != "768" || filters.ProtocolVersion != "1.3" || filters.CertIssuer != "example" || filters.SuiteClass != "pqc" || filters.Sort != "references" {
 			t.Errorf("filters: %+v", filters)
 		}
 
@@ -42,7 +43,7 @@ func TestCryptoReport(t *testing.T) {
 		}}}, nil
 	}
 	rec := httptest.NewRecorder()
-	cryptoReportHandler(stream).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/crypto-inventory?project=example&class=pqc&historical=true&cluster=prod&namespace=ns&tag=cncf", nil))
+	cryptoReportHandler(stream).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/crypto-inventory?project=example&class=pqc&historical=true&cluster=prod&namespace=ns&tag=cncf&primitive=signature&parameter_set=768&protocol_version=1.3&cert_issuer=example&suite_class=pqc&sort=references", nil))
 	rows, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
 	if err != nil || rec.Code != http.StatusOK || len(rows) != 2 || rows[1][7] != "'=formula" || rows[1][9] != "pqc" {
 		t.Fatalf("status %d rows %+v error %v", rec.Code, rows, err)

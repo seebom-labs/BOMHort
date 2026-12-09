@@ -400,8 +400,10 @@ func main() {
 
 	mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(chClient))
 	mux.HandleFunc("GET /api/v1/projects/{name}/crypto", cryptoProjectHandler(chClient))
+	mux.HandleFunc("GET /api/v1/projects/{name}/crypto/history", cryptoHistoryHandler(chClient))
 	mux.HandleFunc("GET /api/v1/crypto/inventory", cryptoInventoryHandler(chClient))
 	mux.HandleFunc("GET /api/v1/crypto/summary", cryptoSummaryHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/agility", cryptoAgilityHandler(chClient))
 	mux.HandleFunc("GET /api/v1/crypto/certificates", cryptoCertificatesHandler(chClient))
 	mux.HandleFunc("GET /api/v1/crypto/coverage", cryptoCoverageHandler(chClient))
 	mux.HandleFunc("GET /api/v1/crypto/policy", cryptoPolicyHandler(chClient, cryptoPolicy))

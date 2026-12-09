@@ -5,14 +5,16 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
 import { Subject, Subscription, of } from 'rxjs';
 import { catchError, switchMap, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
-import { CryptoAsset, CryptoDocument, CryptoPolicyResponse, CryptoProject, CryptoProjectDocument, CryptoSummary } from '../../core/crypto.models';
+import { CryptoAsset, CryptoDocument, CryptoHistoryRow, CryptoPolicyResponse, CryptoProject, CryptoProjectDocument, CryptoSummary } from '../../core/crypto.models';
+import { PaginatedResponse } from '../../core/api.models';
 import { CryptoLibrariesComponent } from '../crypto/crypto-libraries.component';
 import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
+import { CryptoAgilityComponent } from '../crypto/crypto-agility.component';
 
 @Component({
   selector: 'app-crypto-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, CryptoLibrariesComponent, CryptoLabelPipe],
+  imports: [CommonModule, FormsModule, ScrollingModule, CryptoLibrariesComponent, CryptoLabelPipe, CryptoAgilityComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2>Cryptography</h2>
@@ -34,6 +36,31 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
       <div class="metric"><strong>{{ summary.unknown }}</strong> unknown or other</div>
     </div>
     <p *ngIf="summaryError" role="alert">Could not load cryptography indicators.</p>
+    <app-crypto-agility *ngIf="project?.version" [project]="name" [version]="project!.version"></app-crypto-agility>
+    <section aria-label="Cryptography version history">
+      <h3>Version history</h3>
+      <p>Ordered by latest document ingestion, not release date. Each row keeps its cluster and namespace;
+        documents with matching versions may describe different artifacts. Counts are declarations, not deployments.</p>
+      <button *ngIf="!history && !historyLoading" type="button" (click)="loadHistory(1)">Load version history</button>
+      <p *ngIf="historyLoading" role="status">Loading version history…</p>
+      <p *ngIf="historyError" role="alert">Could not load version history.</p>
+      <p *ngIf="history && !history.total">No documents found.</p>
+      <ul class="document-list" *ngIf="history">
+        <li *ngFor="let row of history.data">
+          <strong>{{ row.version || 'Unknown version' }}</strong> · {{ row.cluster || 'no cluster' }} / {{ row.namespace || 'no namespace' }}:
+          {{ row.inspected }} of {{ row.documents }} documents inspected; {{ row.with_assets }} with declared crypto.
+          <span *ngIf="row.inspected">{{ row.assets }} declared assets: {{ row.quantum_vulnerable }} quantum-vulnerable,
+            {{ row.quantum_reduced }} reduced margin, {{ row.pqc }} PQC, {{ row.hybrid }} hybrid,
+            {{ row.unknown }} unknown or other.</span>
+          <span *ngIf="row.inspected < row.documents">Remaining documents have unknown coverage.</span>
+        </li>
+      </ul>
+      <div class="pagination" *ngIf="history && history.total > history.page_size">
+        <button type="button" (click)="loadHistory(history.page - 1)" [disabled]="history.page <= 1">Previous versions</button>
+        <span>Page {{ history.page }}</span>
+        <button type="button" (click)="loadHistory(history.page + 1)" [disabled]="history.page * history.page_size >= history.total">Next versions</button>
+      </div>
+    </section>
     <section *ngIf="project?.version">
       <h3>Policy for declared assets in this version</h3>
       <p>Declarations are evaluated separately; a matching project and version do not prove the same deployment.</p>
@@ -104,6 +131,12 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
               <span *ngFor="let component of asset.used_by_components">{{ component.name }} ({{ component.ref }}) </span>
             </div>
             <div *ngIf="asset.used_by_refs?.length">Referenced by: {{ asset.used_by_refs.join(', ') }}</div>
+            <div *ngFor="let suite of asset.suite_indicators">
+              Suite {{ suite.name || '(unnamed)' }}:
+              <span *ngFor="let class of suite.classes" class="badge" [attr.data-class]="class">{{ class | cryptoLabel }}</span>
+              <span *ngIf="!suite.classes.length">no recognized algorithm references</span>
+              <span *ngIf="suite.unresolved_refs"> · {{ suite.unresolved_refs }} unknown or ambiguous references</span>
+            </div>
           </div>
         </cdk-virtual-scroll-viewport>
         <p class="meta" *ngIf="!group.assets.length">None declared on this page.</p>
@@ -145,6 +178,10 @@ export class CryptoPanelComponent implements OnInit, OnDestroy {
   summary: CryptoSummary | null = null;
   summaryError = false;
   private summaryRequest: Subscription | null = null;
+  history: PaginatedResponse<CryptoHistoryRow> | null = null;
+  historyError = false;
+  historyLoading = false;
+  private historyRequest: Subscription | null = null;
   policy: CryptoPolicyResponse | null = null;
   policyError = false;
   private policyRequest: Subscription | null = null;
@@ -188,6 +225,16 @@ export class CryptoPanelComponent implements OnInit, OnDestroy {
 
   loadVersion(): void {
     this.loadProject(1);
+  }
+
+  loadHistory(page: number): void {
+    this.historyRequest?.unsubscribe();
+    this.historyLoading = true;
+    this.historyError = false;
+    this.historyRequest = this.api.getProjectCryptoHistory(this.name, page).subscribe({
+      next: history => { this.history = history; this.historyLoading = false; this.cdr.markForCheck(); },
+      error: () => { this.historyError = true; this.historyLoading = false; this.cdr.markForCheck(); },
+    });
   }
 
   loadProject(page: number): void {
@@ -249,6 +296,7 @@ export class CryptoPanelComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.summaryRequest?.unsubscribe();
+    this.historyRequest?.unsubscribe();
     this.policyRequest?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();

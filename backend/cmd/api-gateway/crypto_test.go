@@ -86,9 +86,38 @@ func TestCryptoProjectHandler(t *testing.T) {
 	}
 }
 
+type fakeCryptoHistoryReader struct {
+	project    string
+	page, size uint64
+	err        error
+}
+
+func (f *fakeCryptoHistoryReader) QueryCryptoHistory(_ context.Context, project string, page, size uint64) (*clickhouse.CryptoHistory, error) {
+	f.project, f.page, f.size = project, page, size
+	return &clickhouse.CryptoHistory{Data: []clickhouse.CryptoHistoryRow{}}, f.err
+}
+
+func TestCryptoHistoryHandler(t *testing.T) {
+	reader := &fakeCryptoHistoryReader{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/projects/{name}/crypto/history", cryptoHistoryHandler(reader))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/projects/org%2Fexample/crypto/history?page=2&page_size=1000", nil))
+	if rec.Code != http.StatusOK || reader.project != "org/example" || reader.page != 2 || reader.size != 500 {
+		t.Fatalf("status %d reader %+v", rec.Code, reader)
+	}
+	reader.err = errors.New("db down")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/projects/example/crypto/history", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("database error: %d", rec.Code)
+	}
+}
+
 type fakeCryptoInventoryReader struct {
 	project, class, search  string
 	cluster, namespace, tag string
+	filters                 clickhouse.CryptoInventoryFilters
 	historical              bool
 	page, size              uint64
 	err                     error
@@ -98,6 +127,7 @@ func (f *fakeCryptoInventoryReader) QueryCryptoInventoryFiltered(_ context.Conte
 	f.project, f.class, f.historical, f.page, f.size = filters.Project, filters.Class, filters.Historical, page, size
 	f.cluster, f.namespace, f.tag = filters.Cluster, filters.Namespace, filters.Tag
 	f.search = filters.Search
+	f.filters = filters
 	return &clickhouse.CryptoInventory{Data: []clickhouse.CryptoInventoryItem{}}, f.err
 }
 
@@ -108,10 +138,13 @@ func TestCryptoInventoryHandler(t *testing.T) {
 		query  string
 		status int
 	}{
-		{"?project=example&class=pqc&historical=true&page=2&page_size=1000&cluster=prod&namespace=ns&tag=cncf&q=+ML-KEM+", http.StatusOK},
+		{"?project=example&class=pqc&historical=true&page=2&page_size=1000&cluster=prod&namespace=ns&tag=cncf&q=+ML-KEM+&primitive=pke&parameter_set=768&protocol_version=1.3&cert_issuer=example&suite_class=hybrid&sort=references", http.StatusOK},
 		{"?class=guessed", http.StatusBadRequest},
 		{"?historical=1", http.StatusBadRequest},
 		{"?q=" + strings.Repeat("x", 201), http.StatusBadRequest},
+		{"?cert_issuer=" + strings.Repeat("x", 201), http.StatusBadRequest},
+		{"?sort=invalid", http.StatusBadRequest},
+		{"?suite_class=invalid", http.StatusBadRequest},
 	}
 
 	for _, tt := range tests {
@@ -123,6 +156,9 @@ func TestCryptoInventoryHandler(t *testing.T) {
 	}
 	if reader.project != "example" || reader.class != "pqc" || reader.search != "ML-KEM" || !reader.historical || reader.page != 2 || reader.size != 500 || reader.cluster != "prod" || reader.namespace != "ns" || reader.tag != "cncf" {
 		t.Errorf("parameters = %+v", reader)
+	}
+	if reader.filters.Primitive != "pke" || reader.filters.ParameterSet != "768" || reader.filters.ProtocolVersion != "1.3" || reader.filters.CertIssuer != "example" || reader.filters.SuiteClass != "hybrid" || reader.filters.Sort != "references" {
+		t.Errorf("asset filters = %+v", reader.filters)
 	}
 	reader.err = errors.New("db down")
 	rec := httptest.NewRecorder()
@@ -157,7 +193,7 @@ func TestCryptoCoverageHandler(t *testing.T) {
 		t.Fatalf("invalid parameter: %d", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/coverage?q=RSA", nil))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/coverage?primitive=pke", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("coverage search: %d", rec.Code)
 	}

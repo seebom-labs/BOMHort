@@ -16,6 +16,13 @@ type Asset struct {
 	UsedByRefs         []string         `json:"used_by_refs"`
 	UsedByComponents   []ComponentRef   `json:"used_by_components,omitempty"`
 	SignatureAlgorithm string           `json:"signature_algorithm,omitempty"`
+	SuiteIndicators    []SuiteIndicator `json:"suite_indicators,omitempty"`
+}
+
+type SuiteIndicator struct {
+	Name           string         `json:"name"`
+	Classes        []QuantumClass `json:"classes"`
+	UnresolvedRefs int            `json:"unresolved_refs"`
 }
 
 type ComponentRef struct {
@@ -284,6 +291,30 @@ func Extract(r io.Reader) ([]Asset, error) {
 		}
 	}
 	for i := range assets {
+		if protocol := assets[i].Properties.Protocol; assets[i].Properties.AssetType == "protocol" && protocol != nil {
+			for _, suite := range protocol.CipherSuites {
+				indicator := SuiteIndicator{Name: suite.Name, Classes: []QuantumClass{}}
+				present := make(map[QuantumClass]bool)
+				for _, ref := range suite.Algorithms {
+					if ref == "" || refCounts[ref] != 1 || len(byRef[ref]) != 1 || assets[byRef[ref][0]].Properties.AssetType != "algorithm" {
+						indicator.UnresolvedRefs++
+						continue
+					}
+					class := Classify(assets[byRef[ref][0]])
+					if class == Unknown {
+						indicator.UnresolvedRefs++
+					} else {
+						present[class] = true
+					}
+				}
+				for _, class := range []QuantumClass{QuantumVulnerable, QuantumReduced, PostQuantum, Hybrid} {
+					if present[class] {
+						indicator.Classes = append(indicator.Classes, class)
+					}
+				}
+				assets[i].SuiteIndicators = append(assets[i].SuiteIndicators, indicator)
+			}
+		}
 		if cert := assets[i].Properties.Certificate; cert != nil && cert.SignatureAlgorithmRef != "" &&
 			refCounts[cert.SignatureAlgorithmRef] == 1 && len(byRef[cert.SignatureAlgorithmRef]) == 1 {
 			algorithm := assets[byRef[cert.SignatureAlgorithmRef][0]]

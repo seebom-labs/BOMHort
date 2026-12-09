@@ -13,6 +13,26 @@ export interface CryptoProject extends PaginatedResponse<CryptoProjectDocument> 
   version: string;
 }
 
+export interface CryptoHistoryRow {
+  version: string;
+  cluster: string;
+  namespace: string;
+  documents: number;
+  inspected: number;
+  with_assets: number;
+  assets: number;
+  quantum_vulnerable: number;
+  quantum_reduced: number;
+  pqc: number;
+  hybrid: number;
+  unknown: number;
+}
+
+export type CryptoAssetScope = Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & {
+  q?: string; version?: string; primitive?: string; parameter_set?: string;
+  protocol_version?: string; cert_issuer?: string; suite_class?: string; sort?: string;
+};
+
 export interface CryptoAsset {
   ref: string;
   name: string;
@@ -20,6 +40,7 @@ export interface CryptoAsset {
   used_by_refs: string[] | null;
   used_by_components?: { ref: string; name: string }[];
   signature_algorithm?: string;
+  suite_indicators?: { name: string; classes: CryptoAsset['quantum_class'][]; unresolved_refs: number }[];
   properties: {
     assetType: string;
     algorithmProperties?: { primitive: string; parameterSetIdentifier: string; curve: string } | null;
@@ -108,6 +129,16 @@ export interface CryptoSummary {
   hybrid: number;
   unknown: number;
   primitives: { primitive: string; count: number }[];
+}
+
+export interface CryptoAgility {
+  suites: number;
+  suites_pqc: number;
+  suites_hybrid: number;
+  suites_unresolved: number;
+  protocols_without_suite_indicators: number;
+  algorithms_without_function: number;
+  functions: { function: string; algorithms: number }[];
 }
 
 /** One severity breakdown; `scope_breakdown` carries one per dependency scope. */

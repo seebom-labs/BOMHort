@@ -35,6 +35,15 @@ describe('CryptoPanelComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('not inspected');
     expect(fixture.nativeElement.textContent).toContain('1 quantum-vulnerable public-key');
     expect(fixture.nativeElement.textContent).toContain('No crypto policy is configured');
+    fixture.componentInstance.loadHistory(1);
+    const history = http.expectOne(r => r.url === '/api/v1/projects/cncf%2Fexample/crypto/history');
+    history.flush({ total: 1, page: 1, page_size: 50, data: [{
+      version: '1', cluster: 'prod', namespace: 'team', documents: 2, inspected: 1, with_assets: 1,
+      assets: 1, quantum_vulnerable: 1, quantum_reduced: 0, pqc: 0, hybrid: 0, unknown: 0,
+    }] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('1 of 2 documents inspected');
+    expect(fixture.nativeElement.textContent).toContain('Remaining documents have unknown coverage');
     documentButton.click();
     http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto').flush({
       inspected: true, total: 5, page: 1, page_size: 50,

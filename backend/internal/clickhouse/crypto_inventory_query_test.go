@@ -16,3 +16,23 @@ func TestCryptoInventoryClassificationUsesCycloneDX17EllipticCurve(t *testing.T)
 		}
 	}
 }
+
+func TestCryptoInventoryAssetFilters(t *testing.T) {
+	query, args, err := cryptoInventoryFrom(CryptoInventoryFilters{
+		Primitive: "sig", ParameterSet: "2048", ProtocolVersion: "1.2", CertIssuer: "issuer", Historical: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"'primitive'", "'parameterSetIdentifier'", "'version'", "'issuerName'"} {
+		if !strings.Contains(query, field) {
+			t.Errorf("missing selector %s", field)
+		}
+	}
+	if len(args) != 12 || args[8] != "sig" || args[11] != "issuer" {
+		t.Fatalf("unexpected parameters: %v", args)
+	}
+	if !strings.Contains(cryptoOrder(CryptoInventoryFilters{Sort: "references"}), "used_by_refs") {
+		t.Fatal("reference sort missing")
+	}
+}

@@ -577,6 +577,12 @@ reduced theoretical quantum security margins; it does not assert a practical
 break or equate them with quantum-vulnerable public-key algorithms.
 An explicit recognized algorithm name takes precedence over its curve field;
 a curve alone does not establish a hybrid. Key-material values are not included in the extracted assets.
+Protocol assets may include `suite_indicators` for each declared cipher suite.
+Their classes describe uniquely resolved algorithm references, not the whole
+protocol. Missing, ambiguous and unrecognized references are counted separately.
+Merely declaring both classical and PQC algorithms does not establish a hybrid
+construction. Existing crypto snapshots need `-crypto-backfill -crypto-reinspect`
+to acquire these indicators.
 The original document store, if enabled, still preserves the original bytes.
 An invalid ID returns `400`; an unknown SBOM returns `404`.
 
@@ -590,6 +596,15 @@ entry reports its `sbom_id`, `source_file`, `version`, `cluster`, `namespace`,
 version does not establish that they describe the same artifact or deployment.
 Use the SBOM crypto endpoint to inspect each document's assets.
 
+### `GET /api/v1/projects/{name}/crypto/history`
+
+Returns paginated product-version rows grouped separately by cluster and namespace,
+ordered by the latest document ingestion time rather than release order. Each row
+contains `documents`, `inspected`, `with_assets`, `assets`, `quantum_vulnerable`,
+`quantum_reduced`, `pqc`, `hybrid` and `unknown`. Uninspected documents have unknown coverage; the declaration counts are
+not runtime or deployment counts. Unknown versions are retained as an empty string.
+`page_size` is capped at 500.
+
 ### `GET /api/v1/crypto/inventory`
 
 Returns a paginated, fleet-wide list of declared crypto assets and their
@@ -600,6 +615,18 @@ algorithm classification; `?project=` selects an exact project name.
 Unicode characters). It also applies to the policy view and all three crypto
 CSV exports. Coverage, summary and certificate endpoints reject non-empty
 `class` or non-blank `q` with `400`; library views do not use these filters.
+`primitive`, `parameter_set`, `protocol_version` and `cert_issuer` match the
+corresponding declared field by case-insensitive literal substring, up to 200
+characters each. Multiple asset filters are intersected; they apply to policy
+and CSV exports too, but are rejected by coverage, summary and certificates.
+`suite_class=quantum_vulnerable|quantum_reduced|pqc|hybrid|unresolved` selects
+protocol assets with at least one matching suite indicator. `unresolved` also
+includes suites without recognized references. These filters use persisted
+document-local reference resolution, so historical snapshots need reinspection
+after extractor changes. They are intersected with the other asset filters.
+`sort=references` orders assets by the number of declared incoming references,
+then document identity; the same order is used by CSV exports. Reference count
+is a prioritization hint, not a count of deployed components or proof of use.
 `?cluster=`, `?namespace=`, and `?tag=` select exact ownership and tag values.
 By default only each project's latest product version within that scope is included.
 `?historical=true` includes all versions. Pagination uses `page` and
@@ -636,6 +663,19 @@ are limited to 200 characters; non-algorithm assets are excluded.
 Pair this with coverage; no readiness percentage is inferred.
 Non-empty `class` and non-blank `q` are rejected with `400`.
 
+### `GET /api/v1/crypto/agility`
+
+Accepts the same project, version, ownership, tag and historical selection as
+summary; asset filters are rejected. Returns `suites`, `suites_pqc`,
+`suites_hybrid`, `suites_unresolved`, `protocols_without_suite_indicators`,
+`algorithms_without_function`, and up to 20 `functions` with the number of
+distinct normalized algorithm names for each declared function. Suite counts may
+overlap. A suite with no recognized references is unresolved; missing suite
+indicators can also mean an older snapshot requires reinspection. Function names
+are limited to 200 characters. Aggregation across documents is not evidence that
+one deployment can switch algorithms, that PQC is configured, or that a
+classical/PQC combination is hybrid.
+
 ### `GET /api/v1/crypto/certificates`
 
 Lists declared certificates with parseable RFC 3339 expiration dates at or
@@ -668,7 +708,13 @@ version and overrides the latest-version default; `?historical=true` includes
 all versions when `version` is absent. `page_size` is capped at 50.
 
 The default catalogue includes the upstream OpenSSL 3.5.0 PQC threshold for
-`pkg:conan/openssl`; other entries without a reviewed threshold remain unknown.
+`pkg:conan/openssl` and
+Bouncy Castle 1.79 for `pkg:maven/org.bouncycastle/bcprov-jdk18on` and
+`pkg:maven/org.bouncycastle/bcprov-jdk15to18`; the latter artifact's
+[published 1.79 jar](https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15to18/1.79/bcprov-jdk15to18-1.79.jar)
+contains the ML-DSA implementation. These are
+conservative confirmed versions, not necessarily the first PQC-capable releases.
+Other entries without a reviewed threshold remain unknown.
 Even a catalogued capability only describes upstream release features: a
 specific build can disable algorithms, and the result does not prove that PQC
 is used or configured. A package absent from the catalogue is not evidence

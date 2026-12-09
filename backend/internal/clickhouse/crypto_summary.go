@@ -17,6 +17,21 @@ type CryptoSummary struct {
 	Primitives        []CryptoPrimitiveCount `json:"primitives"`
 }
 
+type CryptoAgility struct {
+	Suites                    uint64                `json:"suites"`
+	SuitesPQC                 uint64                `json:"suites_pqc"`
+	SuitesHybrid              uint64                `json:"suites_hybrid"`
+	SuitesUnresolved          uint64                `json:"suites_unresolved"`
+	ProtocolsWithoutSuites    uint64                `json:"protocols_without_suite_indicators"`
+	AlgorithmsWithoutFunction uint64                `json:"algorithms_without_function"`
+	Functions                 []CryptoFunctionCount `json:"functions"`
+}
+
+type CryptoFunctionCount struct {
+	Function   string `json:"function"`
+	Algorithms uint64 `json:"algorithms"`
+}
+
 type CryptoPrimitiveCount struct {
 	Primitive string `json:"primitive"`
 	Count     uint64 `json:"count"`
@@ -63,4 +78,45 @@ func (c *Client) QueryCryptoSummary(ctx context.Context, filters CryptoInventory
 		return nil, fmt.Errorf("read crypto primitives: %w", err)
 	}
 	return &result, nil
+}
+
+func (c *Client) QueryCryptoAgility(ctx context.Context, filters CryptoInventoryFilters) (*CryptoAgility, error) {
+	from, args, err := cryptoInventoryFrom(filters)
+	if err != nil {
+		return nil, err
+	}
+	result := &CryptoAgility{Functions: []CryptoFunctionCount{}}
+	suiteQuery := `SELECT count(), countIf(has(classes, 'pqc')), countIf(has(classes, 'hybrid')),
+		countIf(unresolved > 0 OR empty(classes)) FROM (
+		SELECT JSONExtract(suite, 'classes', 'Array(String)') AS classes,
+		       JSONExtractInt(suite, 'unresolved_refs') AS unresolved
+		FROM (SELECT arrayJoin(JSONExtractArrayRaw(a.asset_json, 'suite_indicators')) AS suite` + from + `))`
+	if err := c.Conn.QueryRow(ctx, suiteQuery, args...).Scan(&result.Suites, &result.SuitesPQC, &result.SuitesHybrid, &result.SuitesUnresolved); err != nil {
+		return nil, fmt.Errorf("query crypto suites: %w", err)
+	}
+	query := `SELECT countIf(a.asset_type = 'protocol' AND empty(JSONExtractArrayRaw(a.asset_json, 'suite_indicators'))),
+		countIf(a.asset_type = 'algorithm' AND empty(JSONExtract(a.asset_json, 'properties', 'algorithmProperties', 'cryptoFunctions', 'Array(String)')))` + from
+	if err := c.Conn.QueryRow(ctx, query, args...).Scan(&result.ProtocolsWithoutSuites, &result.AlgorithmsWithoutFunction); err != nil {
+		return nil, fmt.Errorf("query crypto agility coverage: %w", err)
+	}
+	query = `SELECT leftUTF8(func, 200) AS function, uniqExact(name) AS algorithms FROM (
+		SELECT arrayJoin(JSONExtract(a.asset_json, 'properties', 'algorithmProperties', 'cryptoFunctions', 'Array(String)')) AS func,
+		       upperUTF8(replaceRegexpAll(a.name, '[-_ ]', '')) AS name` + from + ` AND a.asset_type = 'algorithm' AND a.name != '')
+		WHERE func != '' GROUP BY function ORDER BY algorithms DESC, function LIMIT 20`
+	rows, err := c.Conn.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query crypto functions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item CryptoFunctionCount
+		if err := rows.Scan(&item.Function, &item.Algorithms); err != nil {
+			return nil, fmt.Errorf("scan crypto function: %w", err)
+		}
+		result.Functions = append(result.Functions, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read crypto functions: %w", err)
+	}
+	return result, nil
 }

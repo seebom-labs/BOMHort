@@ -85,6 +85,7 @@ func TestDefaultOpenSSLPQCThreshold(t *testing.T) {
 	}
 }
 
+
 func TestRejectInvalidCatalog(t *testing.T) {
 	for _, input := range []string{
 		`null`, `{}`, `[] true`,

@@ -17,6 +17,14 @@ inventory APIs report conservative quantum classifications without conflating
 separate artifacts. A controlled worker backfill checks captured SHA-256 or
 conditional source identity before inspecting historical documents; see the
 deployment guide for its single-worker requirement and limitations.
+Protocol suite indicators resolve algorithm references only within the source
+document and retain unknown or ambiguous references; merely seeing classical
+and PQC algorithms together does not prove a hybrid construction. Fleet
+inventory can filter declared metadata and order results by declared reference
+count, which is not a deployment count.
+Project history keeps version and ownership groups separate and reports document
+inspection coverage; an on-demand agility query aggregates declared suite
+references and function/name diversity without asserting runtime agility.
 An offline, journaled repair reconciles historical package rows with verified
 sources and updates affected license and vulnerability data. Ambiguous cases
 are rejected, and an interrupted repair must be resumed before services restart.

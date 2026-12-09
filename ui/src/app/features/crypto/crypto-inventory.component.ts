@@ -5,27 +5,41 @@ import { ScrollingModule } from '@angular/cdk/scrolling';
 import { RouterLink } from '@angular/router';
 import { Subject, forkJoin, of } from 'rxjs';
 import { catchError, switchMap, takeUntil } from 'rxjs/operators';
-import { ApiService } from '../../core/api.service';
+import { ApiService, CryptoAssetScope } from '../../core/api.service';
 import { OwnerFilter, PaginatedResponse } from '../../core/api.models';
 import { CryptoCoverage, CryptoInventoryItem, CryptoPolicyItem, CryptoPolicyResponse } from '../../core/crypto.models';
 import { CryptoLibrariesComponent } from './crypto-libraries.component';
 import { CryptoCertificatesComponent } from './crypto-certificates.component';
 import { CryptoLabelPipe } from './crypto-label.pipe';
+import { CryptoAgilityComponent } from './crypto-agility.component';
 
 @Component({
   selector: 'app-crypto-inventory',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterLink, CryptoLibrariesComponent, CryptoCertificatesComponent, CryptoLabelPipe],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterLink, CryptoLibrariesComponent, CryptoCertificatesComponent, CryptoLabelPipe, CryptoAgilityComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Cryptography inventory</h1>
     <p class="notice">These are assets declared in documents, not proof of runtime use, impact, or post-quantum readiness.
       An empty result does not mean a project has no cryptography; documents may be uninspected or incomplete.</p>
+    <button type="button" (click)="showMigrationPriorities()">Review migration priorities</button>
+    <p *ngIf="appliedClass === 'quantum_vulnerable' && appliedAssetScope.sort === 'references'">
+      Review these public-key declarations for replacement or a documented migration plan.
+      The order uses document-local references, including crypto assets; it is not a deployment count or a measure of impact.
+    </p>
     <form (ngSubmit)="load(1)">
       <label for="crypto-project">Project (exact)
       <input id="crypto-project" name="project" [(ngModel)]="project" placeholder="All projects"></label>
       <label for="crypto-search">Asset name contains
       <input id="crypto-search" name="search" [(ngModel)]="search" maxlength="200" placeholder="e.g. RSA or ML-KEM"></label>
+      <label for="crypto-primitive">Primitive contains
+      <input id="crypto-primitive" name="primitive" [(ngModel)]="primitive" maxlength="200" placeholder="e.g. signature"></label>
+      <label for="crypto-parameter">Parameter set contains
+      <input id="crypto-parameter" name="parameterSet" [(ngModel)]="parameterSet" maxlength="200" placeholder="e.g. 2048"></label>
+      <label for="crypto-protocol">Protocol version contains
+      <input id="crypto-protocol" name="protocolVersion" [(ngModel)]="protocolVersion" maxlength="200" placeholder="e.g. 1.2"></label>
+      <label for="crypto-issuer">Certificate issuer contains
+      <input id="crypto-issuer" name="certIssuer" [(ngModel)]="certIssuer" maxlength="200"></label>
       <label for="crypto-cluster">Cluster (exact)
       <input id="crypto-cluster" name="cluster" [(ngModel)]="cluster" placeholder="All clusters"></label>
       <label for="crypto-namespace">Namespace (exact)
@@ -41,9 +55,20 @@ import { CryptoLabelPipe } from './crypto-label.pipe';
         <option value="hybrid">Hybrid algorithms</option>
         <option value="unknown">Unknown or other algorithms and assets</option>
       </select></label>
+      <label for="suite-class">Suite references
+      <select id="suite-class" name="suiteClass" [(ngModel)]="suiteClass">
+        <option value="">All assets</option>
+        <option value="quantum_vulnerable">Classical public-key</option>
+        <option value="quantum_reduced">Reduced quantum margin</option>
+        <option value="pqc">PQC</option>
+        <option value="hybrid">Explicit hybrid</option>
+        <option value="unresolved">Unknown or ambiguous references</option>
+      </select></label>
       <label class="checkbox"><input type="checkbox" name="historical" [(ngModel)]="historical"> Include historical versions</label>
       <label class="checkbox"><input type="checkbox" name="policy" [(ngModel)]="policyView"> Evaluate operator policy</label>
+      <label class="checkbox"><input type="checkbox" name="prioritize" [(ngModel)]="prioritize"> Sort by declared references</label>
       <button type="submit">Apply filters</button>
+      <span class="meta">Asset filters are combined; fields belonging to different asset types may produce no matches.</span>
     </form>
     <div class="exports" aria-label="Export applied filters">
       <a class="export-link" [href]="api.cryptoInventoryReportUrl(appliedClass, appliedHistorical, appliedProject, appliedAssetScope)" download>Inventory CSV</a>
@@ -75,6 +100,13 @@ import { CryptoLabelPipe } from './crypto-label.pipe';
         <div class="source" [title]="item.source_file">Source: {{ item.source_file }}</div>
         <div><a [routerLink]="['/sboms', item.sbom_id]">Document {{ item.sbom_id }}</a>
           <span *ngIf="item.ref"> · reference: {{ item.ref }}</span></div>
+        <div>{{ item.used_by_refs?.length || 0 }} declared references</div>
+        <div *ngFor="let suite of item.suite_indicators">
+          Suite {{ suite.name || '(unnamed)' }}:
+          <span *ngFor="let class of suite.classes" class="badge" [attr.data-class]="class">{{ class | cryptoLabel }}</span>
+          <span *ngIf="!suite.classes.length">no recognized algorithm references</span>
+          <span *ngIf="suite.unresolved_refs"> · {{ suite.unresolved_refs }} unknown or ambiguous references</span>
+        </div>
         <div *ngFor="let finding of policyFindings(item)">
           Policy: <span class="badge">{{ finding.status | cryptoLabel }}</span> <span *ngIf="finding.rule_id">({{ finding.rule_id }})</span>
           <span *ngIf="finding.sunset"> · sunset: {{ finding.sunset }}</span>
@@ -88,6 +120,8 @@ import { CryptoLabelPipe } from './crypto-label.pipe';
       <button type="button" (click)="load(result.page + 1)" [disabled]="result.page * result.page_size >= result.total">Next</button>
     </div>
     </section>
+    <app-crypto-agility [project]="appliedProject" [historical]="appliedHistorical"
+      [cluster]="appliedScope.cluster || ''" [namespace]="appliedScope.namespace || ''" [tag]="appliedScope.tag || ''"></app-crypto-agility>
     <app-crypto-certificates [project]="appliedProject" [historical]="appliedHistorical" [scope]="appliedScope"></app-crypto-certificates>
     <app-crypto-libraries [project]="appliedProject" [historical]="appliedHistorical" [cluster]="appliedScope.cluster || ''" [namespace]="appliedScope.namespace || ''" [tag]="appliedScope.tag || ''"></app-crypto-libraries>
   `,
@@ -106,13 +140,19 @@ import { CryptoLabelPipe } from './crypto-label.pipe';
 })
 export class CryptoInventoryComponent implements OnInit, OnDestroy {
   cryptoClass = '';
+  suiteClass = '';
   project = '';
   search = '';
+  primitive = '';
+  parameterSet = '';
+  protocolVersion = '';
+  certIssuer = '';
+  prioritize = false;
   cluster = '';
   namespace = '';
   tag = '';
   appliedScope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> = {};
-  appliedAssetScope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string } = {};
+  appliedAssetScope: CryptoAssetScope = {};
   appliedProject = '';
   appliedClass = '';
   historical = false;
@@ -123,7 +163,7 @@ export class CryptoInventoryComponent implements OnInit, OnDestroy {
   result: PaginatedResponse<CryptoInventoryItem> | null = null;
   coverage: CryptoCoverage | null = null;
   error = false;
-  private readonly requests$ = new Subject<{ cryptoClass: string; historical: boolean; policyView: boolean; page: number; project: string; scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'>; assetScope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string } }>();
+  private readonly requests$ = new Subject<{ cryptoClass: string; historical: boolean; policyView: boolean; page: number; project: string; scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'>; assetScope: CryptoAssetScope }>();
   private readonly destroy$ = new Subject<void>();
 
   constructor(readonly api: ApiService, private readonly cdr: ChangeDetectorRef) {}
@@ -147,6 +187,14 @@ export class CryptoInventoryComponent implements OnInit, OnDestroy {
     this.load(1);
   }
 
+  showMigrationPriorities(): void {
+    this.cryptoClass = 'quantum_vulnerable';
+    this.suiteClass = '';
+    this.search = this.primitive = this.parameterSet = this.protocolVersion = this.certIssuer = '';
+    this.prioritize = true;
+    this.load(1);
+  }
+
   load(page: number): void {
     this.appliedHistorical = this.historical;
     this.appliedProject = this.project.trim();
@@ -155,7 +203,9 @@ export class CryptoInventoryComponent implements OnInit, OnDestroy {
       this.appliedScope = { cluster, namespace, tag };
     }
     this.appliedClass = this.cryptoClass;
-    this.appliedAssetScope = { ...this.appliedScope, q: this.search.trim() };
+    this.appliedAssetScope = { ...this.appliedScope, q: this.search.trim(), primitive: this.primitive.trim(),
+      parameter_set: this.parameterSet.trim(), protocol_version: this.protocolVersion.trim(), cert_issuer: this.certIssuer.trim(),
+      suite_class: this.suiteClass, sort: this.prioritize ? 'references' : '' };
     this.appliedPolicyView = this.policyView;
     this.error = false;
     this.result = null;

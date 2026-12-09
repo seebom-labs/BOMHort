@@ -1,6 +1,9 @@
 import type {
   CryptoDocument,
+  CryptoAgility,
   CryptoCoverage,
+  CryptoAssetScope,
+  CryptoHistoryRow,
   CryptoInventoryItem,
   CryptoLibraryItem,
   CryptoLibrarySummaryItem,
@@ -389,16 +392,20 @@ export class BomhortApiClient {
     return this.get(`/projects/${encodeURIComponent(name)}/crypto${query({ page, page_size: 50, version })}`, signal);
   }
 
+  getProjectCryptoHistory(name: string, page = 1, signal?: AbortSignal): Promise<PaginatedResponse<CryptoHistoryRow>> {
+    return this.get(`/projects/${encodeURIComponent(name)}/crypto/history${query({ page, page_size: 50 })}`, signal);
+  }
+
   getDocumentCrypto(id: string, page = 1, signal?: AbortSignal): Promise<CryptoDocument> {
     return this.get(`/sboms/${encodeURIComponent(id)}/crypto${query({ page, page_size: 50 })}`, signal);
   }
 
-  getCryptoInventory(cryptoClass: string, historical: boolean, page = 1, project: string | AbortSignal = '', scope: (Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string }) | AbortSignal = {}, signal?: AbortSignal): Promise<PaginatedResponse<CryptoInventoryItem>> {
+  getCryptoInventory(cryptoClass: string, historical: boolean, page = 1, project: string | AbortSignal = '', scope: CryptoAssetScope | AbortSignal = {}, signal?: AbortSignal): Promise<PaginatedResponse<CryptoInventoryItem>> {
     const filter = isSignal(scope) ? {} : scope;
     return this.get(`/crypto/inventory${query({ page, page_size: 50, class: cryptoClass, historical: historical ? 'true' : undefined, project: isSignal(project) ? '' : project, ...filter })}`, isSignal(project) ? project : isSignal(scope) ? scope : signal);
   }
 
-  getCryptoPolicy(cryptoClass: string, historical: boolean, page = 1, project: string | AbortSignal = '', scope: (Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string; version?: string }) | AbortSignal = {}, signal?: AbortSignal): Promise<CryptoPolicyResponse> {
+  getCryptoPolicy(cryptoClass: string, historical: boolean, page = 1, project: string | AbortSignal = '', scope: CryptoAssetScope | AbortSignal = {}, signal?: AbortSignal): Promise<CryptoPolicyResponse> {
     const filter = isSignal(scope) ? {} : scope;
     return this.get(`/crypto/policy${query({ page, page_size: 50, class: cryptoClass, historical: historical ? 'true' : undefined, project: isSignal(project) ? '' : project, ...filter })}`, isSignal(project) ? project : isSignal(scope) ? scope : signal);
   }
@@ -420,20 +427,24 @@ export class BomhortApiClient {
     return this.get(`/crypto/summary${query({ project: scope.project, cluster: scope.cluster, namespace: scope.namespace, tag: scope.tag, version: scope.version, historical: scope.historical ? 'true' : undefined })}`, signal);
   }
 
+  getCryptoAgility(scope: (Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> & { version?: string; historical?: boolean }) = {}, signal?: AbortSignal): Promise<CryptoAgility> {
+    return this.get(`/crypto/agility${query({ project: scope.project, cluster: scope.cluster, namespace: scope.namespace, tag: scope.tag, version: scope.version, historical: scope.historical ? 'true' : undefined })}`, signal);
+  }
+
   getCryptoCertificates(project: string, historical: boolean, days = 90, page = 1, scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> | AbortSignal = {}, signal?: AbortSignal): Promise<PaginatedResponse<CryptoInventoryItem>> {
     const filter = isSignal(scope) ? {} : scope;
     return this.get(`/crypto/certificates${query({ expires_within: `${days}d`, page, page_size: 50, project, historical: historical ? 'true' : undefined, ...filter })}`, isSignal(scope) ? scope : signal);
   }
 
-  cryptoInventoryReportUrl(cryptoClass: string, historical: boolean, project = '', scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string } = {}): string {
+  cryptoInventoryReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
     return `${this.baseUrl}/reports/crypto-inventory${query({ class: cryptoClass, historical: historical ? 'true' : undefined, project, ...scope })}`;
   }
 
-  cryptoPolicyReportUrl(cryptoClass: string, historical: boolean, project = '', scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string } = {}): string {
+  cryptoPolicyReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
     return `${this.baseUrl}/reports/crypto-policy${query({ class: cryptoClass, historical: historical ? 'true' : undefined, project, ...scope })}`;
   }
 
-  cryptoMigrationReportUrl(cryptoClass: string, historical: boolean, project = '', scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & { q?: string } = {}): string {
+  cryptoMigrationReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
     return `${this.baseUrl}/reports/crypto-migration${query({ class: cryptoClass, historical: historical ? 'true' : undefined, project, ...scope })}`;
   }
 

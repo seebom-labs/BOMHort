@@ -25,7 +25,7 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
       <cdk-virtual-scroll-viewport itemSize="128" class="assets"
         [style.height.px]="(document.data.length > 4 ? 4 : document.data.length) * 128"
         aria-label="Declared cryptographic assets">
-        <article *cdkVirtualFor="let asset of document.data" class="asset">
+        <article *cdkVirtualFor="let asset of document.data" class="asset" tabindex="0">
           <div class="asset-heading">
             <strong>{{ asset.name }}</strong>
             <span class="badge" [attr.data-class]="asset.quantum_class">{{ asset.quantum_class | cryptoLabel }}</span>
@@ -40,6 +40,12 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
             <span *ngFor="let component of asset.used_by_components">{{ component.name }} ({{ component.ref }}) </span>
           </div>
           <div *ngIf="asset.used_by_refs?.length">Referenced by: {{ asset.used_by_refs!.join(', ') }}</div>
+          <div *ngFor="let suite of asset.suite_indicators">
+            Suite {{ suite.name || '(unnamed)' }}:
+            <span *ngFor="let class of suite.classes" class="badge" [attr.data-class]="class">{{ class | cryptoLabel }}</span>
+            <span *ngIf="!suite.classes.length">no recognized algorithm references</span>
+            <span *ngIf="suite.unresolved_refs"> · {{ suite.unresolved_refs }} unknown or ambiguous references</span>
+          </div>
         </article>
       </cdk-virtual-scroll-viewport>
     </ng-container>

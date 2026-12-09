@@ -37,6 +37,7 @@ type Assessment struct {
 }
 
 var identityPattern = regexp.MustCompile(`^pkg:[a-z0-9][a-z0-9.+-]*/[a-z0-9._~+/-]+$`)
+var mavenNumericVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+){1,2}$`)
 
 func Default() (*Catalog, error) { return Parse(defaultCatalog) }
 
@@ -102,6 +103,8 @@ func (c *Catalog) Match(rawPURL, packageVersion string) (Assessment, bool) {
 		result.Reason = "package and PURL versions differ"
 	case p.Type() == "apk" || p.Type() == "deb" || p.Type() == "rpm":
 		result.Reason = "distribution versions and backports require separate evidence"
+	case p.Type() == "maven" && !mavenNumericVersion.MatchString(p.Version()):
+		result.Reason = "qualified Maven versions require separate evidence"
 	default:
 		order, valid := advisory.CompareSemver(p.Version(), entry.PQCFrom)
 		if !valid {

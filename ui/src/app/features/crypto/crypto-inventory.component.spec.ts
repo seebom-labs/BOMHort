@@ -18,6 +18,7 @@ describe('CryptoInventoryComponent', () => {
     const asset = {
       name: 'RSA-2048', quantum_class: 'quantum_vulnerable', project: 'example',
       version: '1', cluster: '', namespace: '', source_file: 'cbom.json', sbom_id: 'doc', ref: 'rsa',
+      suite_indicators: [{ name: 'suite', classes: ['pqc'], unresolved_refs: 1 }],
     };
     for (const [count, height] of [[1, '160px'], [5, '480px']] as const) {
       http.expectOne(r => r.url === '/api/v1/crypto/inventory').flush({
@@ -31,6 +32,8 @@ describe('CryptoInventoryComponent', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('[aria-label="Declared cryptographic assets"]').style.height).toBe(height);
       expect(fixture.nativeElement.textContent).toContain('Quantum-vulnerable public-key');
+      expect(fixture.nativeElement.textContent).toContain('Suite suite');
+      expect(fixture.nativeElement.textContent).toContain('1 unknown or ambiguous references');
       expect(fixture.nativeElement.textContent).not.toContain('quantum_vulnerable');
       expect(fixture.nativeElement.querySelector('.asset').tabIndex).toBe(0);
       fixture.componentInstance.load(1);
@@ -77,6 +80,17 @@ describe('CryptoInventoryComponent', () => {
     const search = fixture.nativeElement.querySelector('input[name=search]') as HTMLInputElement;
     search.value = 'ML-KEM';
     search.dispatchEvent(new Event('input'));
+    for (const [name, value] of [['primitive', 'pke'], ['parameterSet', '768'], ['protocolVersion', '1.3'], ['certIssuer', 'example']]) {
+      const input = fixture.nativeElement.querySelector(`input[name=${name}]`) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    }
+    const prioritize = fixture.nativeElement.querySelector('input[name=prioritize]') as HTMLInputElement;
+    prioritize.checked = true;
+    prioritize.dispatchEvent(new Event('change'));
+    const suite = fixture.nativeElement.querySelector('select[name=suiteClass]') as HTMLSelectElement;
+    suite.value = 'hybrid';
+    suite.dispatchEvent(new Event('change'));
     for (const [name, value] of [['cluster', 'prod'], ['namespace', 'team'], ['tag', 'cncf']]) {
       const input = fixture.nativeElement.querySelector(`input[name=${name}]`) as HTMLInputElement;
       input.value = value;
@@ -93,6 +107,9 @@ describe('CryptoInventoryComponent', () => {
     expect(exportUrl.searchParams.get('namespace')).toBe('team');
     expect(exportUrl.searchParams.get('tag')).toBe('cncf');
     expect(exportUrl.searchParams.get('q')).toBe('ML-KEM');
+    expect(exportUrl.searchParams.get('parameter_set')).toBe('768');
+    expect(exportUrl.searchParams.get('sort')).toBe('references');
+    expect(exportUrl.searchParams.get('suite_class')).toBe('hybrid');
     const libraries = http.expectOne(r => r.url === '/api/v1/crypto/libraries');
     expect(libraries.request.params.get('project')).toBe('cncf/example');
     expect(libraries.request.params.get('namespace')).toBe('team');
@@ -111,6 +128,12 @@ describe('CryptoInventoryComponent', () => {
     expect(filtered.request.params.get('project')).toBe('cncf/example');
     expect(filtered.request.params.get('namespace')).toBe('team');
     expect(filtered.request.params.get('q')).toBe('ML-KEM');
+    expect(filtered.request.params.get('primitive')).toBe('pke');
+    expect(filtered.request.params.get('parameter_set')).toBe('768');
+    expect(filtered.request.params.get('protocol_version')).toBe('1.3');
+    expect(filtered.request.params.get('cert_issuer')).toBe('example');
+    expect(filtered.request.params.get('sort')).toBe('references');
+    expect(filtered.request.params.get('suite_class')).toBe('hybrid');
     filtered.flush({ data: [], total: 0, page: 2, page_size: 50 });
     const coverage = http.expectOne(r => r.url === '/api/v1/crypto/coverage');
     expect(coverage.request.params.get('historical')).toBe('true');
@@ -149,6 +172,30 @@ describe('CryptoInventoryComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('No crypto policy is configured');
     expect(fixture.nativeElement.querySelectorAll('a[download]')[2].getAttribute('href')).toBe('/api/v1/reports/crypto-policy');
+    fixture.destroy();
+    http.verify();
+  });
+
+  it('requests migration priorities across all pages by declared reference count', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CryptoInventoryComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+    }).compileComponents();
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(CryptoInventoryComponent);
+    fixture.detectChanges();
+    http.expectOne(r => r.url === '/api/v1/crypto/libraries').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/certificates').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/inventory').flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({ documents: 0, inspected: 0, with_assets: 0, without_assets: 0, uninspected: 0 });
+    fixture.componentInstance.showMigrationPriorities();
+    const request = http.expectOne(r => r.url === '/api/v1/crypto/inventory');
+    expect(request.request.params.get('class')).toBe('quantum_vulnerable');
+    expect(request.request.params.get('sort')).toBe('references');
+    request.flush({ data: [], total: 0, page: 1, page_size: 50 });
+    http.expectOne(r => r.url === '/api/v1/crypto/coverage').flush({ documents: 0, inspected: 0, with_assets: 0, without_assets: 0, uninspected: 0 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('not a deployment count');
     fixture.destroy();
     http.verify();
   });

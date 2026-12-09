@@ -24,14 +24,20 @@ func TestCryptoSummaryMatchesInventoryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	assets := []cbom.Asset{
-		{Name: "RSA", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Primitive: "signature"}}},
+		{Name: "RSA", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Primitive: "signature", CryptoFunctions: []string{"sign"}}}},
 		{Name: "SHA-256", Properties: cbom.CryptoProperties{AssetType: "algorithm"}},
-		{Name: "ML-KEM-768", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256"}}},
+		{Name: "ML-KEM-768", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256", CryptoFunctions: []string{"sign"}}}},
 		{Name: "X25519MLKEM768", Properties: cbom.CryptoProperties{AssetType: "algorithm"}},
 		{Name: "custom", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256"}}},
 		{Name: "ECDSA-secp224r1", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "secp224r1"}}},
 		{Name: "unclassified", Properties: cbom.CryptoProperties{AssetType: "certificate"}},
 		{Name: "curve-1.7", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{EllipticCurve: "nist/P-256"}}},
+		{Name: "TLS", Properties: cbom.CryptoProperties{AssetType: "protocol"}, SuiteIndicators: []cbom.SuiteIndicator{
+			{Name: "one", Classes: []cbom.QuantumClass{cbom.PostQuantum}, UnresolvedRefs: 1},
+			{Name: "two", Classes: []cbom.QuantumClass{cbom.Hybrid}},
+			{Name: "empty", Classes: []cbom.QuantumClass{}},
+		}},
+		{Name: "TLS legacy", Properties: cbom.CryptoProperties{AssetType: "protocol"}},
 	}
 	if err := c.InsertCrypto(ctx, id, now, "prod", "ns", name, assets); err != nil {
 		t.Fatal(err)
@@ -41,11 +47,19 @@ func TestCryptoSummaryMatchesInventoryIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Total != 8 || summary.QuantumVulnerable != 4 || summary.QuantumReduced != 1 || summary.PostQuantum != 1 || summary.Hybrid != 1 || summary.Unknown != 1 {
+	if summary.Total != 10 || summary.QuantumVulnerable != 4 || summary.QuantumReduced != 1 || summary.PostQuantum != 1 || summary.Hybrid != 1 || summary.Unknown != 3 {
 		t.Fatalf("summary: %+v", summary)
 	}
 	if len(summary.Primitives) != 2 || summary.Primitives[0].Primitive != "(unspecified)" || summary.Primitives[0].Count != 6 || summary.Primitives[1].Primitive != "signature" || summary.Primitives[1].Count != 1 {
 		t.Fatalf("primitives: %+v", summary.Primitives)
+	}
+	a, err := c.QueryCryptoAgility(ctx, filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Suites != 3 || a.SuitesPQC != 1 || a.SuitesHybrid != 1 || a.SuitesUnresolved != 2 || a.ProtocolsWithoutSuites != 1 ||
+		a.AlgorithmsWithoutFunction != 5 || len(a.Functions) != 1 || a.Functions[0].Function != "sign" || a.Functions[0].Algorithms != 2 {
+		t.Fatalf("agility: %+v", a)
 	}
 	for class, want := range map[string]uint64{
 		"quantum_vulnerable": summary.QuantumVulnerable, "quantum_reduced": summary.QuantumReduced,

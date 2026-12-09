@@ -27,8 +27,10 @@ type CryptoInventory struct {
 }
 
 type CryptoInventoryFilters struct {
-	Project, Version, Class, Cluster, Namespace, Tag, Search string
-	Historical                                               bool
+	Project, Version, Class, Cluster, Namespace, Tag, Search         string
+	Primitive, ParameterSet, ProtocolVersion, CertIssuer, SuiteClass string
+	Sort                                                             string
+	Historical                                                       bool
 }
 
 func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) {
@@ -48,6 +50,28 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 	if filters.Search != "" {
 		from += ` AND positionCaseInsensitiveUTF8(a.name, ?) > 0`
 		args = append(args, filters.Search)
+	}
+	for _, filter := range []struct{ path, value string }{
+		{"'algorithmProperties', 'primitive'", filters.Primitive},
+		{"'algorithmProperties', 'parameterSetIdentifier'", filters.ParameterSet},
+		{"'protocolProperties', 'version'", filters.ProtocolVersion},
+		{"'certificateProperties', 'issuerName'", filters.CertIssuer},
+	} {
+		if filter.value != "" {
+			from += ` AND positionCaseInsensitiveUTF8(JSONExtractString(a.asset_json, 'properties', ` + filter.path + `), ?) > 0`
+			args = append(args, filter.value)
+		}
+	}
+	if filters.SuiteClass != "" {
+		switch filters.SuiteClass {
+		case "quantum_vulnerable", "quantum_reduced", "pqc", "hybrid":
+			from += ` AND arrayExists(s -> has(JSONExtract(s, 'classes', 'Array(String)'), ?), JSONExtractArrayRaw(a.asset_json, 'suite_indicators'))`
+			args = append(args, filters.SuiteClass)
+		case "unresolved":
+			from += ` AND arrayExists(s -> JSONExtractInt(s, 'unresolved_refs') > 0 OR empty(JSONExtract(s, 'classes', 'Array(String)')), JSONExtractArrayRaw(a.asset_json, 'suite_indicators'))`
+		default:
+			return "", nil, fmt.Errorf("invalid suite class %q", filters.SuiteClass)
+		}
 	}
 	if filters.Class != "" {
 		kind := cbom.QuantumClass(filters.Class)
@@ -91,6 +115,13 @@ const cryptoInventorySelect = `SELECT d.project_name, d.document_version, toStri
 	d.source_file, d.cluster, d.namespace, a.asset_json`
 const cryptoInventoryOrder = ` ORDER BY d.project_name, d.document_version, d.sbom_id, a.asset_index`
 
+func cryptoOrder(filters CryptoInventoryFilters) string {
+	if filters.Sort == "references" {
+		return ` ORDER BY length(JSONExtractArrayRaw(a.asset_json, 'used_by_refs')) DESC, d.project_name, d.document_version, d.sbom_id, a.asset_index`
+	}
+	return cryptoInventoryOrder
+}
+
 func scanCryptoInventory(rows driver.Rows) (CryptoInventoryItem, error) {
 	var item CryptoInventoryItem
 	var raw string
@@ -123,7 +154,7 @@ func (c *Client) QueryCryptoInventoryFiltered(ctx context.Context, filters Crypt
 	if page == 0 || pageSize == 0 || page-1 > ^uint64(0)/pageSize {
 		return result, nil
 	}
-	rows, err := c.Conn.Query(ctx, cryptoInventorySelect+from+cryptoInventoryOrder+` LIMIT ? OFFSET ?`,
+	rows, err := c.Conn.Query(ctx, cryptoInventorySelect+from+cryptoOrder(filters)+` LIMIT ? OFFSET ?`,
 		append(args, pageSize, (page-1)*pageSize)...)
 	if err != nil {
 		return nil, fmt.Errorf("query crypto inventory: %w", err)
@@ -157,7 +188,7 @@ func (c *Client) StreamCryptoInventoryFiltered(ctx context.Context, filters Cryp
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.Conn.Query(ctx, cryptoInventorySelect+from+cryptoInventoryOrder, args...)
+	rows, err := c.Conn.Query(ctx, cryptoInventorySelect+from+cryptoOrder(filters), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query crypto inventory stream: %w", err)
 	}

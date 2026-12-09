@@ -237,6 +237,9 @@ stopped. This checks every CycloneDX document again and writes a new snapshot
 only after source verification and successful extraction; a failed document
 keeps its previous snapshot. A retry in this mode scans all documents again.
 It still does not repair historical package, vulnerability or license rows.
+Run reinspection to populate newly added per-suite algorithm indicators on
+older crypto snapshots. Indicators show only references that resolve uniquely
+within that document; they do not prove negotiated runtime algorithms.
 
 ### Repairing historical crypto assets counted as packages
 

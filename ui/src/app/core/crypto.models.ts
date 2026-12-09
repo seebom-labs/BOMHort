@@ -1,1 +1,1 @@
-export type { CryptoAsset, CryptoCoverage, CryptoDocument, CryptoInventoryItem, CryptoLibraryItem, CryptoLibrarySummaryItem, CryptoPolicyItem, CryptoPolicyResponse, CryptoProject, CryptoProjectDocument, CryptoSummary } from '@bomhort/api-client';
+export type { CryptoAgility, CryptoAsset, CryptoCoverage, CryptoDocument, CryptoHistoryRow, CryptoInventoryItem, CryptoLibraryItem, CryptoLibrarySummaryItem, CryptoPolicyItem, CryptoPolicyResponse, CryptoProject, CryptoProjectDocument, CryptoSummary } from '@bomhort/api-client';

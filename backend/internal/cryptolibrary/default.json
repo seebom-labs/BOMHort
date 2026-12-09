@@ -29,7 +29,8 @@
   {"match":"pkg:cargo/rustls","name":"rustls","provides":["cryptography"]},
   {"match":"pkg:npm/node-forge","name":"node-forge","provides":["cryptography"]},
   {"match":"pkg:npm/crypto-js","name":"CryptoJS","provides":["cryptography"]},
-  {"match":"pkg:maven/org.bouncycastle/bcprov-jdk18on","name":"Bouncy Castle","provides":["cryptography"]},
+  {"match":"pkg:maven/org.bouncycastle/bcprov-jdk18on","name":"Bouncy Castle","provides":["cryptography"],"pqc_from":"1.79","pqc_source":"https://www.bouncycastle.org/resources/latest-nist-pqc-standards-and-more-bouncy-castle-java-1-79/"},
+  {"match":"pkg:maven/org.bouncycastle/bcprov-jdk15to18","name":"Bouncy Castle","provides":["cryptography"],"pqc_from":"1.79","pqc_source":"https://www.bouncycastle.org/resources/latest-nist-pqc-standards-and-more-bouncy-castle-java-1-79/"},
   {"match":"pkg:maven/org.bouncycastle/bcpkix-jdk18on","name":"Bouncy Castle","provides":["cryptography"]},
   {"match":"pkg:maven/com.google.crypto.tink/tink","name":"Tink","provides":["cryptography"]}
 ]

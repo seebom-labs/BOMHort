@@ -84,13 +84,16 @@ func TestCryptoPolicyReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream := func(context.Context, clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+	stream := func(_ context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+		if filters.SuiteClass != "hybrid" || filters.Primitive != "sign" {
+			t.Errorf("filters: %+v", filters)
+		}
 		return &fakeCryptoRows{items: []clickhouse.CryptoInventoryItem{{
 			Project: "=project", CryptoAsset: clickhouse.CryptoAsset{Asset: cbom.Asset{Name: "RSA", Properties: cbom.CryptoProperties{AssetType: "algorithm"}}},
 		}}}, nil
 	}
 	rec := httptest.NewRecorder()
-	cryptoPolicyReportHandler(stream, rules).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/crypto-policy", nil))
+	cryptoPolicyReportHandler(stream, rules).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/crypto-policy?suite_class=hybrid&primitive=sign", nil))
 	rows, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
 	if err != nil || rec.Code != http.StatusOK || len(rows) != 2 || rows[1][0] != "'=project" || rows[1][10] != "violation" || rows[0][12] != "sunset" || rows[1][12] != "2000-01-01T00:00:00Z" {
 		t.Fatalf("status %d rows %+v error %v", rec.Code, rows, err)
