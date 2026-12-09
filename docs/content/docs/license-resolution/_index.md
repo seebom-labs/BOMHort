@@ -141,7 +141,10 @@ it off, and which test pins it.
   hide that. As a LicenseRef it is **unapproved** and can be approved by that
   exact ID.
 - **Not a license:** URLs and `NOASSERTION`/`NONE` are never turned into a
-  LicenseRef. They carry no license name.
+  LicenseRef. They carry no license name. Nor does the `sha256:<hash>` that
+  syft writes as a CycloneDX license name for a license file it could not
+  identify: the parser drops it, so a package with only that hash is
+  `NOASSERTION` (#759).
 - **Test:** `internal/license/normalize_test.go`.
 
 ### D5. Deprecated SPDX IDs map to their current form
