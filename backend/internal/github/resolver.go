@@ -224,10 +224,11 @@ func (r *Resolver) ResolveWithMetadataErr(ctx context.Context, purl string) (*Re
 		return nil, err
 	}
 	if meta != nil {
-		if metaCacheable {
+		licenseSettled := licenseCacheable || meta.SPDXID != ""
+		if metaCacheable && licenseSettled {
 			r.metadataCache.Store(key, meta)
 		}
-		if licenseCacheable || meta.SPDXID != "" {
+		if licenseSettled {
 			r.licenseCache.Store(key, meta.SPDXID) // Also populate license cache
 		}
 
@@ -238,7 +239,7 @@ func (r *Resolver) ResolveWithMetadataErr(ctx context.Context, purl string) (*Re
 			log.Printf("  GitHub license resolved: %s/%s → %s", owner, repo, meta.SPDXID)
 		}
 	} else if metaCacheable {
-		// Cache definite negative results (404/403/410) only; transient failures
+		// Cache definite negative results (404/403/410/451) only; transient failures
 		// (5xx, transport errors, decode failures) are not cached so they are retried.
 		r.metadataCache.Store(key, &RepoMetadata{Repo: key})
 	}
@@ -301,11 +302,15 @@ func (r *Resolver) MetadataCacheEntries() []*RepoMetadata {
 }
 
 // isDefiniteNegativeStatus reports HTTP statuses that mean the repository or
-// license is genuinely absent or inaccessible (after rate-limit 403s have
-// already been filtered out by isRateLimitResponse). Transient 5xx and other
-// unexpected statuses return false so they are not cached permanently.
+// license is genuinely absent or inaccessible (404, 410, 451, and plain 403
+// after rate-limit 403s have already been filtered out by isRateLimitResponse).
+// Transient 5xx and other unexpected statuses return false so they are not
+// cached permanently.
 func isDefiniteNegativeStatus(code int) bool {
-	return code == http.StatusNotFound || code == http.StatusForbidden || code == http.StatusGone
+	return code == http.StatusNotFound ||
+		code == http.StatusForbidden ||
+		code == http.StatusGone ||
+		code == http.StatusUnavailableForLegalReasons
 }
 
 func (r *Resolver) doGitHubGet(ctx context.Context, url string) (*http.Response, error) {
