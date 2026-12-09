@@ -157,6 +157,10 @@ func ReleaseMatches(p PURL, release string) bool {
 // releaseMatches reports whether a PURL's distro qualifier is compatible with
 // the release an affected entry is scoped to. A PURL without the qualifier
 // matches every release: the finding is kept rather than dropped.
+// A minor-pinned PURL (e.g. "9.2" or "12.7") matches both its exact release and
+// its major stream ("9" / "12"), whereas a major-only PURL (e.g. "centos-8")
+// matches only the major stream so EUS minor streams ("8.4", "8.6") do not
+// duplicate the same CVEs.
 func releaseMatches(p purl, release string) bool {
 	if release == "" {
 		return true
@@ -169,7 +173,7 @@ func releaseMatches(p purl, release string) bool {
 	if distro[0] < '0' || distro[0] > '9' {
 		return strings.EqualFold(distro, release)
 	}
-	return distro == release || strings.HasPrefix(distro, release+".") || strings.HasPrefix(release, distro+".")
+	return distro == release || strings.HasPrefix(distro, release+".")
 }
 
 // purlVersion returns the version of p to use for range comparisons,

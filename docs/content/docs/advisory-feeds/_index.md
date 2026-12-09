@@ -65,21 +65,29 @@ same thing: one more index on `file://` or `s3://`.
 
 ### Sync
 
-The **cve-refresher** syncs every feed into the `advisory_records` table before
-its daily OSV pass, fetching only records that are new or whose `modified`
-moved. A feed that cannot be fetched keeps the records of its last successful
-sync; the OSV pass still runs. Run it once after enabling a feed so the worker
-has records to match against:
+The **cve-refresher** writes both configured feed records and cached osv.dev
+entries into the `advisory_records` table:
+
+- **Configured feeds** sync before the daily OSV pass, fetching only records
+  that are new or whose `modified` moved. A feed that cannot be fetched keeps
+  the records of its last successful sync; the OSV pass still runs. Run it once
+  after enabling a feed so the worker has records to match against:
 
 ```bash
 make cve-refresh
 ```
 
-Records that are withdrawn are ignored. Records whose id does not match their
-file name are rejected. A record the index **no longer lists** is retired with
-a tombstone row and stops matching; if the feed publishes it again it is
-fetched again. An index that suddenly lists nothing while records are stored
-is treated as a broken feed: the sync reports an error and keeps the records.
+  Records that are withdrawn are ignored. Records whose id does not match their
+  file name are rejected. A record the index **no longer lists** is retired with
+  a tombstone row and stops matching; if the feed publishes it again it is
+  fetched again. An index that suddenly lists nothing while records are stored
+  is treated as a broken feed: the sync reports an error and keeps the records.
+
+- **osv.dev cache (`source = 'osv'`)**: the refresher stores hydrated osv.dev
+  records in `advisory_records` under `source = 'osv'` and reuses any entry
+  whose `modified` timestamp matches the batch hit, so OS advisories dropped by
+  release or version filtering are not re-fetched over HTTP on every run. Unlike
+  feed records, nothing retires or deletes these `osv` cache rows.
 
 ### Verdicts on findings already stored
 
