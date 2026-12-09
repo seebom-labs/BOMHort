@@ -22,7 +22,7 @@ identifiability requirements:
 <!-- quality-weights:start -->
 | Criterion | Points | Evaluation Rule |
 |-----------|--------|-----------------|
-| Root Component | 5 | Root component identifier is designated |
+| Root Component | 5 | The document names the component it describes (SPDX root package, CycloneDX `metadata.component`) |
 | Author & Tooling | 10 | Creator tools or document authors are declared |
 | Timestamp Freshness | 10 | Creation date is non-zero, not in the future, and not stale |
 | Supplier Identity | 10 | Component or product supplier organization is provided |

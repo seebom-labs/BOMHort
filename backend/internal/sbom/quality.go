@@ -58,7 +58,8 @@ func EvaluateQualityAt(sbom *models.SBOM, pkgs *models.SBOMPackages, now time.Ti
 	var flags []string
 
 	// 1. Root Component (5 points)
-	hasRoot := (pkgs != nil && (len(pkgs.RootIndices) > 0 || len(pkgs.DirectIndices) > 0)) || (sbom != nil && sbom.RootPURL != "")
+	hasRoot := (pkgs != nil && (len(pkgs.RootIndices) > 0 || len(pkgs.DirectIndices) > 0)) ||
+		(sbom != nil && (sbom.RootPURL != "" || sbom.DescribedComponent))
 	if hasRoot {
 		score += 5
 	} else {
@@ -159,9 +160,11 @@ func EvaluateQualityAt(sbom *models.SBOM, pkgs *models.SBOMPackages, now time.Ti
 
 	// 8. Dependency Graph / Relationships (15 points)
 	// Single-package SBOMs describing just the root need no external edges.
+	// CycloneDX edges from metadata.component have no package index for
+	// their source; the parser records their targets as DirectIndices.
 	if pkgCount <= 1 {
 		score += 15
-	} else if pkgs != nil && len(pkgs.RelTypes) > 0 {
+	} else if pkgs != nil && (len(pkgs.RelTypes) > 0 || len(pkgs.DirectIndices) > 0) {
 		score += 15
 	} else {
 		flags = append(flags, FlagNoDependencyGraph)
@@ -183,6 +186,7 @@ func EvaluateQualityAt(sbom *models.SBOM, pkgs *models.SBOMPackages, now time.Ti
 			score += 15
 		} else if licPct >= 50 {
 			score += 10
+			flags = append(flags, FlagLowLicenseCoverage)
 		} else if licPct > 0 {
 			score += 5
 			flags = append(flags, FlagLowLicenseCoverage)
