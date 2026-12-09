@@ -29,3 +29,20 @@ CREATE TABLE IF NOT EXISTS kev_catalog
     fetched_at           DateTime               DEFAULT now()
 ) ENGINE = ReplacingMergeTree(fetched_at)
 ORDER BY (source, cve_id);
+
+-- Latest sync status per KEV source (#410). Recorded on every sync attempt
+-- (including unchanged checks, failures, and SKIP_KEV=true runs) so
+-- monitoring and alert rules can distinguish "no finding is on KEV" from
+-- "KEV catalogue is missing, disabled, or failing to refresh".
+CREATE TABLE IF NOT EXISTS kev_sync_status
+(
+    source          LowCardinality(String),
+    status          LowCardinality(String),
+    catalog_version String   DEFAULT '',
+    date_released   String   DEFAULT '',
+    entry_count     UInt64   DEFAULT 0,
+    last_attempt_at DateTime,
+    last_success_at DateTime DEFAULT toDateTime(0),
+    last_error      String   DEFAULT ''
+) ENGINE = ReplacingMergeTree(last_attempt_at)
+ORDER BY source;

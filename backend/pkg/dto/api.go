@@ -253,6 +253,27 @@ type VulnerabilityListItem struct {
 	KEVSources        []string `json:"kev_sources,omitempty"`
 }
 
+// KEVSourceStatus reports the loaded snapshot metadata and latest sync
+// attempt for one KEV catalogue source (#410).
+type KEVSourceStatus struct {
+	Source         string `json:"source"`
+	State          string `json:"state"`
+	CatalogVersion string `json:"catalog_version,omitempty"`
+	DateReleased   string `json:"date_released,omitempty"`
+	EntryCount     uint64 `json:"entry_count"`
+	LastAttemptAt  string `json:"last_attempt_at,omitempty"`
+	LastSuccessAt  string `json:"last_success_at,omitempty"`
+	LastResult     string `json:"last_result,omitempty"`
+	LastError      string `json:"last_error,omitempty"`
+}
+
+// KEVStatusResponse is returned by GET /api/v1/kev/status (#410).
+type KEVStatusResponse struct {
+	Enabled bool              `json:"enabled"`
+	State   string            `json:"state"`
+	Sources []KEVSourceStatus `json:"sources"`
+}
+
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).
 type ReachabilitySummary struct {
 	SBOMID        string `json:"sbom_id"`

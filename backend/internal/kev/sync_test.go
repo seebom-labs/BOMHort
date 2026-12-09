@@ -28,11 +28,12 @@ const testFeedJSON = `{
 }`
 
 type memStore struct {
-	meta    SnapshotMeta
-	metaErr error
-	insErr  error
-	rows    []Row
-	inserts int
+	meta     SnapshotMeta
+	metaErr  error
+	insErr   error
+	rows     []Row
+	inserts  int
+	statuses []SyncStatus
 }
 
 func (m *memStore) LatestKEVMeta(_ context.Context, _ string) (SnapshotMeta, error) {
@@ -45,6 +46,11 @@ func (m *memStore) InsertKEVEntries(_ context.Context, rows []Row) error {
 	}
 	m.inserts++
 	m.rows = append([]Row(nil), rows...)
+	return nil
+}
+
+func (m *memStore) RecordKEVSyncStatus(_ context.Context, s SyncStatus) error {
+	m.statuses = append(m.statuses, s)
 	return nil
 }
 
@@ -68,15 +74,26 @@ func TestSyncCISA_InsertsAndSkipsUnchanged(t *testing.T) {
 	if !store.rows[0].FetchedAt.Equal(now.Truncate(time.Second)) {
 		t.Errorf("FetchedAt = %v, want %v", store.rows[0].FetchedAt, now.Truncate(time.Second))
 	}
+	if got := store.statuses[len(store.statuses)-1]; got.Status != SyncResultLoaded || got.EntryCount != 1 || got.LastSuccessAt.IsZero() {
+		t.Errorf("first status = %+v, want loaded", got)
+	}
 
-	// Same catalogVersion + dateReleased -> skip.
-	store.meta = SnapshotMeta{CatalogVersion: "2026.12.01", DateReleased: "2026-12-01T12:00:00Z"}
+	// Same catalogVersion + dateReleased -> skip entries insert, but record unchanged status check.
+	store.meta = SnapshotMeta{
+		CatalogVersion: "2026.12.01",
+		DateReleased:   "2026-12-01T12:00:00Z",
+		EntryCount:     1,
+		LastSuccessAt:  now.Truncate(time.Second),
+	}
 	res, err = SyncCISA(context.Background(), store, staticFetcher(testFeedJSON), DefaultFeedURL, now.Add(time.Hour))
 	if err != nil {
 		t.Fatalf("second SyncCISA failed: %v", err)
 	}
 	if !res.Skipped || store.inserts != 1 {
 		t.Fatalf("second sync = %+v (inserts=%d), want skipped", res, store.inserts)
+	}
+	if got := store.statuses[len(store.statuses)-1]; got.Status != SyncResultUnchanged || !got.LastSuccessAt.Equal(now.Add(time.Hour).Truncate(time.Second)) {
+		t.Errorf("second status = %+v, want unchanged with updated LastSuccessAt", got)
 	}
 
 	// Same catalogVersion, newer dateReleased (same-day CISA re-publish) -> insert.
@@ -91,14 +108,31 @@ func TestSyncCISA_InsertsAndSkipsUnchanged(t *testing.T) {
 }
 
 func TestSyncCISA_ErrorsDoNotInsert(t *testing.T) {
-	store := &memStore{}
-	now := time.Now().UTC()
+	store := &memStore{
+		meta: SnapshotMeta{
+			CatalogVersion: "2026.11.01",
+			DateReleased:   "2026-11-01T12:00:00Z",
+			EntryCount:     5,
+			LastSuccessAt:  time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC),
+		},
+	}
+	now := time.Now().UTC().Truncate(time.Second)
 
 	if _, err := SyncCISA(context.Background(), store, staticFetcher(`{"vulnerabilities":[]}`), DefaultFeedURL, now); err == nil {
 		t.Fatal("expected error on empty feed")
 	}
 	if store.inserts != 0 {
 		t.Errorf("expected 0 inserts on empty feed, got %d", store.inserts)
+	}
+	if len(store.statuses) != 1 || store.statuses[0].Status != SyncResultFailed || store.statuses[0].CatalogVersion != "2026.11.01" || store.statuses[0].LastError == "" {
+		t.Errorf("expected failed status preserving previous metadata, got %+v", store.statuses)
+	}
+
+	if err := RecordSkipped(context.Background(), store, SourceCISA, now.Add(time.Minute)); err != nil {
+		t.Fatalf("RecordSkipped failed: %v", err)
+	}
+	if got := store.statuses[len(store.statuses)-1]; got.Status != SyncResultSkipped || got.EntryCount != 5 {
+		t.Errorf("skipped status = %+v, want skipped with EntryCount=5", got)
 	}
 
 	store.metaErr = errors.New("db down")

@@ -473,6 +473,26 @@ export interface ImageDetail {
   page_size: number;
 }
 
+/** Per-source CISA KEV catalogue sync status (#410). */
+export interface KEVSourceStatus {
+  source: string;
+  state: 'ok' | 'sync_failed' | 'missing' | 'disabled' | string;
+  catalog_version?: string;
+  date_released?: string;
+  entry_count: number;
+  last_attempt_at?: string;
+  last_success_at?: string;
+  last_result?: 'loaded' | 'unchanged' | 'failed' | 'skipped' | string;
+  last_error?: string;
+}
+
+/** Returned by GET /api/v1/kev/status (#410). */
+export interface KEVStatusResponse {
+  enabled: boolean;
+  state: 'ok' | 'sync_failed' | 'missing' | 'disabled' | string;
+  sources: KEVSourceStatus[];
+}
+
 /** ReachabilitySummary is returned by POST /api/v1/sboms/{id}/evidence (#535). */
 export interface ReachabilitySummary {
   sbom_id: string;

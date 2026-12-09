@@ -74,14 +74,43 @@ func TestKEVCatalogOnFindingsSeeded(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = c.Conn.Exec(ctx, "ALTER TABLE kev_catalog DELETE WHERE source = ? SETTINGS mutations_sync = 1", source)
+		_ = c.Conn.Exec(ctx, "ALTER TABLE kev_sync_status DELETE WHERE source = ? SETTINGS mutations_sync = 1", source)
 	})
 
 	meta, err := c.LatestKEVMeta(ctx, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.CatalogVersion != "2024.05.02" || meta.DateReleased != "2024-05-02T12:00:00Z" {
-		t.Errorf("LatestKEVMeta = %+v, want 2024.05.02 / 2024-05-02T12:00:00Z", meta)
+	if meta.CatalogVersion != "2024.05.02" || meta.DateReleased != "2024-05-02T12:00:00Z" || meta.EntryCount != 1 {
+		t.Errorf("LatestKEVMeta = %+v, want 2024.05.02 / 2024-05-02T12:00:00Z / count=1", meta)
+	}
+
+	if err := c.RecordKEVSyncStatus(ctx, kev.SyncStatus{
+		Source:         source,
+		Status:         kev.SyncResultLoaded,
+		CatalogVersion: "2024.05.02",
+		DateReleased:   "2024-05-02T12:00:00Z",
+		EntryCount:     1,
+		LastAttemptAt:  now,
+		LastSuccessAt:  now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	statusResp, err := c.QueryKEVStatus(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundSource bool
+	for _, s := range statusResp.Sources {
+		if s.Source == source {
+			foundSource = true
+			if s.State != "ok" || s.CatalogVersion != "2024.05.02" || s.EntryCount != 1 || s.LastResult != kev.SyncResultLoaded {
+				t.Errorf("QueryKEVStatus source = %+v, want state=ok loaded v2024.05.02", s)
+			}
+		}
+	}
+	if !foundSource {
+		t.Errorf("QueryKEVStatus missing source %s in %+v", source, statusResp.Sources)
 	}
 
 	// Per-SBOM listing: KEV finding (matched via alias) is sorted before newer non-KEV HIGH finding.

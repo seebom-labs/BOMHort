@@ -373,6 +373,22 @@ func parseVulnSort(raw string) (string, bool) {
 
 const invalidKEVMsg = "Invalid kev (expected true or false)"
 
+type kevStatusQuerier interface {
+	QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStatusResponse, error)
+}
+
+func kevStatusHandler(enabled bool, q kevStatusQuerier) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, err := q.QueryKEVStatus(r.Context(), enabled)
+		if err != nil {
+			log.Printf("ERROR: KEV status: %v", err)
+			writeError(w, http.StatusInternalServerError, "Failed to query KEV status")
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
 func parseKEV(raw string) (bool, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "false":
