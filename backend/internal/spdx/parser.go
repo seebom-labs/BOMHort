@@ -618,7 +618,7 @@ func rankedRoots(doc *SPDXDocument) []*SPDXPackage {
 // the first "-" or "+", then a release above its pre-release. A version
 // without a number ("stable", "NOASSERTION") sorts below every numbered one.
 func compareRootVersions(a, b string) int {
-	if c := slices.Compare(versionNumbers(a), versionNumbers(b)); c != 0 {
+	if c := slices.Compare(rootVersionNumbers(a), rootVersionNumbers(b)); c != 0 {
 		return c
 	}
 	aRelease, bRelease := !strings.Contains(a, "-"), !strings.Contains(b, "-")
@@ -631,13 +631,13 @@ func compareRootVersions(a, b string) int {
 	return -1
 }
 
-var versionNumberRe = regexp.MustCompile(`\d+`)
+var rootVersionRe = regexp.MustCompile(`\d+`)
 
-func versionNumbers(v string) []uint64 {
+func rootVersionNumbers(v string) []uint64 {
 	if i := strings.IndexAny(v, "-+"); i >= 0 {
 		v = v[:i]
 	}
-	runs := versionNumberRe.FindAllString(v, -1)
+	runs := rootVersionRe.FindAllString(v, -1)
 	out := make([]uint64, len(runs))
 	for i, r := range runs {
 		out[i], _ = strconv.ParseUint(r, 10, 64)
