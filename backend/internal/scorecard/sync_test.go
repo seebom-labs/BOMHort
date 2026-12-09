@@ -14,6 +14,8 @@ type fakeStore struct {
 	fetchedAt map[string]time.Time
 	inserted  [][]Result
 	insertErr error
+	// insertCtxErrs records ctx.Err() of every insert call.
+	insertCtxErrs []error
 }
 
 func (s *fakeStore) ScorecardRepos(context.Context) ([]string, error) { return s.repos, nil }
@@ -22,7 +24,8 @@ func (s *fakeStore) ScorecardFetchedAt(context.Context) (map[string]time.Time, e
 	return s.fetchedAt, nil
 }
 
-func (s *fakeStore) InsertScorecardResults(_ context.Context, rows []Result) error {
+func (s *fakeStore) InsertScorecardResults(ctx context.Context, rows []Result) error {
+	s.insertCtxErrs = append(s.insertCtxErrs, ctx.Err())
 	if s.insertErr != nil {
 		return s.insertErr
 	}
@@ -146,6 +149,49 @@ func TestSyncErrors(t *testing.T) {
 		t.Errorf("fetch error = %v, want %v", err, context.Canceled)
 	}
 	if len(store.inserted) != 0 {
-		t.Errorf("stored %d batches after a cancelled fetch", len(store.inserted))
+		t.Errorf("stored %d batches after a failed fetch", len(store.inserted))
+	}
+}
+
+// timeUpFetcher answers some repositories, then ends the run's context, as
+// the refresher's time limit does mid-fetch, and returns the context's error
+// with the answers so far (as Client.Fetch does).
+type timeUpFetcher struct {
+	answers map[string]Result
+	cancel  context.CancelFunc
+}
+
+func (f *timeUpFetcher) Fetch(ctx context.Context, _ []string, _ time.Time) (map[string]Result, error) {
+	f.cancel()
+	return f.answers, ctx.Err()
+}
+
+func TestSyncStoresWhatWasFetchedWhenTimeIsUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &fakeStore{repos: []string{"a/one", "a/three", "a/two"}, fetchedAt: map[string]time.Time{}}
+	fetch := &timeUpFetcher{cancel: cancel, answers: map[string]Result{
+		"a/one": {Repo: "a/one", Status: StatusOK, Score: 7, FetchedAt: testNow},
+		"a/two": {Repo: "a/two", Status: StatusNotFound, FetchedAt: testNow},
+	}}
+
+	rep, err := Sync(ctx, store, fetch, testNow)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the run's context error", err)
+	}
+	if rep.Due != 3 || rep.Found != 1 || rep.NotFound != 1 || rep.Failed != 1 {
+		t.Errorf("report = %+v, want 3 due, 1 found, 1 not found, 1 failed", rep)
+	}
+	var repos []string
+	for _, r := range store.stored() {
+		repos = append(repos, r.Repo)
+	}
+	if !slices.Equal(repos, []string{"a/one", "a/two"}) {
+		t.Errorf("stored %v, want the two answers fetched before the time was up", repos)
+	}
+	for i, ctxErr := range store.insertCtxErrs {
+		if ctxErr != nil {
+			t.Errorf("insert %d ran on an ended context: %v", i, ctxErr)
+		}
 	}
 }

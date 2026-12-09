@@ -1292,7 +1292,7 @@ The data lives in `exploit_refs` (migration `033`). Findings are matched against
 
 The refresher maps every `golang` and `github` package of the corpus to its GitHub repository, with the mapping the archived-repo report uses, and fetches each repository's [OpenSSF Scorecard](https://scorecard.dev/): a 0-10 score and the individual checks (branch protection, code review, maintenance, signed releases, …). The package detail page shows it; the API is `GET /api/v1/packages/scorecard`.
 
-deps.dev is asked first, 100 repositories per call, and `api.scorecard.dev` only for the repositories deps.dev has no Scorecard for. A result is fetched again once it is older than seven days, Scorecard's own cadence, at most 5,000 repositories per run and for at most 15 minutes, longest-ago first. A lookup that fails (network error, `429`, `5xx`) stores nothing and is retried on the next run; only a definite "no Scorecard" from both sources is recorded as `not-found`. A failure never stops the CVE refresh.
+deps.dev is asked first, 100 repositories per call, and `api.scorecard.dev` only for the repositories deps.dev has no Scorecard for. A result is fetched again once it is older than seven days, Scorecard's own cadence, at most 5,000 repositories per run and for at most 15 minutes, longest-ago first. When the 15 minutes run out, the answers fetched so far are stored and the rest follow on the next run. A lookup that fails (network error, `429`, `5xx`) stores nothing and is retried on the next run; only a definite "no Scorecard" from both sources is recorded as `not-found`. A failure never stops the CVE refresh.
 
 ```yaml
 cveRefresher:
