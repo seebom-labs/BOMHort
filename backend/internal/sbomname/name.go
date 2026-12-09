@@ -62,12 +62,20 @@ type document struct {
 	Predicate     json.RawMessage `json:"predicate"`
 }
 
-// Resolve returns an existing usable name verbatim. Only unusable names trigger
+// Resolve returns an existing usable name verbatim, except that an absolute
+// path is cut to its last segment. Only unusable names trigger
 // an additional metadata pass: a unique described root + version, then a source
 // label, and finally "Unnamed SBOM". CycloneDX's serial-number fallback is retained.
 // Original names remain in the source document and are logged with the resolution;
 // no schema change or mutation of the input bytes is required.
 func Resolve(data []byte, original, source string) (string, error) {
+	// "syft /abs/path" names the document after the scanned directory. Keep its
+	// last segment: the full path exposes the producer's file system.
+	if base, ok := absoluteBase(original); ok && base != "/" && !NeedsFallback(base) {
+		log.Printf("SBOM document name fallback: source=%q original=%q resolved=%q reason=path-base",
+			abbreviate(sourceName(source)), abbreviate(original), abbreviate(base))
+		return base, nil
+	}
 	if !NeedsFallback(original) {
 		return original, nil
 	}
@@ -112,6 +120,16 @@ func Resolve(data []byte, original, source string) (string, error) {
 	log.Printf("SBOM document name fallback: source=%q original=%q resolved=%q reason=%s",
 		abbreviate(sourceName(source)), abbreviate(original), abbreviate(name), reason)
 	return name, nil
+}
+
+// absoluteBase returns the last segment of an absolute Unix or Windows path,
+// and false for any other name.
+func absoluteBase(name string) (string, bool) {
+	normalized := strings.ReplaceAll(strings.TrimSpace(name), `\`, "/")
+	if !strings.HasPrefix(normalized, "/") && (len(normalized) < 3 || normalized[1:3] != ":/") {
+		return "", false
+	}
+	return path.Base(normalized), true
 }
 
 func describedRoot(doc document) *component {

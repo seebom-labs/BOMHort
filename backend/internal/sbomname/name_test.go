@@ -141,3 +141,28 @@ func TestResolutionLogPreservesOriginalWithoutSourceSecrets(t *testing.T) {
 		t.Fatalf("source credentials leaked: %s", text)
 	}
 }
+
+// "syft /abs/path/to/project" writes the full path as the document name. The
+// list must not show the producer's file system, so only the last segment is kept.
+func TestResolveAbsolutePath(t *testing.T) {
+	for _, tt := range []struct{ name, original, want string }{
+		{"unix", "/Users/someone/project", "project"},
+		{"trailing slash", "/home/build/widget/", "widget"},
+		{"cyclonedx with version", "/home/build/widget 1.2.0", "widget 1.2.0"},
+		{"windows", `C:\Users\someone\project`, "project"},
+		{"windows forward slashes", "C:/src/project", "project"},
+		{"relative path kept", "org/project", "org/project"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Resolve([]byte("{}"), tt.original, "uploads/fallback.spdx.json")
+			if err != nil || got != tt.want {
+				t.Fatalf("Resolve(%q) = %q, %v; want %q", tt.original, got, err, tt.want)
+			}
+		})
+	}
+	// A temporary directory still falls back to the source label.
+	got, err := Resolve([]byte(`{"spdxVersion":"SPDX-2.3"}`), "/tmp/tmp.ABC123xyz", "uploads/widget.spdx.json")
+	if err != nil || got != "widget" {
+		t.Fatalf("temporary directory: got %q, %v; want %q", got, err, "widget")
+	}
+}
