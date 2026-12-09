@@ -19,6 +19,8 @@ const (
 	DefaultBaseURL = "https://api.osv.dev"
 	// BatchEndpoint is the batch query endpoint.
 	BatchEndpoint = "/v1/querybatch"
+	// maxBatchSize is the maximum number of queries per /v1/querybatch request.
+	maxBatchSize = 1000
 	// maxRetries is the maximum number of retries for transient errors.
 	maxRetries = 5
 	// baseBackoff is the initial backoff duration.
@@ -228,6 +230,28 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 		return &BatchResponse{Results: make([]QueryResult, len(purls))}, nil
 	}
 
+	results := make([]QueryResult, len(purls))
+	for start := 0; start < len(queries); start += maxBatchSize {
+		end := start + maxBatchSize
+		if end > len(queries) {
+			end = len(queries)
+		}
+		chunkResp, err := c.queryBatchChunk(ctx, queries[start:end])
+		if err != nil {
+			return nil, err
+		}
+		for i, qr := range chunkResp.Results {
+			if start+i >= end {
+				break
+			}
+			results[nonEmptyIndices[start+i]] = qr
+		}
+	}
+
+	return &BatchResponse{Results: results}, nil
+}
+
+func (c *Client) queryBatchChunk(ctx context.Context, queries []BatchQuery) (*BatchResponse, error) {
 	req := BatchRequest{Queries: queries}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -279,20 +303,7 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 				return nil, fmt.Errorf("failed to decode OSV response: %w", decErr)
 			}
 			resp.Body.Close()
-
-			if len(nonEmptyIndices) == len(purls) {
-				return &batchResp, nil
-			}
-
-			// Map query results back to original positional indices so that
-			// the returned Results slice maintains 1:1 positional alignment with purls.
-			results := make([]QueryResult, len(purls))
-			for i, qr := range batchResp.Results {
-				if i < len(nonEmptyIndices) {
-					results[nonEmptyIndices[i]] = qr
-				}
-			}
-			return &BatchResponse{Results: results}, nil
+			return &batchResp, nil
 		}
 
 		respBody, _ := io.ReadAll(resp.Body)
