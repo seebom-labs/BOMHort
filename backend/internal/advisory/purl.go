@@ -33,7 +33,7 @@ func ParsePURL(s string) (PURL, bool) {
 
 // AffectedKey returns the package key ("type/namespace/name") an affected
 // entry describes, and the distro release its ecosystem names ("3.18" for
-// "Alpine:v3.18"), if any.
+// "Alpine:v3.18", "22.04" for "Ubuntu:22.04:LTS"), if any.
 func AffectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 	return affectedKey(pkgPURL, ecosystem, name)
 }
@@ -114,10 +114,10 @@ var ecosystemPURL = map[string]string{
 
 // affectedKey returns the package key ("type/namespace/name") an affected
 // entry describes, and the distro release its ecosystem names ("3.18" for
-// "Alpine:v3.18"), if any.
+// "Alpine:v3.18", "22.04" for "Ubuntu:22.04:LTS"), if any.
 func affectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 	eco, rel, _ := strings.Cut(ecosystem, ":")
-	release = strings.TrimPrefix(strings.TrimSpace(rel), "v")
+	release = normalizeRelease(rel)
 	if p, ok := parsePURL(pkgPURL); ok {
 		return p.key, release
 	}
@@ -130,6 +130,18 @@ func affectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 		n = strings.Replace(n, ":", "/", 1)
 	}
 	return prefix + "/" + n, release
+}
+
+// normalizeRelease strips a leading "v" ("v3.18" -> "3.18") and OSV's
+// trailing ":LTS" tag ("22.04:LTS" -> "22.04"), while preserving stream
+// prefixes ("Pro:22.04:LTS" -> "Pro:22.04") so Ubuntu Pro/FIPS entries do
+// not match plain Ubuntu PURLs.
+func normalizeRelease(rel string) string {
+	rel = strings.TrimPrefix(strings.TrimSpace(rel), "v")
+	if len(rel) > 4 && strings.EqualFold(rel[len(rel)-4:], ":lts") {
+		rel = strings.TrimSpace(rel[:len(rel)-4])
+	}
+	return rel
 }
 
 // ReleaseMatches reports whether a PURL's distro qualifier is compatible with

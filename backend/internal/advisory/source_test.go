@@ -95,6 +95,11 @@ func TestParsePURLAndKeys(t *testing.T) {
 		{"pkg:apk/wolfi/curl", "Wolfi", "curl", "apk/wolfi/curl", ""},
 		{"", "Alpine:v3.18", "zlib", "apk/alpine/zlib", "3.18"},
 		{"", "Debian:12", "openssl", "deb/debian/openssl", "12"},
+		{"pkg:deb/ubuntu/openssl?arch=source&distro=jammy", "Ubuntu:22.04:LTS", "openssl", "deb/ubuntu/openssl", "22.04"},
+		{"", "Ubuntu:24.04:lts", "curl", "deb/ubuntu/curl", "24.04"},
+		{"", "Ubuntu:23.10", "curl", "deb/ubuntu/curl", "23.10"},
+		{"pkg:deb/ubuntu/nodejs?arch=source&distro=esm-apps%2Fjammy", "Ubuntu:Pro:22.04:LTS", "nodejs", "deb/ubuntu/nodejs", "Pro:22.04"},
+		{"", "Ubuntu::LTS", "openssl", "deb/ubuntu/openssl", ":LTS"},
 		{"", "Maven", "org.apache:commons", "maven/org.apache/commons", ""},
 		{"", "SomethingNew", "x", "", ""},
 	} {
