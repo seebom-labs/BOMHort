@@ -73,3 +73,13 @@ patch_api.py
 # which cross-checks each examples/*/README.md against what git tracks.
 examples/**/*.spdx.json
 examples/**/*.cdx.json
+
+# Test fixtures, for the same reason. Parser tests read real scanner output
+# (syft, trivy, waybill) of real images, so the fixtures name real, outdated
+# packages. They are test inputs, not dependencies. A new fixture needs
+# `git add -f` too. Forgetting it fails in CI: CI checks out only tracked files,
+# so the test that reads the fixture cannot find it. Locally the test still
+# passes, because the file is on disk. `git add -A` and `git add .` skip the
+# fixture without a word.
+backend/**/testdata/**/*.spdx.json
+backend/**/testdata/**/*.cdx.json

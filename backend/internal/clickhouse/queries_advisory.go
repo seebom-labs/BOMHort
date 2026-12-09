@@ -119,6 +119,9 @@ type StoredFindingRow struct {
 	AdvisoryStatus  string
 	SourceFile      string
 	Severity        string
+	CVSSScore       float32
+	CVSSVector      string
+	CVSSVersion     string
 	Summary         string
 	FixedVersion    string
 	DependencyDepth uint16
@@ -165,7 +168,7 @@ func (c *Client) QueryFindingsUnderPrefixes(ctx context.Context, prefixes []stri
 func (c *Client) QueryFindingsByAdvisorySource(ctx context.Context, source string) ([]StoredFindingRow, error) {
 	rows, err := c.Conn.Query(ctx, `
 		SELECT sbom_id, purl, vuln_id, aliases, advisory_source, advisory_status,
-			source_file, severity, summary, fixed_version, dependency_depth, image_digest,
+			source_file, severity, cvss_score, cvss_vector, cvss_version, summary, fixed_version, dependency_depth, image_digest,
 			cluster, namespace, project
 		FROM vulnerabilities FINAL
 		WHERE advisory_source = ?
@@ -178,7 +181,7 @@ func (c *Client) QueryFindingsByAdvisorySource(ctx context.Context, source strin
 	for rows.Next() {
 		var r StoredFindingRow
 		if err := rows.Scan(&r.SBOMID, &r.PURL, &r.VulnID, &r.Aliases, &r.AdvisorySource, &r.AdvisoryStatus,
-			&r.SourceFile, &r.Severity, &r.Summary, &r.FixedVersion, &r.DependencyDepth, &r.ImageDigest,
+			&r.SourceFile, &r.Severity, &r.CVSSScore, &r.CVSSVector, &r.CVSSVersion, &r.Summary, &r.FixedVersion, &r.DependencyDepth, &r.ImageDigest,
 			&r.Cluster, &r.Namespace, &r.Project); err != nil {
 			return nil, fmt.Errorf("failed to scan stored finding: %w", err)
 		}
