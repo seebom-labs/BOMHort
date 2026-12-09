@@ -25,7 +25,9 @@ func TestNeedsFallback(t *testing.T) {
 func TestResolveSyftCurrentDirectory(t *testing.T) {
 	for _, tt := range []struct{ name, data, source, want string }{
 		{"spdx", `{"spdxVersion":"SPDX-2.3","name":".","documentDescribes":["SPDXRef-DocumentRoot-Directory-."],"packages":[{"SPDXID":"SPDXRef-DocumentRoot-Directory-.","name":"."}]}`, "s3://bucket/team/widget/v1/widget.spdx.json", "team/widget/v1/widget"},
-		{"cyclonedx", `{"bomFormat":"CycloneDX","metadata":{"component":{"name":".","type":"file"}}}`, "uploads/widget.cdx.json", "widget"},
+		// syft writes a serialNumber, which Resolve prefers to the source label.
+		{"cyclonedx", `{"bomFormat":"CycloneDX","serialNumber":"urn:uuid:8d602faa-5398-4dc4-a967-3bed15506dec","metadata":{"component":{"name":".","type":"file"}}}`, "uploads/widget.cdx.json", "urn:uuid:8d602faa-5398-4dc4-a967-3bed15506dec"},
+		{"cyclonedx without serial", `{"bomFormat":"CycloneDX","metadata":{"component":{"name":".","type":"file"}}}`, "uploads/widget.cdx.json", "widget"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := Resolve([]byte(tt.data), ".", tt.source)
