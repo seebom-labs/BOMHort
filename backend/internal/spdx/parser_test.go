@@ -1,6 +1,7 @@
 package spdx
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -417,4 +418,52 @@ func TestParse_DocumentVersion(t *testing.T) {
 			t.Errorf("expected empty document version, got %q", result.SBOM.DocumentVersion)
 		}
 	})
+}
+
+// TestParse_DocumentVersionSeveralRoots covers monorepo SBOMs such as the
+// mikebom documents in the CNCF project-sboms bucket, which describe the
+// product next to its test crates and tools, often with placeholder versions.
+func TestParse_DocumentVersionSeveralRoots(t *testing.T) {
+	cases := []struct {
+		name     string
+		versions []string
+		want     string
+	}{
+		{"placeholders state no version", []string{"0.0.0", "v0.0.0-unknown", "0.0.0-unknown"}, ""},
+		{"highest root wins over document order", []string{"0.1.0", "v0.0.0-unknown", "v3.13.0"}, "v3.13.0"},
+		{"numeric, not lexical order", []string{"0.10.0", "0.15.0", "0.0.0"}, "0.15.0"},
+		{"release above its pre-release", []string{"2.0.0-rc.1", "2.0.0"}, "2.0.0"},
+		{"equal versions keep document order", []string{"v1.2.0", "1.2.0"}, "v1.2.0"},
+		{"go pseudo-version is a version", []string{"v0.0.0-20240101120000-abcdef123456"}, "v0.0.0-20240101120000-abcdef123456"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			result, err := Parse(strings.NewReader(describedRootsDoc(c.versions...)), "monorepo.spdx.json", "h4")
+			if err != nil {
+				t.Fatalf("Parse() returned error: %v", err)
+			}
+			if result.SBOM.DocumentVersion != c.want {
+				t.Errorf("roots %v: document version %q, want %q", c.versions, result.SBOM.DocumentVersion, c.want)
+			}
+		})
+	}
+}
+
+// describedRootsDoc builds an SPDX document that DESCRIBES one package per
+// version, in the given order.
+func describedRootsDoc(versions ...string) string {
+	var pkgs, rels []string
+	for i, v := range versions {
+		pkgs = append(pkgs, fmt.Sprintf(`{"SPDXID": "SPDXRef-R%d", "name": "r%d", "versionInfo": %q}`, i, i, v))
+		rels = append(rels, fmt.Sprintf(`{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-R%d"}`, i))
+	}
+	return fmt.Sprintf(`{
+		"spdxVersion": "SPDX-2.3",
+		"SPDXID": "SPDXRef-DOCUMENT",
+		"name": "monorepo",
+		"documentNamespace": "https://example.com/monorepo",
+		"creationInfo": {"created": "2025-01-15T10:00:00Z", "creators": ["Tool: t"]},
+		"packages": [%s],
+		"relationships": [%s]
+	}`, strings.Join(pkgs, ", "), strings.Join(rels, ", "))
 }
