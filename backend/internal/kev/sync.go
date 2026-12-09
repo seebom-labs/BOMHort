@@ -106,12 +106,35 @@ type Row struct {
 type SnapshotMeta struct {
 	CatalogVersion string
 	DateReleased   string
+	EntryCount     uint64
+	LastSuccessAt  time.Time
 }
 
-// Store persists KEV catalogue snapshots.
+// SyncResult values persisted in kev_sync_status.status.
+const (
+	SyncResultLoaded    = "loaded"
+	SyncResultUnchanged = "unchanged"
+	SyncResultFailed    = "failed"
+	SyncResultSkipped   = "skipped"
+)
+
+// SyncStatus records the outcome of one KEV sync attempt for a source.
+type SyncStatus struct {
+	Source         string
+	Status         string
+	CatalogVersion string
+	DateReleased   string
+	EntryCount     uint64
+	LastAttemptAt  time.Time
+	LastSuccessAt  time.Time
+	LastError      string
+}
+
+// Store persists KEV catalogue snapshots and sync status.
 type Store interface {
 	LatestKEVMeta(ctx context.Context, source string) (SnapshotMeta, error)
 	InsertKEVEntries(ctx context.Context, rows []Row) error
+	RecordKEVSyncStatus(ctx context.Context, status SyncStatus) error
 }
 
 // Result reports the outcome of a KEV sync.
@@ -123,28 +146,100 @@ type Result struct {
 	Skipped        bool
 }
 
+const maxErrorRunes = 500
+
+// sanitizeSyncError removes URLs/query tokens from err and caps length so
+// mirror credentials cannot leak into kev_sync_status or /api/v1/kev/status.
+func sanitizeSyncError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		msg := fmt.Sprintf("%s: %v", ue.Op, ue.Err)
+		if r := []rune(msg); len(r) > maxErrorRunes {
+			return string(r[:maxErrorRunes])
+		}
+		return msg
+	}
+	msg := err.Error()
+	if r := []rune(msg); len(r) > maxErrorRunes {
+		return string(r[:maxErrorRunes])
+	}
+	return msg
+}
+
+// RecordSkipped persists a skipped sync status for source while keeping any
+// previously loaded snapshot metadata intact.
+func RecordSkipped(ctx context.Context, store Store, source string, now time.Time) error {
+	now = now.UTC().Truncate(time.Second)
+	prev, err := store.LatestKEVMeta(ctx, source)
+	if err != nil {
+		return fmt.Errorf("load latest metadata: %w", err)
+	}
+	return store.RecordKEVSyncStatus(ctx, SyncStatus{
+		Source:         source,
+		Status:         SyncResultSkipped,
+		CatalogVersion: prev.CatalogVersion,
+		DateReleased:   prev.DateReleased,
+		EntryCount:     prev.EntryCount,
+		LastAttemptAt:  now,
+		LastSuccessAt:  prev.LastSuccessAt,
+	})
+}
+
 // SyncCISA fetches, parses, and inserts the CISA KEV catalogue unless both
-// catalogVersion and dateReleased match the latest stored snapshot.
+// catalogVersion and dateReleased match the latest stored snapshot, and records
+// the sync status in kev_sync_status.
 func SyncCISA(ctx context.Context, store Store, fetch Fetcher, feedURL string, now time.Time) (Result, error) {
 	now = now.UTC().Truncate(time.Second)
-
-	body, err := fetch(ctx, feedURL)
-	if err != nil {
-		return Result{Source: SourceCISA}, fmt.Errorf("fetch: %w", err)
-	}
-	cat, err := ParseCISA(body)
-	body.Close()
-	if err != nil {
-		return Result{Source: SourceCISA}, fmt.Errorf("parse: %w", err)
-	}
 
 	prev, err := store.LatestKEVMeta(ctx, SourceCISA)
 	if err != nil {
 		return Result{Source: SourceCISA}, fmt.Errorf("load latest metadata: %w", err)
 	}
+
+	recordFailure := func(cause error) {
+		_ = store.RecordKEVSyncStatus(ctx, SyncStatus{
+			Source:         SourceCISA,
+			Status:         SyncResultFailed,
+			CatalogVersion: prev.CatalogVersion,
+			DateReleased:   prev.DateReleased,
+			EntryCount:     prev.EntryCount,
+			LastAttemptAt:  now,
+			LastSuccessAt:  prev.LastSuccessAt,
+			LastError:      sanitizeSyncError(cause),
+		})
+	}
+
+	body, err := fetch(ctx, feedURL)
+	if err != nil {
+		wrapped := fmt.Errorf("fetch: %w", err)
+		recordFailure(wrapped)
+		return Result{Source: SourceCISA}, wrapped
+	}
+	cat, err := ParseCISA(body)
+	body.Close()
+	if err != nil {
+		wrapped := fmt.Errorf("parse: %w", err)
+		recordFailure(wrapped)
+		return Result{Source: SourceCISA}, wrapped
+	}
+
 	if cat.CatalogVersion != "" &&
 		prev.CatalogVersion == cat.CatalogVersion &&
 		prev.DateReleased == cat.DateReleased {
+		if err := store.RecordKEVSyncStatus(ctx, SyncStatus{
+			Source:         SourceCISA,
+			Status:         SyncResultUnchanged,
+			CatalogVersion: cat.CatalogVersion,
+			DateReleased:   cat.DateReleased,
+			EntryCount:     uint64(len(cat.Entries)),
+			LastAttemptAt:  now,
+			LastSuccessAt:  now,
+		}); err != nil {
+			return Result{Source: SourceCISA}, fmt.Errorf("record status: %w", err)
+		}
 		return Result{
 			Source:         SourceCISA,
 			CatalogVersion: cat.CatalogVersion,
@@ -156,7 +251,20 @@ func SyncCISA(ctx context.Context, store Store, fetch Fetcher, feedURL string, n
 
 	rows := BuildRows(cat, now)
 	if err := store.InsertKEVEntries(ctx, rows); err != nil {
-		return Result{Source: SourceCISA}, fmt.Errorf("insert: %w", err)
+		wrapped := fmt.Errorf("insert: %w", err)
+		recordFailure(wrapped)
+		return Result{Source: SourceCISA}, wrapped
+	}
+	if err := store.RecordKEVSyncStatus(ctx, SyncStatus{
+		Source:         SourceCISA,
+		Status:         SyncResultLoaded,
+		CatalogVersion: cat.CatalogVersion,
+		DateReleased:   cat.DateReleased,
+		EntryCount:     uint64(len(rows)),
+		LastAttemptAt:  now,
+		LastSuccessAt:  now,
+	}); err != nil {
+		return Result{Source: SourceCISA}, fmt.Errorf("record status: %w", err)
 	}
 	return Result{
 		Source:         SourceCISA,

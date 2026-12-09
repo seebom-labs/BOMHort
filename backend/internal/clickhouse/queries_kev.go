@@ -34,24 +34,157 @@ func kevPredicateFor(alias string) string {
 	return `(` + alias + `.vuln_id IN ` + kevIDs + ` OR arrayExists(a -> a IN ` + kevIDs + `, ` + alias + `.aliases))`
 }
 
-// LatestKEVMeta returns the catalog_version and date_released of the newest
-// snapshot stored for source, or zero values when the table has no rows for it.
+// LatestKEVMeta returns the catalog_version, date_released, entry count, and
+// timestamp of the newest snapshot stored for source, or zero values when the
+// table has no rows for it.
 func (c *Client) LatestKEVMeta(ctx context.Context, source string) (kev.SnapshotMeta, error) {
 	var meta kev.SnapshotMeta
+	var fetchedAt time.Time
 	err := c.Conn.QueryRow(ctx, `
-		SELECT catalog_version, date_released
+		SELECT catalog_version, date_released, count(), max(fetched_at)
 		FROM kev_catalog FINAL
 		WHERE source = ?
-		ORDER BY fetched_at DESC
-		LIMIT 1
-	`, source).Scan(&meta.CatalogVersion, &meta.DateReleased)
+			AND fetched_at = (SELECT max(fetched_at) FROM kev_catalog WHERE source = ?)
+		GROUP BY catalog_version, date_released
+	`, source, source).Scan(&meta.CatalogVersion, &meta.DateReleased, &meta.EntryCount, &fetchedAt)
 	if err != nil {
 		if isNoRows(err) {
 			return kev.SnapshotMeta{}, nil
 		}
 		return kev.SnapshotMeta{}, fmt.Errorf("failed to query latest KEV metadata for %s: %w", source, err)
 	}
+	if !fetchedAt.IsZero() && fetchedAt.UTC().Year() > 1970 {
+		meta.LastSuccessAt = fetchedAt.UTC()
+	}
 	return meta, nil
+}
+
+// RecordKEVSyncStatus inserts the outcome of one KEV sync attempt into
+// kev_sync_status.
+func (c *Client) RecordKEVSyncStatus(ctx context.Context, s kev.SyncStatus) error {
+	lastAttempt := s.LastAttemptAt
+	if lastAttempt.IsZero() {
+		lastAttempt = time.Now().UTC().Truncate(time.Second)
+	}
+	lastSuccess := s.LastSuccessAt
+	if lastSuccess.IsZero() {
+		lastSuccess = time.Unix(0, 0).UTC()
+	}
+	return c.Conn.Exec(ctx, `
+		INSERT INTO kev_sync_status
+			(source, status, catalog_version, date_released, entry_count, last_attempt_at, last_success_at, last_error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, s.Source, s.Status, s.CatalogVersion, s.DateReleased, s.EntryCount, lastAttempt.UTC(), lastSuccess.UTC(), s.LastError)
+}
+
+func formatKEVTimestamp(t time.Time) string {
+	if t.IsZero() || t.UTC().Year() <= 1970 {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// QueryKEVStatus returns the per-source KEV catalogue state (loaded version,
+// entry count, and latest sync attempt/success/error) for GET /api/v1/kev/status.
+func (c *Client) QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStatusResponse, error) {
+	statusBySource := make(map[string]kev.SyncStatus)
+	rows, err := c.Conn.Query(ctx, `
+		SELECT source, status, catalog_version, date_released, entry_count, last_attempt_at, last_success_at, last_error
+		FROM kev_sync_status FINAL
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query kev_sync_status: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s kev.SyncStatus
+		if err := rows.Scan(
+			&s.Source, &s.Status, &s.CatalogVersion, &s.DateReleased,
+			&s.EntryCount, &s.LastAttemptAt, &s.LastSuccessAt, &s.LastError,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan kev_sync_status row: %w", err)
+		}
+		if prev, ok := statusBySource[s.Source]; !ok || s.LastAttemptAt.After(prev.LastAttemptAt) {
+			statusBySource[s.Source] = s
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("kev_sync_status rows error: %w", err)
+	}
+
+	// Ensure CISA is always represented, plus any other recorded sources.
+	sources := []string{kev.SourceCISA}
+	seen := map[string]struct{}{kev.SourceCISA: {}}
+	for src := range statusBySource {
+		if _, ok := seen[src]; !ok {
+			seen[src] = struct{}{}
+			sources = append(sources, src)
+		}
+	}
+	sort.Strings(sources[1:])
+
+	out := make([]dto.KEVSourceStatus, 0, len(sources))
+	for _, src := range sources {
+		st := statusBySource[src]
+		snap, err := c.LatestKEVMeta(ctx, src)
+		if err != nil {
+			return nil, err
+		}
+		entryCount := snap.EntryCount
+		if entryCount == 0 {
+			entryCount = st.EntryCount
+		}
+		catVer := snap.CatalogVersion
+		if catVer == "" {
+			catVer = st.CatalogVersion
+		}
+		dateRel := snap.DateReleased
+		if dateRel == "" {
+			dateRel = st.DateReleased
+		}
+		lastSuccess := st.LastSuccessAt
+		if lastSuccess.IsZero() || lastSuccess.UTC().Year() <= 1970 {
+			lastSuccess = snap.LastSuccessAt
+		}
+
+		state := "ok"
+		switch {
+		case entryCount == 0 && !enabled:
+			state = "disabled"
+		case entryCount == 0:
+			state = "missing"
+		case st.Status == kev.SyncResultFailed:
+			state = "sync_failed"
+		}
+
+		out = append(out, dto.KEVSourceStatus{
+			Source:         src,
+			State:          state,
+			CatalogVersion: catVer,
+			DateReleased:   dateRel,
+			EntryCount:     entryCount,
+			LastAttemptAt:  formatKEVTimestamp(st.LastAttemptAt),
+			LastSuccessAt:  formatKEVTimestamp(lastSuccess),
+			LastResult:     st.Status,
+			LastError:      st.LastError,
+		})
+	}
+
+	overall := "ok"
+	if len(out) > 0 {
+		overall = out[0].State
+		for _, s := range out[1:] {
+			if s.State == "sync_failed" || (s.State == "missing" && overall == "ok") {
+				overall = s.State
+			}
+		}
+	}
+
+	return &dto.KEVStatusResponse{
+		Enabled: enabled,
+		State:   overall,
+		Sources: out,
+	}, nil
 }
 
 // InsertKEVEntries writes a full KEV snapshot for a source in one batch.
