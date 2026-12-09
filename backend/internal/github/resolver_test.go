@@ -567,10 +567,51 @@ func TestResolveWithMetadata_PartialLicenseFailureNotCached(t *testing.T) {
 	if _, cached := resolver.licenseCache.Load("test-org/partial-repo"); cached {
 		t.Fatal("transient /license failure poisoned licenseCache with empty string")
 	}
+	if _, cached := resolver.metadataCache.Load("test-org/partial-repo"); cached {
+		t.Fatal("transient /license failure poisoned metadataCache with empty SPDXID")
+	}
+	if entries := resolver.MetadataCacheEntries(); len(entries) != 0 {
+		t.Fatalf("MetadataCacheEntries() = %d entries, want 0 while /license failed", len(entries))
+	}
 
 	failLicense.Store(false)
+	meta2 := resolver.ResolveWithMetadata(ctx, purl)
+	if meta2 == nil || !meta2.Archived || meta2.SPDXID != "ISC" {
+		t.Fatalf("retry ResolveWithMetadata() = %+v, want archived ISC", meta2)
+	}
 	if got := resolver.Resolve(ctx, purl); got != "ISC" {
 		t.Fatalf("Resolve() after /license recovery = %q, want ISC", got)
+	}
+}
+
+func TestResolve_DefiniteNegative451Cached(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusUnavailableForLegalReasons)
+	}))
+	defer server.Close()
+
+	resolver := newTestResolverWithServer(server)
+	ctx := context.Background()
+
+	if got := resolver.Resolve(ctx, "pkg:github/test-org/dmca-repo@v1.0.0"); got != "" {
+		t.Fatalf("Resolve() = %q, want empty on 451", got)
+	}
+	if _, cached := resolver.licenseCache.Load("test-org/dmca-repo"); !cached {
+		t.Fatal("451 Unavailable For Legal Reasons should be cached as a definite negative")
+	}
+	if got := resolver.Resolve(ctx, "pkg:github/test-org/dmca-repo@v1.0.0"); got != "" {
+		t.Fatalf("second Resolve() = %q, want empty", got)
+	}
+	if meta := resolver.ResolveWithMetadata(ctx, "pkg:github/test-org/dmca-meta@v1.0.0"); meta != nil {
+		t.Fatalf("ResolveWithMetadata() = %+v, want nil on 451", meta)
+	}
+	if _, cached := resolver.metadataCache.Load("test-org/dmca-meta"); !cached {
+		t.Fatal("451 Unavailable For Legal Reasons should be cached in metadataCache")
+	}
+	if gotHits := hits.Load(); gotHits != 2 {
+		t.Fatalf("HTTP requests = %d, want 2 (1 license + 1 metadata, second license call cached)", gotHits)
 	}
 }
 
