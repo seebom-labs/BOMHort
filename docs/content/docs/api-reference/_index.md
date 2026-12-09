@@ -226,6 +226,56 @@ Readiness probe. Pings ClickHouse to verify database connectivity. Returns `503 
 {"error": "ClickHouse unavailable"}
 ```
 
+### `GET /api/v1/osv/status`
+
+Where vulnerability data comes from (#547). With `OSV_MODE=remote` the response is `{"mode": "remote", "stale": false}`. With `OSV_MODE=local` it describes the active [OSV snapshot](../local-osv/): when it was last confirmed current, the outcome of the last sync and how much the last refresh could evaluate.
+
+This is a regular API endpoint behind [authentication](#authentication), not a probe: `/livez` and `/readyz` do not depend on advisory freshness. The coverage is counted, never listed, so the response names no package.
+
+`state` summarises the snapshot, most severe first:
+
+| `state` | Meaning |
+|---|---|
+| `missing` | No snapshot has been activated. Ingestion jobs wait until one is. |
+| `sync_failed` | The last sync failed; an older snapshot is in use. `sync.last_error` says why. |
+| `stale` | Not confirmed current for longer than `max_age_seconds` (`OSV_SNAPSHOT_MAX_AGE`). |
+| `incomplete` | The last refresh could not evaluate every package; `coverage.reasons` counts why. |
+| `ok` | None of the above. |
+
+`age_seconds` counts from the last successful sync, which includes a sync that found the exports unchanged.
+
+**Response:** `200 OK`
+```json
+{
+  "mode": "local",
+  "state": "incomplete",
+  "snapshot": {
+    "id": "5f0c2e8a91d4b7c3a610",
+    "created_at": "2026-11-26T02:00:41Z",
+    "global": false,
+    "ecosystems": ["Alpine", "Debian", "npm"],
+    "records": 81234
+  },
+  "sync": {
+    "last_attempt_at": "2026-11-27T02:00:03Z",
+    "last_result": "unchanged",
+    "last_success_at": "2026-11-27T02:00:03Z",
+    "last_updated_at": "2026-11-26T02:00:41Z"
+  },
+  "age_seconds": 3720,
+  "max_age_seconds": 172800,
+  "stale": false,
+  "coverage": {
+    "at": "2026-11-27T02:04:19Z",
+    "snapshot_id": "5f0c2e8a91d4b7c3a610",
+    "checked": 21877,
+    "incomplete": 412,
+    "reasons": {"unsupported-ecosystem": 388, "missing-release": 24},
+    "missing_ecosystems": []
+  }
+}
+```
+
 ---
 
 ## Dashboard & Statistics

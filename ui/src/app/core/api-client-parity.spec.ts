@@ -11,6 +11,7 @@ import { BomhortApiClient } from '@bomhort/api-client';
 const calls: Record<string, unknown[]> = {
   getDashboardStats: [{ cluster: 'prod-eu', namespace: '' }],
   getQualityStats: [],
+  getOSVStatus: [],
   getSboms: [2, 25, 'gin', 'payment-api'],
   getSbomDetail: ['id-1'],
   getSbomDependencies: ['id-1'],

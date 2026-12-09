@@ -22,7 +22,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
-	"github.com/seebom-labs/bomhort/backend/internal/osv"
+	"github.com/seebom-labs/bomhort/backend/internal/osvsnapshot"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
@@ -50,8 +50,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize queue claim lock: %v", err)
 	}
-
-	osvClient := osv.NewClient()
 
 	// Load license policy (permissive/copyleft lists) if available.
 	if perm, copy, err := license.LoadPolicy(cfg.LicensePolicyFile); err == nil {
@@ -123,6 +121,9 @@ func main() {
 			log.Printf("S3 client initialized for %d bucket(s): %s", len(cfg.S3Buckets), cfg.S3BucketNames())
 		}
 	}
+
+	// Vulnerability source: api.osv.dev, or the local OSV snapshot (#547).
+	vulnSrc := newVulnBackend(cfg, s3c)
 
 	// Tier-2 fidelity capture (#256): blob store for the original SBOM bytes.
 	// A nil store means capture is disabled (ORIGINAL_STORE_BACKEND=none or
@@ -270,7 +271,7 @@ func main() {
 		// by a cancelled write is never claimed again.
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
-			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
+			if err := processJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
 				safeSource := sanitize.LogParamLimit(job.SourceFile, 0)
 				safeErr := sanitize.LogParamLimit(err.Error(), 0)
 				var deferErr *deferError
@@ -306,7 +307,7 @@ func main() {
 	}
 }
 
-func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
+func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, vulnSrc *vulnBackend, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
 	// Determine how to open the file: S3 URI or local path.
 	openFile := func() (io.ReadCloser, error) {
 		if strings.HasPrefix(job.SourceFile, "s3://") {
@@ -345,7 +346,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 		return pvtWatcher.Current().Value
 	}
 
-	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
+	return processSBOMJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
 }
 
 func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
@@ -448,7 +449,7 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 	return outNames, outLics
 }
 
-func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
+func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, vulnSrc *vulnBackend, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
 
 	// 1. Read the whole document once. The bytes are needed twice — for the
 	// parser and for the Tier-2 original capture (#256) — and sbom.Parse reads
@@ -477,6 +478,18 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	if exists, _ := chClient.SBOMExists(ctx, result.SBOM.SBOMID); exists {
 		log.Printf("  Skipping %s (already ingested, sbom_id=%s)", sanitize.LogParamLimit(job.SourceFile, 0), result.SBOM.SBOMID)
 		return nil
+	}
+
+	// 1b'. Pin what the vulnerability scan reads before anything is written.
+	// With OSV_MODE=local and no usable snapshot there is no result to
+	// store, so the job waits instead of being stored as clean (#547).
+	var scan *vulnScan
+	if !cfg.SkipOSV {
+		scan, err = vulnSrc.begin(ctx)
+		if err != nil {
+			return &deferError{until: time.Now().Add(snapshotRetry), cause: err}
+		}
+		defer scan.close()
 	}
 
 	// 1c. Tier-2 fidelity capture (#256): persist the original bytes BEFORE any
@@ -570,14 +583,23 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	}
 
 	var matcher *advisory.Matcher
+	var src vulnSource
+	strict := false
 	if !cfg.SkipOSV {
 		matcher = advisory.NewMatcher(cfg.AdvisorySources, chClient)
+		src, strict = scan.src, scan.strict
 	} else {
 		log.Printf("  SKIP_OSV=true, skipping OSV scan for %s (%d PURLs)", sanitize.LogParamLimit(job.SourceFile, 0), len(result.Packages.PackagePURLs))
 	}
-	findings, err := evaluateWorkerVulnerabilities(ctx, cfg.SkipOSV, osvClient, matcher, privateVulns, purls)
+	findings, err := evaluateWorkerVulnerabilities(ctx, cfg.SkipOSV, src, matcher, privateVulns, purls, strict)
 	if err != nil {
+		if errors.Is(err, osvsnapshot.ErrUnavailable) {
+			return &deferError{until: time.Now().Add(snapshotRetry), cause: err}
+		}
 		return err
+	}
+	if scan != nil {
+		scan.logCoverage(sanitize.LogParamLimit(job.SourceFile, 0))
 	}
 	var vulns []models.Vulnerability
 	var feedVEX []models.VEXStatement

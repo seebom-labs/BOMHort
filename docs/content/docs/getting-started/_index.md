@@ -98,6 +98,9 @@ cp .env.example .env
 | `WORKER_REPLICAS` | `1` | Number of parallel workers. Keep `1`: only Kubernetes serialises claims across workers |
 | `WORKER_BATCH_SIZE` | `50` | Jobs per polling cycle |
 | `SKIP_OSV` | `false` | Skip vulnerability lookups for fast ingestion |
+| `OSV_MODE` | `remote` | `local` evaluates vulnerabilities against downloaded OSV exports instead of api.osv.dev, with no fallback. See [Local OSV Scanning](/docs/local-osv/) for the other `OSV_SNAPSHOT_*` settings |
+| `OSV_SNAPSHOT_ECOSYSTEMS` | *(empty)* | OSV exports to sync in local mode; empty derives them from the stored package URLs, `all` takes the global export |
+| `OSV_SNAPSHOT_SOURCE` | osv.dev's bucket | Where local mode reads exports from: an `https://` mirror, or `file:///data/osv-import` for exports placed in `OSV_SNAPSHOT_IMPORT_DIR` (`./osv-import`) |
 | `SKIP_GITHUB_RESOLVE` | `false` | Skip GitHub license resolution |
 | `GITHUB_TOKEN` | *(empty)* | GitHub PAT (increases rate limit to 5000 req/h) |
 | `SKIP_NPM_RESOLVE` | `false` | Skip npm registry license resolution |

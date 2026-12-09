@@ -1,5 +1,7 @@
 package dto
 
+import "time"
+
 // DashboardStats is the response DTO for the /api/v1/stats/dashboard endpoint.
 // SeverityCounts is one severity breakdown; ScopeBreakdown maps a dependency
 // scope (root/direct/transitive/unknown) to the counts of findings in that
@@ -830,4 +832,52 @@ type TagListItem struct {
 type OriginItem struct {
 	Origin    string `json:"origin"`
 	SBOMCount uint64 `json:"sbom_count"`
+}
+
+// OSVStatus is the response DTO for GET /api/v1/osv/status (#547): where
+// vulnerability data comes from and, with OSV_MODE=local, how current and
+// complete the snapshot is. Coverage is counted, never listed: the response
+// names no package.
+type OSVStatus struct {
+	// Mode is "remote" (api.osv.dev) or "local" (OSV export snapshots).
+	Mode string `json:"mode"`
+	// State summarises the local snapshot, most severe first: "missing" (no
+	// snapshot), "sync_failed" (the last sync failed, an older snapshot is in
+	// use), "stale" (older than max_age_seconds), "incomplete" (the last
+	// refresh could not evaluate every package) or "ok". Empty when remote.
+	State         string           `json:"state,omitempty"`
+	Snapshot      *OSVSnapshotInfo `json:"snapshot,omitempty"`
+	Sync          *OSVSyncInfo     `json:"sync,omitempty"`
+	AgeSeconds    *int64           `json:"age_seconds,omitempty"`
+	MaxAgeSeconds int64            `json:"max_age_seconds,omitempty"`
+	Stale         bool             `json:"stale"`
+	Coverage      *OSVCoverageInfo `json:"coverage,omitempty"`
+}
+
+// OSVSnapshotInfo identifies the active snapshot.
+type OSVSnapshotInfo struct {
+	ID         string    `json:"id"`
+	CreatedAt  time.Time `json:"created_at"`
+	Global     bool      `json:"global"`
+	Ecosystems []string  `json:"ecosystems"`
+	Records    int       `json:"records"`
+}
+
+// OSVSyncInfo is the outcome of the last snapshot sync.
+type OSVSyncInfo struct {
+	LastAttemptAt time.Time  `json:"last_attempt_at"`
+	LastResult    string     `json:"last_result"` // updated | unchanged | failed
+	LastError     string     `json:"last_error,omitempty"`
+	LastSuccessAt *time.Time `json:"last_success_at,omitempty"`
+	LastUpdatedAt *time.Time `json:"last_updated_at,omitempty"`
+}
+
+// OSVCoverageInfo is the coverage of the last refresher run.
+type OSVCoverageInfo struct {
+	At                time.Time      `json:"at"`
+	SnapshotID        string         `json:"snapshot_id"`
+	Checked           int            `json:"checked"`
+	Incomplete        int            `json:"incomplete"`
+	Reasons           map[string]int `json:"reasons"`
+	MissingEcosystems []string       `json:"missing_ecosystems"`
 }

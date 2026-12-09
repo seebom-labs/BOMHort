@@ -30,9 +30,11 @@ services:
   originals-init:
     image: alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
     user: "0:0"
-    command: ["sh", "-c", "chown 65534:65534 /data/originals && chmod 0755 /data/originals"]
+    # Also prepares the OSV snapshot volume (#547): the services run as nobody.
+    command: ["sh", "-c", "chown 65534:65534 /data/originals /data/osv && chmod 0755 /data/originals /data/osv"]
     volumes:
       - originals_data:/data/originals
+      - osv_snapshots:/data/osv
     restart: "no"
   api-gateway:
     build:
@@ -100,6 +102,10 @@ services:
       # Original SBOM bytes and immutable TEA snapshots.
       ORIGINAL_STORE_BACKEND: ${ORIGINAL_STORE_BACKEND:-auto}
       ORIGINAL_STORE_FS_PATH: /data/originals
+      # OSV_MODE=local (#547): GET /api/v1/osv/status reads the snapshot state.
+      OSV_MODE: ${OSV_MODE:-remote}
+      OSV_SNAPSHOT_DIR: /data/osv
+      OSV_SNAPSHOT_MAX_AGE: ${OSV_SNAPSHOT_MAX_AGE:-48h}
       # CORS configuration (#136)
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
       CORS_ALLOWED_METHODS: ${CORS_ALLOWED_METHODS:-}
@@ -113,6 +119,7 @@ services:
       - ./sboms/project-groups.json:/data/config/project-groups.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
       - originals_data:/data/originals
+      - osv_snapshots:/data/osv:ro
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -226,12 +233,18 @@ services:
       # gateway; the worker needs the originals volume read-write.
       ORIGINAL_STORE_BACKEND: ${ORIGINAL_STORE_BACKEND:-auto}
       ORIGINAL_STORE_FS_PATH: /data/originals
+      # OSV_MODE=local (#547): evaluate against the snapshot the cve-refresher
+      # syncs into the shared volume, never api.osv.dev. Jobs wait while
+      # there is no snapshot yet.
+      OSV_MODE: ${OSV_MODE:-remote}
+      OSV_SNAPSHOT_DIR: /data/osv
     volumes:
       - ${SBOM_SOURCE_DIR:-./sboms}:/data/sboms:ro
       - ./sboms/license-exceptions.json:/data/config/license-exceptions.json:ro
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
       - originals_data:/data/originals
+      - osv_snapshots:/data/osv:ro
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -275,11 +288,24 @@ services:
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       SKIP_EXPLOIT_REFS: ${SKIP_EXPLOIT_REFS:-false}
       EXPLOIT_SOURCES: ${EXPLOIT_SOURCES:-nuclei,metasploit,exploitdb}
+      # OSV_MODE=local (#547): sync the snapshot, then refresh against it.
+      # OSV_SNAPSHOT_SOURCE=file:///data/osv-import reads exports you mounted
+      # there instead of downloading them (see OSV_SNAPSHOT_IMPORT_DIR).
+      OSV_MODE: ${OSV_MODE:-remote}
+      OSV_SNAPSHOT_DIR: /data/osv
+      OSV_SNAPSHOT_SOURCE: ${OSV_SNAPSHOT_SOURCE:-https://osv-vulnerabilities.storage.googleapis.com}
+      OSV_SNAPSHOT_ECOSYSTEMS: ${OSV_SNAPSHOT_ECOSYSTEMS:-}
+      OSV_SNAPSHOT_MAX_DOWNLOAD_MB: ${OSV_SNAPSHOT_MAX_DOWNLOAD_MB:-4096}
+      OSV_SNAPSHOT_MAX_UNCOMPRESSED_MB: ${OSV_SNAPSHOT_MAX_UNCOMPRESSED_MB:-32768}
     volumes:
+      - osv_snapshots:/data/osv
+      - ${OSV_SNAPSHOT_IMPORT_DIR:-./osv-import}:/data/osv-import:ro
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
     depends_on:
       clickhouse:
         condition: service_healthy
+      originals-init:
+        condition: service_completed_successfully
 
   # Read-only MCP tool surface (#399). Opt-in:
   #   docker compose --profile mcp up mcp-server
@@ -313,3 +339,4 @@ services:
 volumes:
   clickhouse_data:
   originals_data:
+  osv_snapshots:

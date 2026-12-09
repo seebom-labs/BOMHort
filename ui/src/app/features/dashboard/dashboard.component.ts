@@ -5,6 +5,7 @@ import { Subscription } from 'rxjs';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../../core/api.service';
 import { DashboardStats } from '../../core/api.models';
+import { OSVSummary, osvSummary } from '../../shared/osv-status';
 import { SiteConfigService } from '../../core/site-config.service';
 import { DonutChartComponent, DonutSegment } from '../../shared/charts/donut-chart.component';
 import { HorizontalBarChartComponent, BarItem } from '../../shared/charts/horizontal-bar-chart.component';
@@ -36,6 +37,16 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
       <section class="description-banner">
         <p class="description-text" [innerHTML]="dashDescription"></p>
       </section>
+
+      @if (osv) {
+        <section class="osv-status" [class]="'osv-status osv-' + osv.level" role="status" [attr.title]="osv.detail || null">
+          <span class="osv-label">{{ osv.label }}</span>
+          <span class="osv-text">{{ osv.text }}</span>
+          @if (osv.detail) {
+            <span class="osv-detail">{{ osv.detail }}</span>
+          }
+        </section>
+      }
 
       @if (stats) {
         <div class="kpi-row">
@@ -184,6 +195,17 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .description-text a { color: var(--accent); text-decoration: none; font-weight: 500; }
     .description-text a:hover { text-decoration: underline; }
 
+    .osv-status {
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+      padding: 10px 16px; margin: -12px 0 24px; border: 1px solid var(--border); border-left-width: 3px;
+      border-radius: 4px; background: var(--surface); font-size: 0.78rem; color: var(--text-secondary);
+    }
+    .osv-label { font-weight: 600; color: var(--text); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.7rem; }
+    .osv-detail { flex-basis: 100%; color: var(--text-muted); overflow-wrap: anywhere; }
+    .osv-ok { border-left-color: var(--status-success); }
+    .osv-warning { border-left-color: var(--status-warning); background: var(--status-warning-bg); }
+    .osv-error { border-left-color: var(--status-error); background: var(--status-error-bg); }
+
     .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
     .kpi-card {
       display: flex; flex-direction: column; gap: 2px;
@@ -279,6 +301,9 @@ export class DashboardComponent implements OnInit {
   severityBars: BarItem[] = [];
   licenseBars: BarItem[] = [];
 
+  /** Local OSV snapshot status (#547); null in remote mode. */
+  osv: OSVSummary | null = null;
+
   /** Named clusters; empty hides the selector (no deployment semantics). */
   clusters: string[] = [];
   cluster = '';
@@ -314,6 +339,13 @@ export class DashboardComponent implements OnInit {
         this.cdr.markForCheck();
       },
       error: () => {}, // the selector is optional; the stats still load
+    });
+    this.api.getOSVStatus().subscribe({
+      next: (status) => {
+        this.osv = osvSummary(status);
+        this.cdr.markForCheck();
+      },
+      error: () => {}, // an older gateway has no status endpoint
     });
     this.loadData();
   }

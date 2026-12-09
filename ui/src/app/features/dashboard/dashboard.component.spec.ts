@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { vi } from 'vitest';
 import { ApiService } from '../../core/api.service';
-import { ClusterListItem, DashboardStats } from '../../core/api.models';
+import { ClusterListItem, DashboardStats, OSVStatus } from '../../core/api.models';
 import { DashboardComponent } from './dashboard.component';
 
 describe('DashboardComponent', () => {
@@ -59,6 +59,29 @@ describe('DashboardComponent', () => {
     select.value = 'prod-eu';
     select.dispatchEvent(new Event('change'));
     expect(stats).toHaveBeenLastCalledWith({ cluster: 'prod-eu' });
+  });
+
+  it('shows no OSV strip in remote mode', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getOSVStatus').mockReturnValue(of({ mode: 'remote', stale: false } as OSVStatus));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.osv-status')).toBeNull();
+  });
+
+  it('warns when the local OSV evaluation is incomplete', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getOSVStatus').mockReturnValue(of({
+      mode: 'local', state: 'incomplete', stale: false, age_seconds: 120,
+      snapshot: { id: 'abc', created_at: '', global: false, ecosystems: ['Debian'], records: 1 },
+      coverage: { at: '', snapshot_id: 'abc', checked: 10, incomplete: 3, reasons: { 'unsupported-ecosystem': 3 }, missing_ecosystems: [] },
+    } as OSVStatus));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const strip = fixture.nativeElement.querySelector('.osv-status') as HTMLElement;
+    expect(strip.classList).toContain('osv-warning');
+    expect(strip.getAttribute('role')).toBe('status');
+    expect(strip.textContent).toContain('3 of 10 packages');
   });
 
   it('drops a stale stats response when the cluster changes', () => {
