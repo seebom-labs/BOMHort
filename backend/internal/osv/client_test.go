@@ -3,6 +3,7 @@ package osv
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -315,6 +316,81 @@ func TestQueryBatch_AllEmptyPURLs(t *testing.T) {
 	for i, r := range resp.Results {
 		if len(r.Vulns) != 0 {
 			t.Errorf("expected 0 vulns at index %d, got %d", i, len(r.Vulns))
+		}
+	}
+}
+
+func TestQueryBatch_ChunksLargeBatches(t *testing.T) {
+	var chunkSizes []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req BatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("failed to decode request: %v", err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		chunkSizes = append(chunkSizes, len(req.Queries))
+
+		results := make([]QueryResult, len(req.Queries))
+		for i, q := range req.Queries {
+			results[i] = QueryResult{
+				Vulns: []VulnEntry{{ID: "VULN-" + q.Package.PURL}},
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if err := json.NewEncoder(w).Encode(BatchResponse{Results: results}); err != nil {
+			t.Errorf("failed to encode response: %v", err)
+		}
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    newTokenBucket(1000, 1000),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	const totalNonEmpty = 2005
+	purls := make([]string, 0, totalNonEmpty+5)
+	for i := 0; i < totalNonEmpty; i++ {
+		if i == 0 || i == 500 || i == 1000 || i == 2000 {
+			purls = append(purls, "")
+		}
+		purls = append(purls, fmt.Sprintf("pkg:npm/pkg-%04d@1.0.0", i))
+	}
+	purls = append(purls, "")
+
+	resp, err := client.QueryBatch(context.Background(), purls)
+	if err != nil {
+		t.Fatalf("QueryBatch() returned unexpected error: %v", err)
+	}
+
+	wantChunks := []int{1000, 1000, 5}
+	if len(chunkSizes) != len(wantChunks) {
+		t.Fatalf("expected %d chunk requests, got %d (%v)", len(wantChunks), len(chunkSizes), chunkSizes)
+	}
+	for i, want := range wantChunks {
+		if chunkSizes[i] != want {
+			t.Errorf("chunk %d size = %d, want %d", i, chunkSizes[i], want)
+		}
+	}
+
+	if len(resp.Results) != len(purls) {
+		t.Fatalf("expected %d results, got %d", len(purls), len(resp.Results))
+	}
+	for i, purl := range purls {
+		if purl == "" {
+			if len(resp.Results[i].Vulns) != 0 {
+				t.Errorf("index %d (empty PURL): expected 0 vulns, got %d", i, len(resp.Results[i].Vulns))
+			}
+			continue
+		}
+		wantID := "VULN-" + purl
+		if len(resp.Results[i].Vulns) != 1 || resp.Results[i].Vulns[0].ID != wantID {
+			t.Errorf("index %d (%s): got %+v, want [%s]", i, purl, resp.Results[i].Vulns, wantID)
 		}
 	}
 }
