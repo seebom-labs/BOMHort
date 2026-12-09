@@ -115,7 +115,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"Upgrade to v0.33.0; then re-scan the fleet.\nFull plan follows.", "2026-05-15T02:00:00Z",
 		"Example Org Security Team",
 		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1",
-		"overdue", "2026-05-29", "'-3"}
+		"overdue", "2026-05-29", "-3"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)
 	}
