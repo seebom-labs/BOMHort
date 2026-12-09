@@ -213,4 +213,80 @@ func TestRemediationSLASeeded(t *testing.T) {
 		t.Errorf("non-default policy mismatch: dashboard=%d project=%d list=%d, want all 2",
 			statsNoPause.OverdueCount, detailNoPause.OverdueCount, listNoPause.Total)
 	}
+
+	// Verify multi-SBOM project clock consistency: re-ingesting the same
+	// (vuln_id, purl) in a newer SBOM discovered today keeps min(discovered_at)
+	// in both QueryProjectDetail and QueryProjectVulnerabilities, and a finding
+	// due in 7d + 6h (days_remaining == 7) is included in due_within_7d_count.
+	remediation.SetPolicy(remediation.DefaultPolicy())
+	sbomID2 := uuid.New()
+	source2 := "integration-test/" + project + "-v2.spdx.json"
+	t.Cleanup(func() {
+		for _, table := range []string{"sboms", "vulnerabilities"} {
+			_ = c.Conn.Exec(context.Background(),
+				"ALTER TABLE "+table+" DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", sbomID2)
+		}
+	})
+	if err := c.InsertSBOM(ctx, &models.SBOM{
+		IngestedAt:   now.Add(time.Minute),
+		SBOMID:       sbomID2,
+		SourceFile:   source2,
+		SPDXVersion:  "SPDX-2.3",
+		DocumentName: project,
+		Project:      project,
+		SHA256Hash:   uuid.NewString(),
+		CreationDate: now.Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("InsertSBOM(v2): %v", err)
+	}
+	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{
+		{
+			// Same (vuln_id, purl) as CVE-2026-99001 from 20d ago, now re-discovered today.
+			DiscoveredAt: now,
+			SBOMID:       sbomID2,
+			SourceFile:   source2,
+			Project:      project,
+			VulnID:       "CVE-2026-99001",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/a@v1.0.0",
+			Summary:      "overdue critical in newer SBOM",
+		},
+		{
+			// CRITICAL discovered 6d18h ago -> due in 7d6h -> math.Floor = 7 days left.
+			DiscoveredAt: now.Add(-6*24*time.Hour - 18*time.Hour),
+			SBOMID:       sbomID2,
+			SourceFile:   source2,
+			Project:      project,
+			VulnID:       "CVE-2026-99005",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/e@v1.0.0",
+			Summary:      "due in 7 whole days",
+		},
+	}); err != nil {
+		t.Fatalf("InsertVulnerabilities(v2): %v", err)
+	}
+
+	detailV2, err := c.QueryProjectDetail(ctx, project)
+	if err != nil {
+		t.Fatalf("QueryProjectDetail(v2): %v", err)
+	}
+	if detailV2.OverdueCount != 2 || detailV2.DueWithin7DCount != 2 {
+		t.Errorf("project detail v2 counts = overdue:%d due7d:%d, want 2 and 2", detailV2.OverdueCount, detailV2.DueWithin7DCount)
+	}
+	projVulnsV2, err := c.QueryProjectVulnerabilities(ctx, project, "")
+	if err != nil {
+		t.Fatalf("QueryProjectVulnerabilities(v2): %v", err)
+	}
+	var got99001Overdue bool
+	for _, it := range projVulnsV2 {
+		if it.VulnID == "CVE-2026-99001" {
+			got99001Overdue = it.SLAStatus == remediation.StatusOverdue
+			if !got99001Overdue {
+				t.Errorf("CVE-2026-99001 in QueryProjectVulnerabilities = %+v, want overdue from earliest SBOM discovery", it)
+			}
+		}
+	}
+	if !got99001Overdue {
+		t.Errorf("CVE-2026-99001 not found as overdue in QueryProjectVulnerabilities")
+	}
 }

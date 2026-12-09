@@ -79,6 +79,10 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.SLAStatus, v.DueDate, daysRemaining,
 	}
 	for i := range rec {
+		if i == len(rec)-1 {
+			// days_remaining is a signed integer; negative values must stay numeric.
+			continue
+		}
 		rec[i] = csvSafe(rec[i])
 	}
 	return rec
