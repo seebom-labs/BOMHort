@@ -169,6 +169,10 @@ function githubPath(repo: string): string {
     .check-name { font-weight: 500; color: var(--text); }
     .check-score { text-align: center; font-weight: 700; border-radius: 4px; padding: 1px 0; }
     .check-reason { color: var(--text-secondary); overflow-wrap: anywhere; }
+    @media (max-width: 600px) {
+      .check-row { grid-template-columns: 1fr 40px; row-gap: 4px; }
+      .check-reason { grid-column: 1 / -1; }
+    }
 
     .projects-table {
       border: 1px solid var(--border);

@@ -19,6 +19,11 @@ const MaxReposPerRun = 5000
 // insertBatchSize is the number of results per ClickHouse insert.
 const insertBatchSize = 1000
 
+// partialInsertTimeout bounds storing the results of a run whose context
+// ended mid-fetch. The insert runs on a context of its own, since the run's
+// is already done.
+const partialInsertTimeout = time.Minute
+
 // Store persists Scorecard results.
 type Store interface {
 	// ScorecardRepos returns the "owner/repo" keys the corpus depends on.
@@ -50,6 +55,11 @@ type Report struct {
 
 // Sync fetches the Scorecard of every repository the corpus depends on that
 // has no result yet or one older than RefreshAfter, and stores the answers.
+//
+// When ctx ends mid-fetch (the refresher's time limit), the answers fetched so
+// far are still stored and ctx's error is returned. Without that, a first run
+// that cannot finish in time would start over with the same repositories on
+// every run.
 func Sync(ctx context.Context, store Store, fetcher Fetcher, now time.Time) (Report, error) {
 	var rep Report
 	repos, err := store.ScorecardRepos(ctx)
@@ -68,9 +78,15 @@ func Sync(ctx context.Context, store Store, fetcher Fetcher, now time.Time) (Rep
 		return rep, nil
 	}
 
-	results, err := fetcher.Fetch(ctx, due, now)
-	if err != nil {
-		return rep, err
+	results, fetchErr := fetcher.Fetch(ctx, due, now)
+	insertCtx := ctx
+	if fetchErr != nil {
+		if ctx.Err() == nil {
+			return rep, fetchErr
+		}
+		var cancel context.CancelFunc
+		insertCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), partialInsertTimeout)
+		defer cancel()
 	}
 	rows := make([]Result, 0, len(results))
 	for _, repo := range due {
@@ -87,11 +103,11 @@ func Sync(ctx context.Context, store Store, fetcher Fetcher, now time.Time) (Rep
 		rows = append(rows, r)
 	}
 	for start := 0; start < len(rows); start += insertBatchSize {
-		if err := store.InsertScorecardResults(ctx, rows[start:min(start+insertBatchSize, len(rows))]); err != nil {
+		if err := store.InsertScorecardResults(insertCtx, rows[start:min(start+insertBatchSize, len(rows))]); err != nil {
 			return rep, fmt.Errorf("storing results: %w", err)
 		}
 	}
-	return rep, nil
+	return rep, fetchErr
 }
 
 // dueRepos returns the repositories without a result or with one older than
