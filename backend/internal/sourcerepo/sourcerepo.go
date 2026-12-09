@@ -32,6 +32,8 @@ var browseMarkers = []struct {
 	{"/-/releases/", false},
 	{"/-/commit/", true},
 	{"/-/commits/", false},
+	{"/-/blob/", true},
+	{"/-/archive/", true},
 	// Gitea / Forgejo / Codeberg
 	{"/src/branch/", false},
 	{"/src/tag/", false},
@@ -42,6 +44,29 @@ var browseMarkers = []struct {
 	{"/tree/", false},
 	{"/commit/", true},
 	{"/commits/", false},
+	// Source archives and file views: "/blob/<ref>/<file>" and
+	// "/archive/<ref>.tar.gz". GitHub spells an archive ref with its full
+	// "refs/tags/" or "refs/heads/" prefix, so the whole remainder is kept
+	// and archiveRef cleans it up.
+	{"/blob/", true},
+	{"/archive/", false},
+}
+
+// archiveRef turns the tail of a GitHub archive URL into the ref it names:
+// "refs/tags/v1.2.3.tar.gz" becomes "v1.2.3".
+func archiveRef(s string) string {
+	for _, ext := range []string{".tar.gz", ".tar.bz2", ".tgz", ".zip"} {
+		if t, ok := strings.CutSuffix(s, ext); ok {
+			s = t
+			break
+		}
+	}
+	for _, prefix := range []string{"refs/tags/", "refs/heads/"} {
+		if t, ok := strings.CutPrefix(s, prefix); ok {
+			return t
+		}
+	}
+	return s
 }
 
 // knownForgeHosts are hosts where any "/owner/repo" path is a repository by
@@ -83,6 +108,8 @@ var knownForgeHosts = map[string]bool{
 //	https://github.com/x/y/tree/main        -> https://github.com/x/y, main
 //	https://github.com/x/y/releases/tag/v1  -> https://github.com/x/y, v1     (#355)
 //	https://github.com/x/y/commit/<sha>     -> https://github.com/x/y, <sha>  (#355)
+//	https://github.com/x/y/archive/refs/tags/v1.tar.gz -> https://github.com/x/y, v1
+//	https://github.com/x/y/blob/main/README.md -> https://github.com/x/y, main
 //	http(s)://github.com/x/y(.git)(@ref)    -> https://github.com/x/y, ref
 //	NOASSERTION / NONE / "" / non-VCS URLs  -> "", ""
 func Normalize(raw string) (repo, ref string) {
@@ -203,6 +230,9 @@ func normalize(raw string) (repo, ref string, evident bool) {
 				// "/releases/download/<ref>/<asset>": only the first segment
 				// is the ref, the remainder names an artefact.
 				rest, _, _ = strings.Cut(rest, "/")
+			}
+			if m.marker == "/archive/" {
+				rest = archiveRef(rest)
 			}
 			ref = rest
 		}

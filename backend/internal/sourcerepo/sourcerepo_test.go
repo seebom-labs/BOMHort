@@ -43,8 +43,18 @@ func TestNormalize(t *testing.T) {
 		{"gitea src tag", "https://codeberg.org/x/y/src/tag/v1.0", "https://codeberg.org/x/y", "v1.0"},
 		{"host lowercased", "https://GitHub.com/x/y", "https://github.com/x/y", ""},
 
+		// Source archive and file URLs, as SPDX downloadLocation often carries.
+		{"github archive tag", "https://github.com/x/y/archive/refs/tags/v1.2.3.tar.gz", "https://github.com/x/y", "v1.2.3"},
+		{"github archive branch", "https://github.com/x/y/archive/refs/heads/release/v1.zip", "https://github.com/x/y", "release/v1"},
+		{"github archive short", "https://github.com/x/y/archive/v1.2.3.tar.gz", "https://github.com/x/y", "v1.2.3"},
+		{"github archive sha", "https://github.com/x/y/archive/7f3a9c2e.zip", "https://github.com/x/y", "7f3a9c2e"},
+		{"gitlab dash archive", "https://gitlab.com/g/y/-/archive/v2.0/y-v2.0.tar.gz", "https://gitlab.com/g/y", "v2.0"},
+		{"github blob", "https://github.com/x/y/blob/main/README.md", "https://github.com/x/y", "main"},
+		{"gitlab dash blob", "https://gitlab.com/g/sub/y/-/blob/v1.0/cmd/main.go", "https://gitlab.com/g/sub/y", "v1.0"},
+
 		// A repo that happens to be *named* like a marker must not be cut.
 		{"repo named releases", "https://gitlab.com/releases/foo", "https://gitlab.com/releases/foo", ""},
+		{"repo named archive", "https://gitlab.com/archive/foo", "https://gitlab.com/archive/foo", ""},
 
 		// Ref via fragment (fallback only).
 		{"fragment ref", "https://github.com/x/y#v1.0.0", "https://github.com/x/y", "v1.0.0"},
