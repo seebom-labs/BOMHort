@@ -33,6 +33,7 @@ import { CryptoAgility } from '../../core/crypto.models';
     </section>
   `,
   styleUrls: ['./crypto.css'],
+  styles: [`ul { margin: 0; padding-inline-start: 1.5rem; overflow-wrap: anywhere; }`],
 })
 export class CryptoAgilityComponent implements OnChanges, OnDestroy {
   @Input() project = '';

@@ -86,7 +86,10 @@ substring. Add separate entries for distribution-specific package names and
 namespaces. A PQC threshold must have a reviewed source. The shipped
 `pkg:conan/openssl` entry uses 3.5.0 because the
 [OpenSSL 3.5 release](https://mirror.openssl-library.org/post/2025-04-08-openssl-35-final-release/)
-announces ML-KEM, ML-DSA and SLH-DSA support; other entries have no threshold.
+announces ML-KEM, ML-DSA and SLH-DSA support. The Bouncy Castle
+`bcprov-jdk18on` and `bcprov-jdk15to18` entries use version 1.79; see the
+[catalogue details](/docs/api-reference/#get-apiv1cryptolibraries). Other entries
+have no threshold.
 Thresholds are compared conservatively against
 matching package and PURL versions; missing, different or unparseable versions,
 and distribution packages with possible backports, remain unknown. A threshold

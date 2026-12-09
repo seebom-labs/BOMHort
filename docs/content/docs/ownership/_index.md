@@ -170,6 +170,9 @@ shows an explicit empty state. Software tabs remain available because one
 document may contain both software and cryptographic information. Uninspected
 documents open on the software view instead.
 
+For help interpreting crypto findings, coverage and errors, see
+[Understanding the Cryptography Inventory](/docs/cryptography/).
+
 Folder names cannot tie parent and subproject together: they differ between
 sources (`argo/` in one bucket, `argo-cd/` in the other), and many setups have
 no folder hierarchy, no GitHub and no repository at all. So the parent is
