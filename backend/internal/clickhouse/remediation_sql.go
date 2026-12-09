@@ -72,7 +72,7 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 	query := `
 		SELECT
 			countIf(` + statusExpr + ` = 'overdue') AS overdue_cnt,
-			countIf(` + statusExpr + ` IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` <= addDays(now('UTC'), 7)) AS due7_cnt
+			countIf(` + statusExpr + ` IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` < addDays(now('UTC'), 8)) AS due7_cnt
 		FROM (
 			SELECT sbom_id, vuln_id, purl, severity, discovered_at
 			FROM vulnerabilities FINAL` + ownerWhereSQL + `
@@ -131,7 +131,7 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 		)
 		SELECT
 			countIf(%s = 'overdue') AS overdue_cnt,
-			countIf(%s IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s <= addDays(now('UTC'), 7)) AS due7_cnt
+			countIf(%s IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s < addDays(now('UTC'), 8)) AS due7_cnt
 		FROM (
 			SELECT
 				v.vuln_id AS vuln_id,
