@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -54,5 +56,61 @@ func TestVulnListHandler_KEVParam(t *testing.T) {
 	h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?kev=invalid", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status for invalid kev = %d, want 400", rec.Code)
+	}
+}
+
+type fakeKEVStatusQuerier struct {
+	gotEnabled bool
+	resp       *dto.KEVStatusResponse
+	err        error
+}
+
+func (f *fakeKEVStatusQuerier) QueryKEVStatus(_ context.Context, enabled bool) (*dto.KEVStatusResponse, error) {
+	f.gotEnabled = enabled
+	return f.resp, f.err
+}
+
+func TestKEVStatusHandler(t *testing.T) {
+	q := &fakeKEVStatusQuerier{
+		resp: &dto.KEVStatusResponse{
+			Enabled: true,
+			State:   "ok",
+			Sources: []dto.KEVSourceStatus{{
+				Source:         "cisa",
+				State:          "ok",
+				CatalogVersion: "2026.12.01",
+				DateReleased:   "2026-12-01T12:00:00Z",
+				EntryCount:     1200,
+				LastAttemptAt:  "2026-12-02T02:00:00Z",
+				LastSuccessAt:  "2026-12-02T02:00:00Z",
+				LastResult:     "unchanged",
+			}},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	kevStatusHandler(true, q).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/kev/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if !q.gotEnabled {
+		t.Error("expected enabled=true to be forwarded")
+	}
+	var decoded dto.KEVStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if decoded.State != "ok" || len(decoded.Sources) != 1 || decoded.Sources[0].CatalogVersion != "2026.12.01" {
+		t.Errorf("decoded = %+v, want state=ok cisa v2026.12.01", decoded)
+	}
+
+	errQ := &fakeKEVStatusQuerier{err: errors.New("clickhouse unreachable")}
+	rec = httptest.NewRecorder()
+	kevStatusHandler(false, errQ).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/kev/status", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("error status = %d, want 500", rec.Code)
+	}
+	if errQ.gotEnabled {
+		t.Error("expected enabled=false to be forwarded")
 	}
 }

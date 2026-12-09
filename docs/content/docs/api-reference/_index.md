@@ -191,6 +191,8 @@ Every finding reports whether its CVE (matched by `vuln_id` or any alias) appear
 
 Pass `?kev=true` on `/api/v1/vulnerabilities`, `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities`, or `/api/v1/reports/vulnerabilities?format=csv` to keep only KEV-listed findings (`400` on invalid values). `GET /api/v1/stats/dashboard` and `GET /api/v1/projects/{name}` also return `kev_count`.
 
+`GET /api/v1/kev/status` reports the catalogue sync state per source (`enabled`, overall `state`, and each source's `state`, `catalog_version`, `date_released`, `entry_count`, `last_attempt_at`, `last_success_at`, `last_result`, and `last_error`) so alerting clients can tell "no finding is on KEV" from "KEV has not been loaded or failed to sync". Possible `state` values are `ok`, `sync_failed`, `missing`, and `disabled`.
+
 ### Error Responses
 
 All errors return:

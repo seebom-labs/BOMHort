@@ -25,6 +25,7 @@ import type {
   GlobalSearchResponse,
   ImageDetail,
   ImageListItem,
+  KEVStatusResponse,
   LicenseComplianceItem,
   LicenseDiscrepancyItem,
   LicenseExceptionsFile,
@@ -608,5 +609,9 @@ export class BomhortApiClient {
     const origin = typeof originOrSignal === 'string' ? originOrSignal : '';
     const signal = isSignal(originOrSignal) ? originOrSignal : maybeSignal;
     return this.get(`/namespaces/${encodeURIComponent(namespace)}/sboms${query({ cluster, page, page_size: pageSize, origin })}`, signal);
+  }
+
+  getKevStatus(signal?: AbortSignal): Promise<KEVStatusResponse> {
+    return this.get('/kev/status', signal);
   }
 }
