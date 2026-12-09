@@ -103,6 +103,14 @@ combined inventory of algorithms. Importing that file does not make BOMHort a
 runtime monitor. Its timestamp and tool identity are claims from the producer,
 not independent verification or a signature.
 
+BOMHort recognizes a specific set of `tls:*` properties for probe results.
+These property names are a supported producer profile, not a guarantee that
+every CycloneDX producer uses the same names or meanings. Other properties
+are not interpreted as TLS evidence. If a scan report contains information
+that does not appear here, ask its producer which fields the CBOM exports;
+an empty view does not prove that no probe or endpoint exists. The exact
+supported names and limits are listed in the [API reference](/docs/api-reference/#get-apiv1sbomsidcrypto).
+
 Keep these three statements separate:
 
 | Evidence | What it establishes | What it does not establish |
@@ -134,6 +142,19 @@ counts, peers, observation windows, failed probes or ports without successful
 TLS. BOMHort cannot reconstruct those facts from asset dependencies. A missing
 endpoint or unsuccessful TLS probe is not proof of plaintext traffic. Store
 and review the source report alongside the CBOM when those details matter.
+
+Certificate details may include a serial number and SHA-256 fingerprint
+reported by the source. These can help distinguish reported certificates, but
+they are not independently verified and do not prove which certificate is
+deployed or trusted. A serial number alone does not uniquely identify a
+certificate; compare it with its issuer. Missing, invalid or duplicated
+properties are not selected. Older snapshots need reinspection from the
+original document to capture these details.
+
+An endpoint's dependency references can also be incomplete: the source may
+name an unknown or duplicate reference, or the extraction limit may be reached.
+Older snapshots may not record completeness. An incomplete or unknown list
+does not prove that the endpoint has no other dependencies.
 
 ## Policy and messages
 

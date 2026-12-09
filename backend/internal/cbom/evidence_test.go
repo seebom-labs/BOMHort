@@ -35,7 +35,7 @@ func TestEndpointEvidence(t *testing.T) {
 		e.DefaultProbe.Group != "X25519" || e.DefaultProbe.Signature != "ECDSA" ||
 		e.TLS12Probe.Group != "P-256" || e.TLS12Probe.Signature != "RSA-PSS" ||
 		e.TLS12Probe.CipherSuite != "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256" || len(e.TLS12AcceptedGroups) != 2 ||
-		len(e.TLS13AcceptedGroups) != 2 || len(e.DependencyRefs) != 1 || e.DependencyRefs[0] != "alg" {
+		len(e.TLS13AcceptedGroups) != 2 || len(e.DependencyRefs) != 1 || e.DependencyRefs[0] != "alg" || e.DependencyRefsStatus != "incomplete" {
 		t.Fatalf("unexpected evidence %+v", evidence)
 	}
 	raw, err := json.Marshal(evidence)
@@ -59,10 +59,11 @@ func TestEndpointAmbiguityAndLimits(t *testing.T) {
 	}
 
 	e := evidence.Endpoints[0]
-	if !e.AmbiguousRef || len(e.DependencyRefs) != 0 || len(e.AmbiguousProperties) != 3 ||
+	if !e.AmbiguousRef || e.DependencyRefsStatus != "incomplete" || len(e.DependencyRefs) != 0 || len(e.AmbiguousProperties) != 3 ||
 		e.DefaultProbe.Group != "" || e.DefaultProbe.Signature != "" || e.TLS12Probe.Group != "" {
 		t.Fatalf("ambiguous data accepted: %+v", e)
 	}
+
 	var b strings.Builder
 	b.WriteString(`{"bomFormat":"CycloneDX","components":[`)
 	for i := 0; i < 1001; i++ {
@@ -75,5 +76,27 @@ func TestEndpointAmbiguityAndLimits(t *testing.T) {
 	_, evidence, err = ExtractDocument(strings.NewReader(b.String()))
 	if err != nil || len(evidence.Endpoints) != 1000 || !evidence.EndpointsTruncated {
 		t.Fatalf("endpoint limit %d truncated %v err %v", len(evidence.Endpoints), evidence.EndpointsTruncated, err)
+	}
+}
+
+func TestEndpointDependencyStatuses(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","components":[
+	  {"type":"application","bom-ref":"missing","properties":[{"name":"tls:default:group","value":"X25519"}]},
+	  {"type":"application","bom-ref":"empty","properties":[{"name":"tls:default:group","value":"X25519"}]},
+	  {"type":"application","bom-ref":"valid","properties":[{"name":"tls:default:group","value":"X25519"}]},
+	  {"type":"application","bom-ref":"bad","properties":[{"name":"tls:default:group","value":"X25519"}]},
+	  {"type":"application","bom-ref":"no-list","properties":[{"name":"tls:default:group","value":"X25519"}]},
+	  {"type":"cryptographic-asset","bom-ref":"alg"},
+	  {"type":"library","bom-ref":"dup"},{"type":"library","bom-ref":"dup"}],
+	  "dependencies":[{"ref":"empty","dependsOn":[]},{"ref":"valid","dependsOn":["alg","alg"]},
+	  {"ref":"bad","dependsOn":["unknown","dup","bad\nref"]},{"ref":"no-list"}]}`
+	_, evidence, err := ExtractDocument(strings.NewReader(input))
+	if err != nil || len(evidence.Endpoints) != 5 {
+		t.Fatalf("evidence: %+v %v", evidence, err)
+	}
+	for i, want := range []string{"unreported", "complete", "complete", "incomplete", "incomplete"} {
+		if got := evidence.Endpoints[i].DependencyRefsStatus; got != want {
+			t.Errorf("endpoint %d status %q, want %q", i, got, want)
+		}
 	}
 }

@@ -39,6 +39,7 @@ type Endpoint struct {
 	AmbiguousRef            bool     `json:"ambiguous_ref"`
 	DependencyRefs          []string `json:"dependency_refs"`
 	DependencyRefsTruncated bool     `json:"dependency_refs_truncated"`
+	DependencyRefsStatus    string   `json:"dependency_refs_status,omitempty"`
 }
 
 // ClassifyProbes assesses explicit role-specific probe names, never cipher suites.
@@ -68,6 +69,14 @@ func (e *Endpoint) ClassifyProbes() {
 }
 
 func classifyProbeName(name string, group bool) QuantumClass {
+	if !group {
+		switch strings.ToLower(name) {
+		case "rsa_pss_rsae_sha256", "rsa_pss_rsae_sha384", "rsa_pss_rsae_sha512",
+			"rsa_pss_pss_sha256", "rsa_pss_pss_sha384", "rsa_pss_pss_sha512",
+			"rsa_pkcs1_sha1", "rsa_pkcs1_sha256", "rsa_pkcs1_sha384", "rsa_pkcs1_sha512":
+			return QuantumVulnerable
+		}
+	}
 	n := normalizeName(name)
 	if group {
 		switch n {
@@ -125,8 +134,14 @@ func extractEvidence(doc document, counts map[string]int) Evidence {
 		evidence.Source = source
 	}
 	deps := make(map[string][]string)
+	reportedDeps := make(map[string]bool)
+	incompleteDeps := make(map[string]bool)
 	for _, dep := range doc.Dependencies {
 		if dep.Ref != "" && counts[dep.Ref] == 1 {
+			reportedDeps[dep.Ref] = true
+			if dep.DependsOn == nil {
+				incompleteDeps[dep.Ref] = true
+			}
 			deps[dep.Ref] = append(deps[dep.Ref], dep.DependsOn...)
 		}
 	}
@@ -137,7 +152,8 @@ func extractEvidence(doc document, counts map[string]int) Evidence {
 				Ref: c.Ref, Name: sanitize.LogParamLimit(c.Name, 1024),
 				TLS13AcceptedGroups: []string{}, TLS12AcceptedGroups: []string{},
 				AmbiguousProperties: []string{}, DependencyRefs: []string{},
-				AmbiguousRef: !validRef(c.Ref) || counts[c.Ref] != 1,
+				AmbiguousRef:         !validRef(c.Ref) || counts[c.Ref] != 1,
+				DependencyRefsStatus: "unreported",
 			}
 			if !validRef(endpoint.Ref) {
 				endpoint.Ref = ""
@@ -199,15 +215,26 @@ func extractEvidence(doc document, counts map[string]int) Evidence {
 						endpoint.TLS13AcceptedGroups = strings.Fields(values[0])
 					}
 				}
-				if !endpoint.AmbiguousRef {
+				if endpoint.AmbiguousRef {
+					endpoint.DependencyRefsStatus = "incomplete"
+				} else if reportedDeps[c.Ref] {
+					endpoint.DependencyRefsStatus = "complete"
+					if incompleteDeps[c.Ref] {
+						endpoint.DependencyRefsStatus = "incomplete"
+					}
 					seen := map[string]bool{}
 					for _, ref := range deps[c.Ref] {
-						if !validRef(ref) || counts[ref] != 1 || seen[ref] {
+						if !validRef(ref) || counts[ref] != 1 {
+							endpoint.DependencyRefsStatus = "incomplete"
+							continue
+						}
+						if seen[ref] {
 							continue
 						}
 						seen[ref] = true
 						if len(endpoint.DependencyRefs) == 256 {
 							endpoint.DependencyRefsTruncated = true
+							endpoint.DependencyRefsStatus = "incomplete"
 							break
 						}
 						endpoint.DependencyRefs = append(endpoint.DependencyRefs, ref)

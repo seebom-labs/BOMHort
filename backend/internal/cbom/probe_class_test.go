@@ -42,6 +42,7 @@ func TestClassifyTLSProbes(t *testing.T) {
 			group:    Unknown, signature: Unknown, group12: Unknown, signature12: Unknown,
 		},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.endpoint.ClassifyProbes()
@@ -49,5 +50,25 @@ func TestClassifyTLSProbes(t *testing.T) {
 				t.Fatalf("classes: default %+v tls12 %+v", p, q)
 			}
 		})
+	}
+}
+
+func TestTLSRSASignatureSchemes(t *testing.T) {
+	for _, name := range []string{
+		"rsa_pss_rsae_sha256", "rsa_pss_rsae_sha384", "rsa_pss_rsae_sha512",
+		"rsa_pss_pss_sha256", "rsa_pss_pss_sha384", "rsa_pss_pss_sha512",
+		"rsa_pkcs1_sha1", "rsa_pkcs1_sha256", "rsa_pkcs1_sha384", "rsa_pkcs1_sha512",
+	} {
+		if got := classifyProbeName(name, false); got != QuantumVulnerable {
+			t.Errorf("%s signature: %s", name, got)
+		}
+		if got := classifyProbeName(name, true); got != Unknown {
+			t.Errorf("%s group: %s", name, got)
+		}
+	}
+	for _, name := range []string{"rsa_pss_rsae_sha999", "rsa_pss_rsae_sha256_extra", "prefix_rsa_pkcs1_sha256", "rsa-pss-rsae-sha256"} {
+		if got := classifyProbeName(name, false); got != Unknown {
+			t.Errorf("%s: %s", name, got)
+		}
 	}
 }

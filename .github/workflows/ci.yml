@@ -181,7 +181,7 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
 
       - name: Bundle size against baseline
-        run: npx ng build --configuration=production && npm run e2e:bundle-size && npm run build:elements
+        run: npx ng build --configuration=production --stats-json && node --test e2e/bundle-size.test.mjs && npm run e2e:bundle-size && npm run build:elements
 
       # Same manifests the release job publishes; a broken `files`/`main` fails here, not on release day.
       - name: npm publish dry-run

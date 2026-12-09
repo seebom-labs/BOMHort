@@ -3,9 +3,11 @@ package clickhouse
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	json "github.com/goccy/go-json"
 	"github.com/google/uuid"
 	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -23,6 +25,7 @@ func TestCryptoDocumentIntegration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	result, err := c.QueryCryptoDocument(ctx, id.String(), 1, 1)
 	if err != nil || result.Inspected || result.Total != 0 {
 		t.Fatalf("before inspection: %+v, %v", result, err)
@@ -68,5 +71,34 @@ func TestCryptoDocumentIntegration(t *testing.T) {
 	}
 	if _, err := c.QueryCryptoDocument(ctx, uuid.NewString(), 1, 50); !errors.Is(err, ErrSBOMNotFound) {
 		t.Errorf("unknown SBOM: %v", err)
+	}
+}
+
+func TestHistoricalIKESanitizedOnReadIntegration(t *testing.T) {
+	c := testClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	id, generation, now := uuid.New(), uuid.New(), time.Now().UTC()
+	if err := c.InsertSBOM(ctx, &models.SBOM{SBOMID: id, IngestedAt: now, SourceFile: "legacy.json", SPDXVersion: "CycloneDX-1.7", DocumentName: "legacy", CreationDate: now, SHA256Hash: uuid.NewString()}); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"name":"IKE","properties":{"assetType":"protocol","protocolProperties":{"ikev2TransformTypes":{"encr":[{"name":"AES","keyLength":256,"algorithm":"alg","privateKey":"secret"}],"ke":["alg",{"group":31,"algorithm":"alg","secret":"secret"}]}}}}`
+	if err := c.Conn.Exec(ctx, `INSERT INTO crypto_assets (ingested_at, sbom_id, generation, asset_index, cluster, namespace, project, name, asset_type, bom_ref, asset_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, now, id, generation, uint32(0), "", "", "", "IKE", "protocol", "", raw); err != nil {
+		t.Fatal(err)
+	}
+	cert := `{"name":"cert","properties":{"assetType":"certificate"},"certificate_evidence":{"serial_number":"A123","sha256_fingerprint":"` + strings.Repeat("AB:", 31) + `AB"}}`
+	if err := c.Conn.Exec(ctx, `INSERT INTO crypto_assets (ingested_at, sbom_id, generation, asset_index, cluster, namespace, project, name, asset_type, bom_ref, asset_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, now, id, generation, uint32(1), "", "", "", "cert", "certificate", "", cert); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Conn.Exec(ctx, `INSERT INTO crypto_documents (ingested_at, sbom_id, generation, cluster, namespace, project, evidence_json) VALUES (?, ?, ?, ?, ?, ?, ?)`, now, id, generation, "", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	result, err := c.QueryCryptoDocument(ctx, id.String(), 1, 50)
+	if err != nil || len(result.Data) != 2 || result.Data[1].CertificateEvidence == nil || result.Data[1].CertificateEvidence.SerialNumber != "A123" {
+		t.Fatalf("read: %+v %v", result, err)
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil || strings.Contains(string(encoded), "secret") || !strings.Contains(string(encoded), `"keyLength":256`) || !strings.Contains(string(encoded), `"group":31`) {
+		t.Fatalf("unsafe result: %s (%v)", encoded, err)
 	}
 }

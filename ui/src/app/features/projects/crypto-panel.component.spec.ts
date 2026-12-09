@@ -104,6 +104,7 @@ describe('CryptoPanelComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('TLS 1.3 source-reported accepted groups');
     expect(fixture.nativeElement.textContent).toContain('tls.cipherSuite');
     expect(fixture.nativeElement.textContent).toContain('Declared dependency references: lib-ref');
+    expect(fixture.nativeElement.textContent).toContain('Dependency reference resolution status is unknown.');
     expect(fixture.nativeElement.textContent).toContain('not observed runtime use or proof of deployment');
     fixture.nativeElement.querySelector('[aria-label="Algorithms"] button').click();
     fixture.detectChanges();
@@ -111,6 +112,34 @@ describe('CryptoPanelComponent', () => {
     fixture.nativeElement.querySelector('[aria-label="Cryptographic asset details"] button').click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('pre')).toBeNull();
+    const loadedDocument = fixture.componentInstance.document!;
+    const statuses = [
+      ['incomplete', 'Dependency reference resolution is incomplete; some references may be missing.'],
+      ['complete', 'Dependency reference resolution: complete for the reported list.'],
+      ['unreported', 'Dependency references were not reported.'],
+      [undefined, 'Dependency reference resolution status is unknown.'],
+    ] as const;
+    for (const [status, message] of statuses) {
+      fixture.componentInstance.loadAssets(1);
+      http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto')
+        .flush({ ...loadedDocument, endpoints: [{ ...loadedDocument.endpoints![0], dependency_refs_status: status }] });
+      await fixture.whenStable();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      await fixture.whenStable();
+      expect(fixture.nativeElement.textContent).toContain(message);
+      expect(fixture.nativeElement.textContent).toContain('Declared dependency references: lib-ref');
+    }
+    fixture.componentInstance.loadAssets(1);
+    http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto')
+      .flush({ ...loadedDocument, endpoints: [{ ...loadedDocument.endpoints![0], dependency_refs: [] }] });
+    await fixture.whenStable();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('No resolvable dependency references available.');
+    fixture.componentInstance.loadAssets(1);
+    http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto').flush({ ...loadedDocument, endpoints: [] });
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('No supported TLS endpoint probe properties were found. Other properties may exist.');
     const versionInput = fixture.nativeElement.querySelector('#crypto-version') as HTMLInputElement;
     versionInput.value = '1';
     versionInput.dispatchEvent(new Event('input'));

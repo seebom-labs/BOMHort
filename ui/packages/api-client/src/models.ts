@@ -40,6 +40,7 @@ export interface CryptoAsset {
   used_by_refs: string[] | null;
   used_by_components?: { ref: string; name: string }[];
   signature_algorithm?: string;
+  certificate_evidence?: { serial_number?: string; sha256_fingerprint?: string } | null;
   suite_indicators?: { name: string; classes: CryptoAsset['quantum_class'][]; unresolved_refs: number }[];
   properties: {
     assetType: string;
@@ -95,6 +96,7 @@ export interface CryptoEndpointEvidence {
   ambiguous_ref: boolean;
   dependency_refs: string[];
   dependency_refs_truncated: boolean;
+  dependency_refs_status?: 'complete' | 'unreported' | 'incomplete';
 }
 
 export interface CryptoDocument extends PaginatedResponse<CryptoAsset> {

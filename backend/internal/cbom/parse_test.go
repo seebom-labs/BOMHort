@@ -130,6 +130,51 @@ func TestExtractCycloneDX17CryptoProperties(t *testing.T) {
 	}
 }
 
+func TestIKETransformsSanitizeIngestAndStoredAssets(t *testing.T) {
+	transforms := `{"encr":[{"name":"AES","keyLength":256,"algorithm":"alg","privateKey":{"value":"secret-encr"},"group":7}],
+		"prf":[{"name":"PRF","algorithm":"alg","secret":"secret-prf"}],
+		"integ":[{"name":"INTEG","algorithm":"alg","value":"secret-integ"}],
+		"ke":[{"group":31,"algorithm":"alg","keyLength":128,"secret":"secret-ke"},"alg"],
+		"auth":[{"name":"AUTH","algorithm":"alg","secret":"secret-auth"}],"esn":true}`
+	input := `{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","bom-ref":"alg","cryptoProperties":{"assetType":"algorithm"}},{"type":"cryptographic-asset","bom-ref":"ike","cryptoProperties":{"assetType":"protocol","protocolProperties":{"ikev2TransformTypes":` + transforms + `}}}]}`
+	assets, err := Extract(strings.NewReader(input))
+	if err != nil || len(assets) != 2 || !reflect.DeepEqual(assets[0].UsedByRefs, []string{"ike"}) {
+		t.Fatalf("ingest: %+v %v", assets, err)
+	}
+	stored := `{"name":"IKE","properties":{"assetType":"protocol","protocolProperties":{"ikev2TransformTypes":` + transforms + `}}}`
+	var old Asset
+	if err := json.Unmarshal([]byte(stored), &old); err != nil {
+		t.Fatal(err)
+	}
+	for _, asset := range []Asset{assets[1], old} {
+		raw, err := json.Marshal(asset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"secret-", `"privateKey"`, `"group":7`, `"keyLength":128`} {
+			if strings.Contains(string(raw), bad) {
+				t.Errorf("unsafe nonstandard field %s: %s", bad, raw)
+			}
+		}
+		for _, good := range []string{`"name":"AES"`, `"keyLength":256`, `"group":31`, `"algorithm":"alg"`, `"ke":[{"group":31,"algorithm":"alg"},"alg"]`, `"esn":true`} {
+			if !strings.Contains(string(raw), good) {
+				t.Errorf("lost standard field %s: %s", good, raw)
+			}
+		}
+	}
+}
+
+func TestIKEEmptyArraysStayEmpty(t *testing.T) {
+	var transforms IKEv2Transforms
+	if err := json.Unmarshal([]byte(`{"encr":[],"prf":null}`), &transforms); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(transforms)
+	if err != nil || !strings.Contains(string(raw), `"encr":[]`) || !strings.Contains(string(raw), `"prf":null`) {
+		t.Fatalf("empty arrays: %s (%v)", raw, err)
+	}
+}
+
 func TestExtractIgnoresAmbiguousReferences(t *testing.T) {
 	input := `{"bomFormat":"CycloneDX","components":[
 	  {"type":"cryptographic-asset","bom-ref":"dup","name":"RSA"},

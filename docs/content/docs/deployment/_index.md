@@ -243,6 +243,14 @@ It still does not repair historical package, vulnerability or license rows.
 Run reinspection to populate newly added per-suite algorithm indicators on
 older crypto snapshots. Indicators show only references that resolve uniquely
 within that document; they do not prove negotiated runtime algorithms.
+Suite indicators are stored at extraction time and can be stale after an
+algorithm classification change; reinspection recomputes them. TLS probe
+classes, in contrast, are computed on read. Reinspection also populates the
+endpoint dependency completeness status; older snapshots without it are
+unknown, not evidence that no dependencies were reported.
+Reinspection also captures valid, uniquely reported X.509 serial numbers and
+SHA-256 fingerprints on certificate assets; older snapshots cannot recover
+these claims without the original source.
 Reinspection also populates newly supported TLS endpoint probe properties and
 document provenance. Existing snapshots without this metadata remain readable;
 absence of endpoint evidence is not a negative TLS finding. Apply pending

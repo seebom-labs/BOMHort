@@ -33,6 +33,42 @@ func TestCryptoDocumentEvidenceResponse(t *testing.T) {
 	}
 }
 
+func TestCryptoDocumentHistoricalIKEIsSanitized(t *testing.T) {
+	stored := `{"name":"IKE","properties":{"assetType":"protocol","protocolProperties":{"ikev2TransformTypes":{"encr":[{"name":"AES","keyLength":256,"algorithm":"alg","privateKey":"secret"}],"ke":["alg",{"group":31,"algorithm":"alg","value":"secret"}]}}}}`
+	var asset cbom.Asset
+	if err := json.Unmarshal([]byte(stored), &asset); err != nil {
+		t.Fatal(err)
+	}
+	reader := &fakeCryptoReader{result: &clickhouse.CryptoDocument{Inspected: true, Data: []clickhouse.CryptoAsset{{Asset: asset}}}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(reader))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+patchTestID+"/crypto", nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, "secret") || strings.Contains(body, "privateKey") ||
+		!strings.Contains(body, `"keyLength":256`) || !strings.Contains(body, `"group":31`) || !strings.Contains(body, `"ke":["alg"`) {
+		t.Fatalf("historical asset response: %s", body)
+	}
+}
+
+func TestCryptoDocumentCertificateEvidenceResponse(t *testing.T) {
+	var asset cbom.Asset
+	stored := `{"name":"cert","properties":{"assetType":"certificate"},"certificate_evidence":{"serial_number":"A123","sha256_fingerprint":"` + strings.Repeat("AB:", 31) + `AB","secret":"must-not-leak"}}`
+	if err := json.Unmarshal([]byte(stored), &asset); err != nil {
+		t.Fatal(err)
+	}
+	reader := &fakeCryptoReader{result: &clickhouse.CryptoDocument{Inspected: true, Data: []clickhouse.CryptoAsset{{Asset: asset}}}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(reader))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+patchTestID+"/crypto", nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, "must-not-leak") ||
+		!strings.Contains(body, `"serial_number":"A123"`) || !strings.Contains(body, `"sha256_fingerprint":`) {
+		t.Fatalf("certificate response: %s", body)
+	}
+}
+
 type fakeCryptoReader struct {
 	result *clickhouse.CryptoDocument
 	err    error

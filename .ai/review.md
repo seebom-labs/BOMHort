@@ -174,7 +174,7 @@ Apply this section to templates, styles, components, navigation, site config,
 web-component wrappers and API changes affecting what the UI displays.
 
 ```bash
-(cd ui && npx ng test --watch=false && npx ng build --configuration=production)
+(cd ui && npx ng test --watch=false && npx ng build --configuration=production --stats-json)
 (cd ui && npm run e2e:bundle-size && npm run build:elements)
 make ui-e2e
 ```

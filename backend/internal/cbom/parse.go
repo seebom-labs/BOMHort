@@ -10,13 +10,14 @@ import (
 
 // Asset is a cryptographic asset and the document-local references to it.
 type Asset struct {
-	Ref                string           `json:"ref"`
-	Name               string           `json:"name"`
-	Properties         CryptoProperties `json:"properties"`
-	UsedByRefs         []string         `json:"used_by_refs"`
-	UsedByComponents   []ComponentRef   `json:"used_by_components,omitempty"`
-	SignatureAlgorithm string           `json:"signature_algorithm,omitempty"`
-	SuiteIndicators    []SuiteIndicator `json:"suite_indicators,omitempty"`
+	Ref                 string               `json:"ref"`
+	Name                string               `json:"name"`
+	Properties          CryptoProperties     `json:"properties"`
+	UsedByRefs          []string             `json:"used_by_refs"`
+	UsedByComponents    []ComponentRef       `json:"used_by_components,omitempty"`
+	SignatureAlgorithm  string               `json:"signature_algorithm,omitempty"`
+	SuiteIndicators     []SuiteIndicator     `json:"suite_indicators,omitempty"`
+	CertificateEvidence *CertificateEvidence `json:"certificate_evidence,omitempty"`
 }
 
 type SuiteIndicator struct {
@@ -76,33 +77,88 @@ type ProtocolProperties struct {
 }
 
 type IKEv2Transforms struct {
-	Encryption              json.RawMessage `json:"encr"`
-	PRF                     json.RawMessage `json:"prf"`
-	Integrity               json.RawMessage `json:"integ"`
-	KeyExchange             json.RawMessage `json:"ke"`
-	Authentication          json.RawMessage `json:"auth"`
-	ExtendedSequenceNumbers *bool           `json:"esn"`
+	Encryption              ikeEntries[ikeEncryption] `json:"encr"`
+	PRF                     ikeEntries[ikeNamed]      `json:"prf"`
+	Integrity               ikeEntries[ikeNamed]      `json:"integ"`
+	KeyExchange             ikeEntries[ikeExchange]   `json:"ke"`
+	Authentication          ikeEntries[ikeNamed]      `json:"auth"`
+	ExtendedSequenceNumbers *bool                     `json:"esn"`
+}
+
+type ikeNamed struct {
+	Name      *string `json:"name,omitempty"`
+	Algorithm *string `json:"algorithm,omitempty"`
+}
+type ikeEncryption struct {
+	ikeNamed
+	KeyLength *int `json:"keyLength,omitempty"`
+}
+type ikeExchange struct {
+	Group     *int    `json:"group,omitempty"`
+	Algorithm *string `json:"algorithm,omitempty"`
+}
+type ikeEntry[T any] struct {
+	ref    *string
+	object *T
+}
+type ikeEntries[T any] []ikeEntry[T]
+
+func (entries *ikeEntries[T]) UnmarshalJSON(raw []byte) error {
+	var values []json.RawMessage
+	if err := json.Unmarshal(raw, &values); err != nil {
+		// Older snapshots could contain arbitrary non-array values.
+		*entries = nil
+		return nil
+	}
+	if values == nil {
+		*entries = nil
+	} else {
+		*entries = make(ikeEntries[T], 0, len(values))
+	}
+	for _, value := range values {
+		var ref string
+		if len(value) > 0 && value[0] == '"' && json.Unmarshal(value, &ref) == nil {
+			*entries = append(*entries, ikeEntry[T]{ref: &ref})
+		} else if len(value) > 0 && value[0] == '{' {
+			var object T
+			if json.Unmarshal(value, &object) == nil {
+				*entries = append(*entries, ikeEntry[T]{object: &object})
+			}
+		}
+	}
+	return nil
+}
+
+func (entry ikeEntry[T]) MarshalJSON() ([]byte, error) {
+	if entry.ref != nil {
+		return json.Marshal(*entry.ref)
+	}
+	return json.Marshal(entry.object)
 }
 
 func (i *IKEv2Transforms) algorithmRefs() []string {
 	var refs []string
-	for _, field := range []json.RawMessage{i.Encryption, i.PRF, i.Integrity, i.KeyExchange, i.Authentication} {
-		var entries []json.RawMessage
-		if err := json.Unmarshal(field, &entries); err != nil {
-			continue
+	for _, e := range i.Encryption {
+		if e.ref != nil {
+			refs = append(refs, *e.ref)
+		} else if e.object != nil && e.object.Algorithm != nil {
+			refs = append(refs, *e.object.Algorithm)
 		}
-		for _, entry := range entries {
-			var ref string
-			if err := json.Unmarshal(entry, &ref); err == nil {
-				refs = append(refs, ref)
-				continue
+	}
+	for _, entries := range []ikeEntries[ikeNamed]{i.PRF, i.Integrity, i.Authentication} {
+		for _, e := range entries {
+			if e.ref != nil {
+				refs = append(refs, *e.ref)
+			} else if e.object != nil && e.object.Algorithm != nil {
+				refs = append(refs, *e.object.Algorithm)
 			}
-			var transform struct {
-				Algorithm string `json:"algorithm"`
-			}
-			if err := json.Unmarshal(entry, &transform); err == nil {
-				refs = append(refs, transform.Algorithm)
-			}
+		}
+	}
+	for _, e := range i.KeyExchange {
+		if e.ref != nil {
+			refs = append(refs, *e.ref)
+		} else if e.object != nil && e.object.Algorithm != nil {
+			refs = append(refs, *e.object.Algorithm)
 		}
 	}
 	return refs
@@ -230,6 +286,9 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 			asset := Asset{Ref: c.Ref, Name: c.Name}
 			if c.Properties != nil {
 				asset.Properties = *c.Properties
+			}
+			if asset.Properties.AssetType == "certificate" {
+				asset.CertificateEvidence = extractCertificateEvidence(c.TLSProperties)
 			}
 			if c.Ref != "" {
 				asset.UsedByRefs = usedBy[c.Ref]

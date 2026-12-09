@@ -124,7 +124,7 @@ import { CryptoAgilityComponent } from '../crypto/crypto-agility.component';
         <h4>TLS endpoint probe evidence</h4>
         <p class="meta">Only explicit tls:* properties are probe-reported evidence. Dependency links are declarations, not observed runtime use or proof of deployment. Class labels apply separately to a key-exchange group or authentication signature; they are not an overall readiness assessment.</p>
         <p *ngIf="!document.endpoints || (!document.endpoints.length && !document.source)">Endpoint evidence is unavailable in this stored snapshot; older snapshots may not preserve it. This is not evidence that no endpoints exist.</p>
-        <p *ngIf="document.endpoints?.length === 0 && document.source">No TLS endpoint probe properties were reported by this source.</p>
+        <p *ngIf="document.endpoints?.length === 0 && document.source">No supported TLS endpoint probe properties were found. Other properties may exist.</p>
         <p *ngIf="document.endpoints_truncated" class="ambiguity" role="note">Endpoint evidence is truncated at BOMHort's extraction limit; some records are omitted.</p>
         <p *ngIf="document.endpoints?.length">{{ document.endpoints!.length }} endpoint records from source properties.</p>
         <cdk-virtual-scroll-viewport *ngIf="document.endpoints?.length" itemSize="280" class="endpoint-list"
@@ -165,7 +165,13 @@ import { CryptoAgilityComponent } from '../crypto/crypto-agility.component';
           <p><strong>TLS 1.2 source-reported accepted groups:</strong> {{ endpoint.tls12_accepted_groups.length ? endpoint.tls12_accepted_groups.join(', ') : 'Not reported' }}</p>
           <p *ngIf="endpoint.ambiguous_properties.length" class="ambiguity"><strong>Ambiguous properties:</strong> {{ endpoint.ambiguous_properties.join(', ') }}. These values were not selected as evidence.</p>
           <p *ngIf="endpoint.dependency_refs.length"><strong>Declared dependency references:</strong> {{ endpoint.dependency_refs.join(', ') }}<span *ngIf="endpoint.dependency_refs_truncated"> (list truncated)</span></p>
-          <p *ngIf="!endpoint.dependency_refs.length">No dependency references reported.</p>
+          <p *ngIf="!endpoint.dependency_refs.length">No resolvable dependency references available.</p>
+          <p [ngSwitch]="endpoint.dependency_refs_status" role="note">
+            <span *ngSwitchCase="'complete'">Dependency reference resolution: complete for the reported list.</span>
+            <span *ngSwitchCase="'unreported'">Dependency references were not reported.</span>
+            <span *ngSwitchCase="'incomplete'">Dependency reference resolution is incomplete; some references may be missing.</span>
+            <span *ngSwitchDefault>Dependency reference resolution status is unknown.</span>
+          </p>
         </article>
         </cdk-virtual-scroll-viewport>
       </section>

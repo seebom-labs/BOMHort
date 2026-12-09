@@ -30,7 +30,7 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
       <p *ngIf="!document.endpoints || (!document.endpoints.length && !document.source)">
         TLS endpoint evidence is unavailable in this stored snapshot; older snapshots may not preserve it. This is not evidence that no endpoints exist.
       </p>
-      <p *ngIf="document.endpoints?.length === 0 && document.source">No TLS endpoint probe properties were reported by this source.</p>
+      <p *ngIf="document.endpoints?.length === 0 && document.source">No supported TLS endpoint probe properties were found. Other properties may exist.</p>
       <ng-container *ngIf="document.endpoints?.length">
         <p>{{ document.endpoints!.length | number }} endpoint records
           <span *ngIf="document.endpoints_truncated">(endpoint evidence is truncated at BOMHort's extraction limit)</span>.
@@ -79,7 +79,13 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
           <p *ngIf="endpoint.dependency_refs.length"><strong>Declared dependency references:</strong> {{ endpoint.dependency_refs.join(', ') }}
             <span *ngIf="endpoint.dependency_refs_truncated"> (list truncated)</span>
           </p>
-          <p *ngIf="!endpoint.dependency_refs.length">No dependency references reported.</p>
+          <p *ngIf="!endpoint.dependency_refs.length">No resolvable dependency references available.</p>
+          <p [ngSwitch]="endpoint.dependency_refs_status" role="note">
+            <span *ngSwitchCase="'complete'">Dependency reference resolution: complete for the reported list.</span>
+            <span *ngSwitchCase="'unreported'">Dependency references were not reported.</span>
+            <span *ngSwitchCase="'incomplete'">Dependency reference resolution is incomplete; some references may be missing.</span>
+            <span *ngSwitchDefault>Dependency reference resolution status is unknown.</span>
+          </p>
           </article>
         </cdk-virtual-scroll-viewport>
       </ng-container>
@@ -113,19 +119,25 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
             <dt *ngIf="certificate.notValidBefore">Valid from</dt><dd *ngIf="certificate.notValidBefore"><time [attr.datetime]="certificate.notValidBefore">{{ certificate.notValidBefore }}</time></dd>
             <dt *ngIf="certificate.notValidAfter">Valid until</dt><dd *ngIf="certificate.notValidAfter"><time [attr.datetime]="certificate.notValidAfter">{{ certificate.notValidAfter }}</time></dd>
             <ng-container *ngIf="certificate.signatureAlgorithmRef as ref">
-              <dt>Signature algorithm</dt><dd>{{ relatedAssetLabel(ref) }}
-                <button *ngIf="findAsset(ref) as linked" type="button" (click)="selected = linked">View {{ linked.name }}</button>
-                <code *ngIf="!findAsset(ref)"> ({{ ref }})</code>
+              <dt>Signature algorithm</dt><dd>{{ asset.signature_algorithm || 'Declared reference' }}
+                <button *ngIf="findSignatureAsset(asset) as linked" type="button" (click)="selected = linked">View {{ linked.name }}</button>
+                <code *ngIf="!findSignatureAsset(asset)">({{ ref }})</code>
               </dd>
             </ng-container>
             <ng-container *ngIf="certificate.subjectPublicKeyRef as ref">
-              <dt>Subject public key</dt><dd>{{ relatedAssetLabel(ref) }}
-                <button *ngIf="findAsset(ref) as linked" type="button" (click)="selected = linked">View {{ linked.name }}</button>
-                <code *ngIf="!findAsset(ref)"> ({{ ref }})</code>
-              </dd>
+              <dt>Subject public key</dt><dd>Declared reference <code>({{ ref }})</code></dd>
             </ng-container>
             <dt *ngIf="certificate.certificateFormat">Format</dt><dd *ngIf="certificate.certificateFormat">{{ certificate.certificateFormat }}</dd>
           </dl>
+        </section>
+        <section *ngIf="asset.certificate_evidence as evidence" class="asset-properties" aria-label="Source-reported certificate evidence">
+          <ng-container *ngIf="evidence.serial_number || evidence.sha256_fingerprint">
+            <h4>Source-reported certificate evidence (not verified)</h4>
+            <dl>
+              <dt *ngIf="evidence.serial_number">X.509 serial number</dt><dd *ngIf="evidence.serial_number"><code>{{ evidence.serial_number }}</code></dd>
+              <dt *ngIf="evidence.sha256_fingerprint">SHA-256 fingerprint</dt><dd *ngIf="evidence.sha256_fingerprint"><code>{{ evidence.sha256_fingerprint }}</code></dd>
+            </dl>
+          </ng-container>
         </section>
         <details><summary>Raw asset JSON</summary><pre tabindex="0">{{ asset | json }}</pre></details>
       </section>
@@ -194,12 +206,12 @@ export class DocumentCryptoComponent implements OnChanges {
     this.selected = null;
   }
 
-  findAsset(ref: string): CryptoAsset | undefined {
+  findSignatureAsset(certificate: CryptoAsset): CryptoAsset | undefined {
+    const ref = certificate.properties.certificateProperties?.signatureAlgorithmRef;
+    // The backend only sets this name after resolving the ref across all components.
+    if (!ref || !certificate.signature_algorithm) return undefined;
     const matches = this.document.data.filter(asset => asset.ref === ref);
+    if (matches[0]?.name !== certificate.signature_algorithm || matches[0]?.properties.assetType !== 'algorithm') return undefined;
     return matches.length === 1 ? matches[0] : undefined;
-  }
-
-  relatedAssetLabel(ref: string): string {
-    return this.findAsset(ref)?.name || 'Declared reference';
   }
 }

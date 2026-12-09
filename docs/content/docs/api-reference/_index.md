@@ -552,6 +552,10 @@ certificate, protocol, cipher-suite, IKEv2 and related-material properties.
 For CycloneDX 1.7 this includes `relatedCryptographicAssets` references in
 certificate, protocol and related-material properties, and IKEv2 transform
 `algorithm` references.
+IKEv2 transforms expose only the standard fields for each transform type
+(`name`, `keyLength`, `group`, and `algorithm` where applicable), plus `esn`;
+legacy string references are retained. The same filtering applies to older
+stored snapshots at read time.
 `used_by_components`, when available, resolves direct references to names in
 the same document only when the reference uniquely identifies a named component.
 Older snapshots may lack names until reinspection; unresolved references remain
@@ -559,6 +563,14 @@ visible in `used_by_refs`.
 For certificates, `signature_algorithm` is the name of the uniquely
 referenced algorithm asset, when resolvable within the same document. It is
 declared metadata, not cryptographic verification of a certificate.
+Certificate assets may also contain `certificate_evidence` with source-reported
+`serial_number` and `sha256_fingerprint`, copied only from the corresponding
+`x509:serial-number` and `x509:sha256-fingerprint` component properties.
+The serial is 1–40 hexadecimal characters; the SHA-256 fingerprint is 64
+hexadecimal characters, either contiguous or as 32 colon-separated octets.
+Missing, invalid or duplicated properties are omitted. These are unverified
+claims, not evidence that certificates match or are trusted. Historical
+snapshots require reinspection to populate them.
 Links involving duplicate component `bom-ref` values are omitted as ambiguous;
 these references do not imply transitive or runtime use.
 
@@ -584,7 +596,7 @@ document-wide `endpoints` and `endpoints_truncated`, independent of the
 requested asset page. Each endpoint contains `ref`, `name`, `default_probe`,
 `tls12_probe`, `tls13_accepted_groups`, `tls12_accepted_groups`,
 `ambiguous_properties`, `ambiguous_ref`, `dependency_refs` and
-`dependency_refs_truncated`. Each probe retains `group`, `signature` and
+`dependency_refs_truncated` and optional `dependency_refs_status`. Each probe retains `group`, `signature` and
 `cipher_suite`, plus `group_class` and `signature_class`. These role-specific
 classes use the asset classification vocabulary but only recognize algorithms
 appropriate to key exchange or authentication respectively. Missing,
@@ -594,6 +606,16 @@ evidence, so classification-only updates do not need reinspection. Previously
 discarded endpoint properties still require reinspection to populate them.
 Endpoint dependencies are omitted for missing, invalid or
 duplicated component references.
+`dependency_refs_status` is `complete` when a dependency record was reported
+and all its references could be retained, `unreported` when no record exists,
+and `incomplete` when the endpoint reference is ambiguous, the dependency
+record lacks a `dependsOn` array, a target is missing, invalid or ambiguous, or
+the limit was exceeded. A missing status in an older
+snapshot means unknown, not complete or unreported. Duplicate identical target
+references are deduplicated and do not alone make the list incomplete.
+Reinspection is needed to populate this status for historical snapshots.
+An empty list does not establish that no dependency was reported unless its
+status is `complete`.
 
 Extraction retains at most 1,000 endpoints and 4 MiB of serialized endpoint
 data, with `endpoints_truncated` marking omitted records. Each endpoint retains
@@ -622,6 +644,9 @@ secp521r1, including the `ECDSA-secp…` names observed in CBOMkit output.
 Recognized aliases also include the classical signature names
 `SHA256withECDSA`, `SHA384withECDSA`, `SHA256withRSA` and
 `RSASSA-PSS with SHA-256`, and classical `ffdhe2048`/`ffdhe3072` groups.
+TLS probe signatures additionally recognize the exact standard RSA-PSS-RSAE,
+RSA-PSS-PSS (SHA-256/384/512), and RSA-PKCS1 (SHA-1/256/384/512)
+signature-scheme names as quantum-vulnerable, never as groups.
 `SecP384r1MLKEM1024` is an explicit recognized hybrid, not a classical-curve-only
 algorithm. Unrecognized hybrid/PQC-marked names do not inherit a vulnerable
 classification merely from a classical curve field; they remain unknown.
@@ -635,7 +660,8 @@ Their classes describe uniquely resolved algorithm references, not the whole
 protocol. Missing, ambiguous and unrecognized references are counted separately.
 Merely declaring both classical and PQC algorithms does not establish a hybrid
 construction. Existing crypto snapshots need `-crypto-backfill -crypto-reinspect`
-to acquire these indicators.
+to acquire these indicators; their stored classifications can also become
+stale when algorithm classification rules change.
 The original document store, if enabled, still preserves the original bytes.
 An invalid ID returns `400`; an unknown SBOM returns `404`.
 
