@@ -8,15 +8,31 @@ import (
 )
 
 func TestNeedsFallback(t *testing.T) {
-	for _, name := range []string{"", " \n\t", "tmp", "tmp.ABC123xyz", "/tmp/tmp.ABC123xyz", "/tmp/tmp.ABC123xyz/", `C:\Temp\tmp.ABC123xyz`} {
+	for _, name := range []string{"", " \n\t", "tmp", "tmp.ABC123xyz", "/tmp/tmp.ABC123xyz", "/tmp/tmp.ABC123xyz/", `C:\Temp\tmp.ABC123xyz`, ".", "./", "..", "/", ` . `} {
 		if !NeedsFallback(name) {
 			t.Errorf("expected fallback for %q", name)
 		}
 	}
-	for _, name := range []string{"project", "tmp-utils", "tmp.txt", "tmp.tool", "org/tmp.ABC123xyz", "Production tmp.ABC123xyz", "  Release Name  "} {
+	for _, name := range []string{"project", "tmp-utils", "tmp.txt", "tmp.tool", "org/tmp.ABC123xyz", "Production tmp.ABC123xyz", "  Release Name  ", ".github", "./app", "v1.0."} {
 		if NeedsFallback(name) {
 			t.Errorf("must preserve meaningful name %q", name)
 		}
+	}
+}
+
+// "syft ." names the document, the SPDX root package and the CycloneDX
+// metadata component ".". None of those identify the project.
+func TestResolveSyftCurrentDirectory(t *testing.T) {
+	for _, tt := range []struct{ name, data, source, want string }{
+		{"spdx", `{"spdxVersion":"SPDX-2.3","name":".","documentDescribes":["SPDXRef-DocumentRoot-Directory-."],"packages":[{"SPDXID":"SPDXRef-DocumentRoot-Directory-.","name":"."}]}`, "s3://bucket/team/widget/v1/widget.spdx.json", "team/widget/v1/widget"},
+		{"cyclonedx", `{"bomFormat":"CycloneDX","metadata":{"component":{"name":".","type":"file"}}}`, "uploads/widget.cdx.json", "widget"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Resolve([]byte(tt.data), ".", tt.source)
+			if err != nil || got != tt.want {
+				t.Fatalf("got %q, %v; want %q", got, err, tt.want)
+			}
+		})
 	}
 }
 
