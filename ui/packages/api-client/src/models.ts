@@ -43,13 +43,65 @@ export interface CryptoAsset {
   suite_indicators?: { name: string; classes: CryptoAsset['quantum_class'][]; unresolved_refs: number }[];
   properties: {
     assetType: string;
-    algorithmProperties?: { primitive: string; parameterSetIdentifier: string; curve: string } | null;
-    certificateProperties?: { subjectName: string; issuerName: string; notValidAfter: string } | null;
+    algorithmProperties?: {
+      primitive: string;
+      parameterSetIdentifier: string;
+      curve: string;
+      ellipticCurve?: string;
+      classicalSecurityLevel?: number | null;
+      nistQuantumSecurityLevel?: number | null;
+      cryptoFunctions?: string[] | null;
+      mode?: string;
+      padding?: string;
+    } | null;
+    certificateProperties?: {
+      subjectName: string;
+      issuerName: string;
+      notValidBefore?: string;
+      notValidAfter: string;
+      signatureAlgorithmRef?: string;
+      subjectPublicKeyRef?: string;
+      certificateFormat?: string;
+    } | null;
+    protocolProperties?: Record<string, unknown> | null;
+    relatedCryptoMaterialProperties?: Record<string, unknown> | null;
   };
+}
+
+export interface CryptoDocumentSource {
+  timestamp: string;
+  tools: string[];
+  description: string;
+}
+
+export interface CryptoProbeEvidence {
+  group: string;
+  group_class: CryptoProbeClass;
+  signature: string;
+  signature_class: CryptoProbeClass;
+  cipher_suite: string;
+}
+
+export type CryptoProbeClass = 'hybrid' | 'quantum_vulnerable' | 'pqc' | 'quantum_reduced' | 'unknown';
+
+export interface CryptoEndpointEvidence {
+  ref: string;
+  name: string;
+  default_probe: CryptoProbeEvidence;
+  tls12_probe: CryptoProbeEvidence;
+  tls13_accepted_groups: string[];
+  tls12_accepted_groups: string[];
+  ambiguous_properties: string[];
+  ambiguous_ref: boolean;
+  dependency_refs: string[];
+  dependency_refs_truncated: boolean;
 }
 
 export interface CryptoDocument extends PaginatedResponse<CryptoAsset> {
   inspected: boolean;
+  source?: CryptoDocumentSource;
+  endpoints?: CryptoEndpointEvidence[];
+  endpoints_truncated?: boolean;
 }
 
 export interface CryptoInventoryItem extends CryptoAsset {

@@ -58,7 +58,7 @@ The inventory, migration and policy CSV downloads use the applied filters.
 | Label | Meaning and next step |
 |-------|-----------------------|
 | **Quantum-vulnerable public-key** | A recognized public-key algorithm, such as RSA or a supported elliptic curve, could be broken by a sufficiently powerful quantum computer. Check actual use and plan a migration with the owner; the label is not evidence that an attack has happened. |
-| **Reduced quantum margin** | A recognized symmetric or hash algorithm, currently AES-128 or SHA-256, has a reduced theoretical security margin against quantum attacks. This is not the same as a demonstrated break of RSA or elliptic-curve public keys; ask a security specialist to assess the use. |
+| **Reduced quantum margin** | A recognized symmetric or hash algorithm, currently AES-128 (including AES-128-GCM) or SHA-256, has a reduced theoretical security margin against quantum attacks. This is not the same as a demonstrated break of RSA or elliptic-curve public keys; ask a security specialist to assess the use. |
 | **Post-quantum algorithm** | The document names an algorithm BOMHort recognizes as PQC. Confirm that it is enabled and used; the label alone is not a security certification. |
 | **Hybrid algorithm** | The document names a recognized explicit combination of classical and post-quantum algorithms. A classical and a PQC algorithm merely appearing together is not enough to prove a hybrid. |
 | **Unknown or other** | BOMHort cannot assign one of the above classes, or the asset is not an algorithm, such as a certificate. This is not a safe/unsafe verdict. Inspect the document and consult its producer or owner. |
@@ -95,6 +95,45 @@ these aggregate indicators.
 Missing or invalid expiry dates and uninspected documents are excluded, so an
 empty list does not prove certificates are valid or absent. Open the document
 and confirm which certificate is actually deployed before acting.
+
+## TLS scan documents: what the evidence means
+
+A scanner can export a CycloneDX CBOM containing both probe results and a
+combined inventory of algorithms. Importing that file does not make BOMHort a
+runtime monitor. Its timestamp and tool identity are claims from the producer,
+not independent verification or a signature.
+
+Keep these three statements separate:
+
+| Evidence | What it establishes | What it does not establish |
+|----------|---------------------|----------------------------|
+| An algorithm is linked to an application in the document | The producer associates that algorithm with the application. | Which connection used it, how often, or whether the association came from a probe or passive observation. |
+| A probe reports a negotiated group, signature or cipher suite | The producer reports that its particular probe negotiated those values. | That every client or production deployment negotiates the same values. |
+| A probe lists accepted groups | The producer reports that the endpoint accepted those groups during probing. | That the application's ordinary traffic used every group, or that classical alternatives prove a downgrade attack. |
+
+For example, an endpoint can negotiate `X25519MLKEM768` (a recognized hybrid
+key exchange) while using `SHA256withECDSA` for authentication. Read this as
+**hybrid key exchange with classical authentication**, not a wholly
+post-quantum-secure application. Key exchange protects the establishment of
+session secrets; authentication helps establish who the other party is.
+Bulk encryption, such as AES-GCM, is another separate role.
+
+A TLS 1.3 cipher suite such as `TLS_AES_256_GCM_SHA384` describes symmetric
+encryption and hashing; its name does not identify the key-exchange group or
+prove post-quantum protection. Declared classical security strengths and NIST
+quantum categories are source metadata, not BOMHort certification or proof of
+compliance with NIST, BSI or CNSA requirements.
+
+Endpoint names and reference strings are retained as source labels. A name
+that looks like `namespace/service:port` does not independently establish its
+Kubernetes ownership or map it to a production deployment. Scanner-generated
+test-cluster infrastructure may also appear in the inventory.
+
+A scan's PDF can contain information absent from its CBOM JSON: handshake
+counts, peers, observation windows, failed probes or ports without successful
+TLS. BOMHort cannot reconstruct those facts from asset dependencies. A missing
+endpoint or unsuccessful TLS probe is not proof of plaintext traffic. Store
+and review the source report alongside the CBOM when those details matter.
 
 ## Policy and messages
 

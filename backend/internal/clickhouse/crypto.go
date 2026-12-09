@@ -12,8 +12,16 @@ import (
 )
 
 // InsertCrypto stores a document's sanitized assets before its SBOM commit marker.
-func (c *Client) InsertCrypto(ctx context.Context, id uuid.UUID, at time.Time, cluster, namespace, project string, assets []cbom.Asset) error {
+func (c *Client) InsertCrypto(ctx context.Context, id uuid.UUID, at time.Time, cluster, namespace, project string, assets []cbom.Asset, evidence ...cbom.Evidence) error {
 	generation := uuid.New()
+	var evidenceJSON string
+	if len(evidence) > 0 {
+		raw, err := json.Marshal(evidence[0])
+		if err != nil {
+			return fmt.Errorf("encode crypto evidence: %w", err)
+		}
+		evidenceJSON = string(raw)
+	}
 	if len(assets) > 0 {
 		batch, err := c.Conn.PrepareBatch(ctx, `INSERT INTO crypto_assets
 			(ingested_at, sbom_id, generation, asset_index, cluster, namespace, project, name, asset_type, bom_ref, asset_json)`)
@@ -35,11 +43,11 @@ func (c *Client) InsertCrypto(ctx context.Context, id uuid.UUID, at time.Time, c
 	}
 
 	batch, err := c.Conn.PrepareBatch(ctx, `INSERT INTO crypto_documents
-		(ingested_at, sbom_id, generation, cluster, namespace, project)`)
+		(ingested_at, sbom_id, generation, cluster, namespace, project, evidence_json)`)
 	if err != nil {
 		return fmt.Errorf("prepare crypto document: %w", err)
 	}
-	if err := batch.Append(at, id, generation, cluster, namespace, project); err != nil {
+	if err := batch.Append(at, id, generation, cluster, namespace, project, evidenceJSON); err != nil {
 		return fmt.Errorf("append crypto document: %w", err)
 	}
 	if err := batch.Send(); err != nil {
@@ -54,6 +62,7 @@ type CryptoAsset struct {
 }
 
 type CryptoDocument struct {
+	cbom.Evidence
 	Inspected bool          `json:"inspected"`
 	Data      []CryptoAsset `json:"data"`
 	Total     uint64        `json:"total"`
@@ -120,7 +129,7 @@ func (c *Client) QueryCryptoDocument(ctx context.Context, sbomID string, page, p
 	if !exists {
 		return nil, ErrSBOMNotFound
 	}
-	result := &CryptoDocument{Data: []CryptoAsset{}, Page: page, PageSize: pageSize}
+	result := &CryptoDocument{Data: []CryptoAsset{}, Page: page, PageSize: pageSize, Evidence: cbom.Evidence{Endpoints: []cbom.Endpoint{}}}
 	var generation uuid.UUID
 	var inspected uint64
 	if err := c.Conn.QueryRow(ctx, "SELECT count(), any(generation) FROM "+cryptoDocumentsLatest+" WHERE sbom_id = ?", sbomID).Scan(&inspected, &generation); err != nil {
@@ -129,6 +138,37 @@ func (c *Client) QueryCryptoDocument(ctx context.Context, sbomID string, page, p
 	result.Inspected = inspected > 0
 	if !result.Inspected {
 		return result, nil
+	}
+	var evidenceJSON string
+	if err := c.Conn.QueryRow(ctx, "SELECT evidence_json FROM crypto_documents WHERE sbom_id = ? AND generation = ? LIMIT 1", sbomID, generation).Scan(&evidenceJSON); err != nil {
+		return nil, fmt.Errorf("query crypto evidence: %w", err)
+	}
+	if evidenceJSON != "" {
+		if err := json.Unmarshal([]byte(evidenceJSON), &result.Evidence); err != nil {
+			return nil, fmt.Errorf("decode stored crypto evidence: %w", err)
+		}
+		if result.Endpoints == nil {
+			result.Endpoints = []cbom.Endpoint{}
+		}
+		if result.Source != nil && result.Source.Tools == nil {
+			result.Source.Tools = []string{}
+		}
+		for i := range result.Endpoints {
+			endpoint := &result.Endpoints[i]
+			endpoint.ClassifyProbes()
+			if endpoint.TLS13AcceptedGroups == nil {
+				endpoint.TLS13AcceptedGroups = []string{}
+			}
+			if endpoint.TLS12AcceptedGroups == nil {
+				endpoint.TLS12AcceptedGroups = []string{}
+			}
+			if endpoint.AmbiguousProperties == nil {
+				endpoint.AmbiguousProperties = []string{}
+			}
+			if endpoint.DependencyRefs == nil {
+				endpoint.DependencyRefs = []string{}
+			}
+		}
 	}
 	if err := c.Conn.QueryRow(ctx, "SELECT count() FROM crypto_assets WHERE sbom_id = ? AND generation = ?", sbomID, generation).Scan(&result.Total); err != nil {
 		return nil, fmt.Errorf("count crypto assets: %w", err)

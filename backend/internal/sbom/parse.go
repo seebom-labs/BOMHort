@@ -31,6 +31,7 @@ type ParseResult struct {
 	SBOM            models.SBOM
 	Packages        models.SBOMPackages
 	CryptoAssets    []cbom.Asset
+	CryptoEvidence  cbom.Evidence
 	CryptoInspected bool
 }
 
@@ -125,7 +126,7 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 	_ = json.Unmarshal(data, &probe)
 
 	if probe.BomFormat == "CycloneDX" {
-		assets, err := cbom.Extract(bytes.NewReader(data))
+		assets, evidence, err := cbom.ExtractDocument(bytes.NewReader(data))
 		if err != nil {
 			return nil, fmt.Errorf("extract cryptographic assets: %w", err)
 		}
@@ -140,6 +141,7 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 			return nil, err
 		}
 		result.CryptoAssets, result.CryptoInspected = assets, true
+		result.CryptoEvidence = evidence
 		return result, nil
 	}
 

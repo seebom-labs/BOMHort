@@ -19,6 +19,7 @@ import (
 type backfillTestDB struct {
 	doc                   *models.StoredDocument
 	assets                []cbom.Asset
+	evidence              cbom.Evidence
 	inserted              int
 	err                   error
 	at                    time.Time
@@ -62,19 +63,22 @@ func (db *backfillTestDB) QueryStoredDocument(context.Context, string) (*models.
 	}
 	return db.doc, nil
 }
-func (db *backfillTestDB) InsertCrypto(_ context.Context, _ uuid.UUID, at time.Time, _, _, _ string, assets []cbom.Asset) error {
+func (db *backfillTestDB) InsertCrypto(_ context.Context, _ uuid.UUID, at time.Time, _, _, _ string, assets []cbom.Asset, evidence ...cbom.Evidence) error {
 	if db.err != nil {
 		return db.err
 	}
 	db.inserted++
 	db.assets = assets
+	if len(evidence) > 0 {
+		db.evidence = evidence[0]
+	}
 	db.at = at
 	return nil
 }
 
 func TestBackfillCryptoDocument(t *testing.T) {
 	ctx := context.Background()
-	raw := []byte(`{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","name":"RSA","cryptoProperties":{"assetType":"algorithm"}}]}`)
+	raw := []byte(`{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},{"type":"application","bom-ref":"endpoint","properties":[{"name":"tls:default:group","value":"X25519"}]}]}`)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "source.json")
 	if err := os.WriteFile(path, raw, 0600); err != nil {
@@ -83,7 +87,7 @@ func TestBackfillCryptoDocument(t *testing.T) {
 	cfg := &config.Config{SBOMDir: dir}
 	candidate := clickhouse.CryptoBackfillCandidate{ID: uuid.New(), Source: "source.json", Hash: docstore.SHA256Hex(raw)}
 	db := &backfillTestDB{}
-	if err := backfillCryptoDocument(ctx, db, cfg, nil, nil, candidate); err != nil || db.inserted != 1 || len(db.assets) != 1 {
+	if err := backfillCryptoDocument(ctx, db, cfg, nil, nil, candidate); err != nil || db.inserted != 1 || len(db.assets) != 1 || len(db.evidence.Endpoints) != 1 || db.evidence.Endpoints[0].DefaultProbe.Group != "X25519" {
 		t.Fatalf("local source: inserts %d, assets %+v, error %v", db.inserted, db.assets, err)
 	}
 	db.packageRefsErr = errors.New("package audit failed")

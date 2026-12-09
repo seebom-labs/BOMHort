@@ -20,14 +20,15 @@ var namesByClass = map[QuantumClass][]string{
 		"DSA", "DH", "DHE", "ECDH", "ECDHE", "ECDSA", "EDDSA", "ED25519", "ED448", "X25519", "X448",
 		"SECP224R1", "SECP256R1", "SECP384R1", "SECP521R1", "SECP256K1", "PRIME256V1", "P256", "P384", "P521",
 		"ECDSASECP224R1", "ECDSASECP256R1", "ECDSASECP384R1", "ECDSASECP521R1",
-		"CURVE25519", "CURVE448"},
-	QuantumReduced: {"AES128", "SHA256"},
+		"CURVE25519", "CURVE448", "SHA256WITHECDSA", "SHA384WITHECDSA", "SHA256WITHRSA",
+		"RSASSAPSSWITHSHA256", "FFDHE2048", "FFDHE3072"},
+	QuantumReduced: {"AES128", "AES128GCM", "SHA256"},
 	PostQuantum: {"MLKEM512", "MLKEM768", "MLKEM1024", "MLDSA44", "MLDSA65", "MLDSA87",
 		"SLHDSASHA2128S", "SLHDSASHA2128F", "SLHDSASHA2192S", "SLHDSASHA2192F",
 		"SLHDSASHA2256S", "SLHDSASHA2256F", "SLHDSASHAKE128S", "SLHDSASHAKE128F",
 		"SLHDSASHAKE192S", "SLHDSASHAKE192F", "SLHDSASHAKE256S", "SLHDSASHAKE256F",
 		"FALCON512", "FALCON1024", "FNDSA512", "FNDSA1024", "HQC128", "HQC192", "HQC256"},
-	Hybrid: {"X25519MLKEM768", "SECP256R1MLKEM768"},
+	Hybrid: {"X25519MLKEM768", "SECP256R1MLKEM768", "SECP384R1MLKEM1024"},
 }
 
 var vulnerableCurves = []string{
@@ -35,8 +36,25 @@ var vulnerableCurves = []string{
 	"P256", "P384", "P521", "CURVE25519", "CURVE448", "X25519", "X448",
 }
 
+// shortcut: only these explicit family markers suppress curve fallback; extend when adding a PQC family.
+var hybridNameMarkers = []string{"HYBRID", "MLKEM", "MLDSA", "SLHDSA", "FALCON", "FNDSA", "HQC"}
+
 func normalizeName(name string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "", "_", "", " ", "").Replace(name))
+}
+
+func looksHybrid(name string) bool {
+	for _, marker := range hybridNameMarkers {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// HybridNameMarkers returns normalized name fragments that identify hybrid-looking algorithms.
+func HybridNameMarkers() []string {
+	return append([]string(nil), hybridNameMarkers...)
 }
 
 // VulnerableCurves returns the explicitly recognized classical curves.
@@ -68,7 +86,7 @@ func Classify(asset Asset) QuantumClass {
 				}
 			}
 		}
-		if asset.Properties.Algorithm != nil {
+		if asset.Properties.Algorithm != nil && !looksHybrid(name) {
 			ellipticCurve := asset.Properties.Algorithm.EllipticCurve
 			if slash := strings.LastIndex(ellipticCurve, "/"); slash >= 0 {
 				ellipticCurve = ellipticCurve[slash+1:]

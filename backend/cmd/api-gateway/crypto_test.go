@@ -9,8 +9,29 @@ import (
 	"testing"
 
 	json "github.com/goccy/go-json"
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 )
+
+func TestCryptoDocumentEvidenceResponse(t *testing.T) {
+	reader := &fakeCryptoReader{result: &clickhouse.CryptoDocument{
+		Inspected: true, Data: []clickhouse.CryptoAsset{},
+		Evidence: cbom.Evidence{
+			Source:    &cbom.EvidenceSource{Timestamp: "source-time", Tools: []string{"scanner"}, Description: "source claim"},
+			Endpoints: []cbom.Endpoint{{Ref: "service", DefaultProbe: cbom.TLSProbe{Group: "X25519"}, TLS12AcceptedGroups: []string{"P-256"}}},
+		},
+	}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(reader))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+patchTestID+"/crypto?page=2", nil))
+	var response clickhouse.CryptoDocument
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil ||
+		response.Source == nil || response.Source.Timestamp != "source-time" || len(response.Endpoints) != 1 ||
+		response.Endpoints[0].DefaultProbe.Group != "X25519" || len(response.Endpoints[0].TLS12AcceptedGroups) != 1 {
+		t.Fatalf("status %d response %s", rec.Code, rec.Body.String())
+	}
+}
 
 type fakeCryptoReader struct {
 	result *clickhouse.CryptoDocument

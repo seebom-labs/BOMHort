@@ -114,6 +114,61 @@ import { CryptoAgilityComponent } from '../crypto/crypto-agility.component';
       <p *ngIf="!document.inspected">This document has not been inspected for crypto assets.</p>
       <p *ngIf="document.inspected && !document.total">This document declares no crypto assets; coverage is unknown.</p>
       <p *ngIf="document.total">Asset sections show this page only; references are declarations, not proof of runtime use.</p>
+      <section *ngIf="document.source as source" class="evidence-source" aria-label="Cryptography inspection source">
+        <h4>Source-reported metadata</h4>
+        <p *ngIf="source.timestamp">Recorded <time [attr.datetime]="source.timestamp">{{ source.timestamp }}</time></p>
+        <p *ngIf="source.tools.length">Tools: {{ source.tools.join(', ') }}</p>
+        <p *ngIf="source.description">{{ source.description }}</p>
+      </section>
+      <section *ngIf="document.inspected" class="endpoint-evidence" aria-label="TLS endpoint probe evidence">
+        <h4>TLS endpoint probe evidence</h4>
+        <p class="meta">Only explicit tls:* properties are probe-reported evidence. Dependency links are declarations, not observed runtime use or proof of deployment. Class labels apply separately to a key-exchange group or authentication signature; they are not an overall readiness assessment.</p>
+        <p *ngIf="!document.endpoints || (!document.endpoints.length && !document.source)">Endpoint evidence is unavailable in this stored snapshot; older snapshots may not preserve it. This is not evidence that no endpoints exist.</p>
+        <p *ngIf="document.endpoints?.length === 0 && document.source">No TLS endpoint probe properties were reported by this source.</p>
+        <p *ngIf="document.endpoints_truncated" class="ambiguity" role="note">Endpoint evidence is truncated at BOMHort's extraction limit; some records are omitted.</p>
+        <p *ngIf="document.endpoints?.length">{{ document.endpoints!.length }} endpoint records from source properties.</p>
+        <cdk-virtual-scroll-viewport *ngIf="document.endpoints?.length" itemSize="280" class="endpoint-list"
+          [style.height.px]="(document.endpoints!.length > 3 ? 3 : document.endpoints!.length) * 280"
+          aria-label="TLS endpoint records">
+        <article class="endpoint" *cdkVirtualFor="let endpoint of document.endpoints" tabindex="0"
+          [attr.aria-label]="'TLS endpoint evidence for ' + (endpoint.name || 'unnamed endpoint')">
+          <h5>{{ endpoint.name || 'Unnamed endpoint' }}</h5>
+          <p class="meta" *ngIf="endpoint.ref">Reference: {{ endpoint.ref }}</p>
+          <p *ngIf="endpoint.ambiguous_ref" class="ambiguity" role="note">Reference is missing, duplicated, or invalid. The displayed endpoint name is source-reported and is not linked or approved.</p>
+          <div class="probe-grid">
+            <section aria-label="Default TLS probe properties">
+              <strong>Default probe properties</strong>
+              <dl>
+                <dt>Key-exchange group</dt><dd>{{ endpoint.default_probe.group || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.default_probe.group_class">Group classification: {{ endpoint.default_probe.group_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Authentication signature</dt><dd>{{ endpoint.default_probe.signature || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.default_probe.signature_class">Signature classification: {{ endpoint.default_probe.signature_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Cipher suite</dt><dd>{{ endpoint.default_probe.cipher_suite || 'Not reported' }}</dd>
+              </dl>
+            </section>
+            <section aria-label="TLS 1.2 probe properties">
+              <strong>TLS 1.2 probe properties</strong>
+              <dl>
+                <dt>Key-exchange group</dt><dd>{{ endpoint.tls12_probe.group || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.tls12_probe.group_class">Group classification: {{ endpoint.tls12_probe.group_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Authentication signature</dt><dd>{{ endpoint.tls12_probe.signature || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.tls12_probe.signature_class">Signature classification: {{ endpoint.tls12_probe.signature_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Cipher suite</dt><dd>{{ endpoint.tls12_probe.cipher_suite || 'Not reported' }}</dd>
+              </dl>
+            </section>
+          </div>
+          <p><strong>TLS 1.3 source-reported accepted groups:</strong> {{ endpoint.tls13_accepted_groups.length ? endpoint.tls13_accepted_groups.join(', ') : 'Not reported' }}</p>
+          <p><strong>TLS 1.2 source-reported accepted groups:</strong> {{ endpoint.tls12_accepted_groups.length ? endpoint.tls12_accepted_groups.join(', ') : 'Not reported' }}</p>
+          <p *ngIf="endpoint.ambiguous_properties.length" class="ambiguity"><strong>Ambiguous properties:</strong> {{ endpoint.ambiguous_properties.join(', ') }}. These values were not selected as evidence.</p>
+          <p *ngIf="endpoint.dependency_refs.length"><strong>Declared dependency references:</strong> {{ endpoint.dependency_refs.join(', ') }}<span *ngIf="endpoint.dependency_refs_truncated"> (list truncated)</span></p>
+          <p *ngIf="!endpoint.dependency_refs.length">No dependency references reported.</p>
+        </article>
+        </cdk-virtual-scroll-viewport>
+      </section>
       <section class="asset-group" *ngFor="let group of groups" [attr.aria-label]="group.label">
         <h4>{{ group.label }} ({{ group.assets.length }} on this page)</h4>
         <cdk-virtual-scroll-viewport *ngIf="group.assets.length" itemSize="128" class="asset-list" [style.height.px]="(group.assets.length > 3 ? 3 : group.assets.length) * 128" [attr.aria-label]="group.label">
@@ -159,6 +214,17 @@ import { CryptoAgilityComponent } from '../crypto/crypto-agility.component';
     .notice { padding: 12px 16px; background: var(--status-info-bg); border-left: 3px solid var(--accent); border-radius: var(--radius); }
     .asset { height: 128px; } .policy-row { height: 112px; }
     .asset-group { margin: 16px 0; }
+    .endpoint-evidence, .evidence-source { margin: 16px 0; padding: 14px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); }
+    .endpoint-list { border: 1px solid var(--border); border-radius: var(--radius); }
+    .endpoint { height: 280px; box-sizing: border-box; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; overflow-wrap: anywhere; }
+    .endpoint h5 { margin-bottom: 6px; font-size: .82rem; }
+    .endpoint p { margin: 6px 0; }
+    .probe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 10px 0; }
+    .probe-grid section { padding: 10px; background: var(--surface-alt); border-radius: var(--radius); }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin-top: 4px; font-size: .75rem; }
+    dt { color: var(--text-secondary); } dd { margin: 0; overflow-wrap: anywhere; }
+    .ambiguity { color: var(--status-warning); }
+    @media (max-width: 600px) { .probe-grid { grid-template-columns: 1fr; } }
     app-crypto-libraries { margin-top: 20px; }
     .document-list { list-style: none; display: grid; gap: 8px; margin: 12px 0; padding: 0; }
     .document-button { width: 100%; justify-content: space-between; text-align: left; flex-wrap: wrap; overflow-wrap: anywhere; }

@@ -47,6 +47,26 @@ describe('CryptoPanelComponent', () => {
     documentButton.click();
     http.expectOne(r => r.url === '/api/v1/sboms/doc/crypto').flush({
       inspected: true, total: 5, page: 1, page_size: 50,
+      source: {
+        timestamp: '2026-12-09T12:00:00Z',
+        tools: ['tls-scanner'],
+        description: 'Recorded endpoint properties',
+      },
+      endpoints_truncated: false,
+      endpoints: [{
+        ref: 'endpoint-1', name: 'api.example.test',
+        default_probe: {
+          group: 'X25519', group_class: 'quantum_vulnerable',
+          signature: 'rsa_pss_rsae_sha256', signature_class: 'quantum_vulnerable', cipher_suite: 'TLS_AES_128_GCM_SHA256',
+        },
+        tls12_probe: {
+          group: 'secp256r1', group_class: 'quantum_reduced',
+          signature: 'rsa_pkcs1_sha256', signature_class: 'quantum_vulnerable', cipher_suite: 'TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256',
+        },
+        tls13_accepted_groups: ['X25519', 'secp256r1'], tls12_accepted_groups: ['secp256r1'],
+        ambiguous_properties: ['tls.cipherSuite'], ambiguous_ref: false,
+        dependency_refs: ['lib-ref'], dependency_refs_truncated: false,
+      }],
       data: [
         { name: 'RSA-2048', ref: 'rsa', quantum_class: 'quantum_vulnerable', used_by_refs: ['lib'], used_by_components: [{ ref: 'lib', name: 'example library' }], properties: { assetType: 'algorithm' } },
         { name: 'TLS', ref: 'tls', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'protocol' } },
@@ -65,10 +85,26 @@ describe('CryptoPanelComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.document-button').getAttribute('aria-pressed')).toBe('true');
     const viewports = fixture.nativeElement.querySelectorAll('cdk-virtual-scroll-viewport');
-    expect(viewports.length).toBe(5);
-    for (const viewport of viewports) expect(viewport.style.height).toBe('128px');
+    expect(fixture.nativeElement.querySelectorAll('.asset-list').length).toBe(5);
+    for (const viewport of fixture.nativeElement.querySelectorAll('.asset-list') as NodeListOf<HTMLElement>) expect(viewport.style.height).toBe('128px');
+    expect(fixture.nativeElement.querySelector('.endpoint-list').style.height).toBe('280px');
     expect(fixture.nativeElement.textContent).toContain('Quantum-vulnerable public-key');
     expect(fixture.nativeElement.textContent).not.toContain('quantum_vulnerable');
+    expect(fixture.nativeElement.textContent).toContain('TLS endpoint probe evidence');
+    expect(fixture.nativeElement.textContent).toContain('1 endpoint records from source properties');
+    expect(fixture.nativeElement.textContent).toContain('Recorded endpoint properties');
+    expect(fixture.nativeElement.textContent).toContain('tls-scanner');
+    expect(fixture.nativeElement.textContent).toContain('TLS_AES_128_GCM_SHA256');
+    expect(fixture.nativeElement.textContent).toContain('Group classification: Quantum-vulnerable public-key');
+    expect(fixture.nativeElement.textContent).toContain('Signature classification: Quantum-vulnerable public-key');
+    expect(fixture.nativeElement.textContent).toContain('Group classification: Reduced quantum margin');
+    expect(fixture.nativeElement.textContent).toContain('api.example.test');
+    expect(fixture.nativeElement.textContent).toContain('Key-exchange group');
+    expect(fixture.nativeElement.textContent).toContain('Authentication signature');
+    expect(fixture.nativeElement.textContent).toContain('TLS 1.3 source-reported accepted groups');
+    expect(fixture.nativeElement.textContent).toContain('tls.cipherSuite');
+    expect(fixture.nativeElement.textContent).toContain('Declared dependency references: lib-ref');
+    expect(fixture.nativeElement.textContent).toContain('not observed runtime use or proof of deployment');
     fixture.nativeElement.querySelector('[aria-label="Algorithms"] button').click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('pre').textContent).toContain('RSA-2048');

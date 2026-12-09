@@ -562,6 +562,53 @@ declared metadata, not cryptographic verification of a certificate.
 Links involving duplicate component `bom-ref` values are omitted as ambiguous;
 these references do not imply transitive or runtime use.
 
+Document crypto responses can also contain source-reported provenance and TLS
+endpoint probe metadata. This is separate from the asset classification:
+`source` identifies the document timestamp, tool names and description;
+`endpoints` associates source component references and names with explicit TLS
+probe properties. A component name is not independently verified Kubernetes
+ownership. Endpoint dependencies are document associations, not per-connection
+observations.
+
+The recognized property vocabulary is `tls:default:group`,
+`tls:default:signature`, `tls:default:cipher-suite`,
+`tls:tls1.2:group`, `tls:tls1.2:signature`,
+`tls:tls1.2:cipher-suite`, `tls:tls1.3:accepted-groups` and
+`tls:tls1.2:accepted-groups`. Default-probe values, TLS-1.2-probe values
+and accepted groups remain separate; supported groups do not prove passive
+runtime use. Missing values are unknown, not a negative TLS finding.
+Duplicate properties are ambiguous, not a basis for a positive security
+verdict. Other extension properties are not exposed by this extraction.
+The response has optional `source: {timestamp, tools, description}` and
+document-wide `endpoints` and `endpoints_truncated`, independent of the
+requested asset page. Each endpoint contains `ref`, `name`, `default_probe`,
+`tls12_probe`, `tls13_accepted_groups`, `tls12_accepted_groups`,
+`ambiguous_properties`, `ambiguous_ref`, `dependency_refs` and
+`dependency_refs_truncated`. Each probe retains `group`, `signature` and
+`cipher_suite`, plus `group_class` and `signature_class`. These role-specific
+classes use the asset classification vocabulary but only recognize algorithms
+appropriate to key exchange or authentication respectively. Missing,
+unrecognized, wrong-role or ambiguous values produce `unknown`; a cipher-suite
+name is never used to infer key exchange. They are computed when reading stored
+evidence, so classification-only updates do not need reinspection. Previously
+discarded endpoint properties still require reinspection to populate them.
+Endpoint dependencies are omitted for missing, invalid or
+duplicated component references.
+
+Extraction retains at most 1,000 endpoints and 4 MiB of serialized endpoint
+data, with `endpoints_truncated` marking omitted records. Each endpoint retains
+up to 256 unique, resolvable dependency references and marks omitted references
+with `dependency_refs_truncated`. TLS property values are limited to 4,096
+ASCII bytes, with up to 128 accepted-group tokens of at most 256 bytes each;
+invalid or duplicated values are listed in `ambiguous_properties` rather
+than selected. Source metadata is display-sanitized and bounded: timestamp
+128 characters, description 4,096, and up to 32 tool names of 256 characters.
+Tool names and timestamps are not identity or authenticity verification.
+See the [TLS evidence guide](/docs/cryptography/#tls-scan-documents-what-the-evidence-means)
+for the distinction between supported algorithms, probe negotiation and
+recorded traffic. No handshake counts, peers or cleartext findings are
+reconstructed from dependencies.
+
 `inspected: false` means no crypto extraction was recorded for this document:
 for example, it predates the feature or is not CycloneDX JSON. An inspected
 document with no assets only means the document declared none; neither result
@@ -572,7 +619,13 @@ CycloneDX 1.7 `algorithmProperties.ellipticCurve` is retained and its final
 path segment is checked against the recognized classical curves.
 The recognized ECDSA curve names include secp224r1, secp256r1, secp384r1 and
 secp521r1, including the `ECDSA-secp…` names observed in CBOMkit output.
-`quantum_reduced` identifies explicitly named AES-128 and SHA-256 as having
+Recognized aliases also include the classical signature names
+`SHA256withECDSA`, `SHA384withECDSA`, `SHA256withRSA` and
+`RSASSA-PSS with SHA-256`, and classical `ffdhe2048`/`ffdhe3072` groups.
+`SecP384r1MLKEM1024` is an explicit recognized hybrid, not a classical-curve-only
+algorithm. Unrecognized hybrid/PQC-marked names do not inherit a vulnerable
+classification merely from a classical curve field; they remain unknown.
+`quantum_reduced` identifies explicitly named AES-128, AES-128-GCM and SHA-256 as having
 reduced theoretical quantum security margins; it does not assert a practical
 break or equate them with quantum-vulnerable public-key algorithms.
 An explicit recognized algorithm name takes precedence over its curve field;

@@ -11,25 +11,132 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2>Declared cryptography</h2>
-    <p class="notice">Only assets declared in this document are shown. They do not prove runtime use,
-      safety or post-quantum readiness; an empty or incomplete document does not establish absence.</p>
+    <p class="notice">Declarations do not prove runtime use, safety or post-quantum readiness; an empty or incomplete
+      document does not establish absence. The document may contain both software and cryptographic information.</p>
     <p *ngIf="!document.inspected" class="empty">This document has not been inspected for cryptographic assets.</p>
     <p *ngIf="document.inspected && !document.total" class="empty">No cryptographic assets were declared in this document.</p>
+    <section *ngIf="document.source as source" class="source" aria-label="Cryptography source metadata">
+      <h3>Source-reported metadata</h3>
+      <p *ngIf="source.timestamp">Timestamp: <time [attr.datetime]="source.timestamp">{{ source.timestamp }}</time></p>
+      <p *ngIf="source.tools.length">Tools: <span *ngFor="let tool of source.tools; let last = last">{{ tool }}<span *ngIf="!last">, </span></span></p>
+      <p *ngIf="source.description">{{ source.description }}</p>
+    </section>
+    <section *ngIf="document.inspected" class="endpoints" aria-labelledby="endpoint-evidence-title">
+      <h3 id="endpoint-evidence-title">TLS endpoint probe evidence</h3>
+      <p class="notice">Only explicit <code>tls:*</code> properties are probe-reported evidence. Supported groups are
+        shown separately. Dependency links are document declarations, not observed runtime use. Probe values do
+        not prove a live handshake or deployment. Class labels apply separately to a key-exchange group or
+        authentication signature; they are not an overall readiness assessment.</p>
+      <p *ngIf="!document.endpoints || (!document.endpoints.length && !document.source)">
+        TLS endpoint evidence is unavailable in this stored snapshot; older snapshots may not preserve it. This is not evidence that no endpoints exist.
+      </p>
+      <p *ngIf="document.endpoints?.length === 0 && document.source">No TLS endpoint probe properties were reported by this source.</p>
+      <ng-container *ngIf="document.endpoints?.length">
+        <p>{{ document.endpoints!.length | number }} endpoint records
+          <span *ngIf="document.endpoints_truncated">(endpoint evidence is truncated at BOMHort's extraction limit)</span>.
+        </p>
+        <cdk-virtual-scroll-viewport itemSize="320" class="endpoints-list"
+          [style.height.px]="(document.endpoints!.length > 3 ? 3 : document.endpoints!.length) * 320"
+          aria-label="TLS endpoint probe evidence">
+          <article *cdkVirtualFor="let endpoint of document.endpoints" class="endpoint" tabindex="0"
+            [attr.aria-label]="'TLS endpoint evidence for ' + (endpoint.name || 'unnamed endpoint')">
+          <h4>{{ endpoint.name || 'Unnamed endpoint' }}</h4>
+          <p *ngIf="endpoint.ref" class="endpoint-ref">Source reference: <code>{{ endpoint.ref }}</code></p>
+          <p *ngIf="endpoint.ambiguous_ref" class="ambiguity" role="note">
+            Reference is missing, duplicated, or invalid. The displayed endpoint name is source-reported and is not linked or approved.
+          </p>
+          <div class="probe-grid">
+            <section aria-label="Default TLS probe properties">
+              <h5>Default probe properties</h5>
+              <dl>
+                <dt>Key-exchange group</dt><dd>{{ endpoint.default_probe.group || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.default_probe.group_class">Group classification: {{ endpoint.default_probe.group_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Authentication signature</dt><dd>{{ endpoint.default_probe.signature || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.default_probe.signature_class">Signature classification: {{ endpoint.default_probe.signature_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Cipher suite</dt><dd>{{ endpoint.default_probe.cipher_suite || 'Not reported' }}</dd>
+              </dl>
+            </section>
+            <section aria-label="TLS 1.2 probe properties">
+              <h5>TLS 1.2 probe properties</h5>
+              <dl>
+                <dt>Key-exchange group</dt><dd>{{ endpoint.tls12_probe.group || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.tls12_probe.group_class">Group classification: {{ endpoint.tls12_probe.group_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Authentication signature</dt><dd>{{ endpoint.tls12_probe.signature || 'Not reported' }}
+                  <span class="badge" [attr.data-class]="endpoint.tls12_probe.signature_class">Signature classification: {{ endpoint.tls12_probe.signature_class | cryptoLabel }}</span>
+                </dd>
+                <dt>Cipher suite</dt><dd>{{ endpoint.tls12_probe.cipher_suite || 'Not reported' }}</dd>
+              </dl>
+            </section>
+          </div>
+          <p><strong>TLS 1.3 source-reported accepted groups:</strong> {{ endpoint.tls13_accepted_groups.length ? endpoint.tls13_accepted_groups.join(', ') : 'Not reported' }}</p>
+          <p><strong>TLS 1.2 source-reported accepted groups:</strong> {{ endpoint.tls12_accepted_groups.length ? endpoint.tls12_accepted_groups.join(', ') : 'Not reported' }}</p>
+          <p *ngIf="endpoint.ambiguous_properties.length" class="ambiguity" role="note">
+            <strong>Ambiguous properties:</strong> {{ endpoint.ambiguous_properties.join(', ') }}. No value was selected as evidence.
+          </p>
+          <p *ngIf="endpoint.dependency_refs.length"><strong>Declared dependency references:</strong> {{ endpoint.dependency_refs.join(', ') }}
+            <span *ngIf="endpoint.dependency_refs_truncated"> (list truncated)</span>
+          </p>
+          <p *ngIf="!endpoint.dependency_refs.length">No dependency references reported.</p>
+          </article>
+        </cdk-virtual-scroll-viewport>
+      </ng-container>
+    </section>
     <ng-container *ngIf="document.total">
       <p>{{ document.total | number }} declared assets. Select an asset to inspect its metadata.</p>
       <section *ngIf="selected as asset" aria-label="Cryptographic asset details">
         <h3>Declared metadata: {{ asset.name }}</h3>
         <button type="button" (click)="selected = null">Close details</button>
-        <pre tabindex="0">{{ asset | json }}</pre>
+        <dl *ngIf="asset.properties.algorithmProperties as algorithm" class="asset-properties">
+          <dt *ngIf="algorithm.primitive">Primitive</dt><dd *ngIf="algorithm.primitive">{{ algorithm.primitive }}</dd>
+          <dt *ngIf="algorithm.parameterSetIdentifier">Parameter set</dt><dd *ngIf="algorithm.parameterSetIdentifier">{{ algorithm.parameterSetIdentifier }}</dd>
+          <dt *ngIf="algorithm.curve || algorithm.ellipticCurve">Curve</dt><dd *ngIf="algorithm.curve || algorithm.ellipticCurve">{{ algorithm.curve || algorithm.ellipticCurve }}</dd>
+          <dt *ngIf="algorithm.classicalSecurityLevel !== null && algorithm.classicalSecurityLevel !== undefined">Classical security strength (source-declared)</dt>
+          <dd *ngIf="algorithm.classicalSecurityLevel !== null && algorithm.classicalSecurityLevel !== undefined">{{ algorithm.classicalSecurityLevel }} bits</dd>
+          <dt *ngIf="algorithm.nistQuantumSecurityLevel !== null && algorithm.nistQuantumSecurityLevel !== undefined">NIST quantum security category (source-declared; not a certification)</dt>
+          <dd *ngIf="algorithm.nistQuantumSecurityLevel === 0">Source reports no quantum security category (0)</dd>
+          <dd *ngIf="algorithm.nistQuantumSecurityLevel !== null && algorithm.nistQuantumSecurityLevel !== undefined && algorithm.nistQuantumSecurityLevel !== 0">Category {{ algorithm.nistQuantumSecurityLevel }}</dd>
+          <dt *ngIf="algorithm.mode">Mode</dt><dd *ngIf="algorithm.mode">{{ algorithm.mode }}</dd>
+          <dt *ngIf="algorithm.padding">Padding</dt><dd *ngIf="algorithm.padding">{{ algorithm.padding }}</dd>
+        </dl>
+        <section *ngIf="asset.properties.algorithmProperties?.cryptoFunctions?.length" aria-label="Source-declared cryptographic functions">
+          <h4>Source-declared functions</h4>
+          <ul class="asset-functions"><li *ngFor="let fn of asset.properties.algorithmProperties!.cryptoFunctions">{{ fn }}</li></ul>
+        </section>
+        <section *ngIf="asset.properties.certificateProperties as certificate" class="asset-properties" aria-label="Certificate properties">
+          <h4>Certificate properties</h4>
+          <dl>
+            <dt *ngIf="certificate.subjectName">Subject</dt><dd *ngIf="certificate.subjectName">{{ certificate.subjectName }}</dd>
+            <dt *ngIf="certificate.issuerName">Issuer</dt><dd *ngIf="certificate.issuerName">{{ certificate.issuerName }}</dd>
+            <dt *ngIf="certificate.notValidBefore">Valid from</dt><dd *ngIf="certificate.notValidBefore"><time [attr.datetime]="certificate.notValidBefore">{{ certificate.notValidBefore }}</time></dd>
+            <dt *ngIf="certificate.notValidAfter">Valid until</dt><dd *ngIf="certificate.notValidAfter"><time [attr.datetime]="certificate.notValidAfter">{{ certificate.notValidAfter }}</time></dd>
+            <ng-container *ngIf="certificate.signatureAlgorithmRef as ref">
+              <dt>Signature algorithm</dt><dd>{{ relatedAssetLabel(ref) }}
+                <button *ngIf="findAsset(ref) as linked" type="button" (click)="selected = linked">View {{ linked.name }}</button>
+                <code *ngIf="!findAsset(ref)"> ({{ ref }})</code>
+              </dd>
+            </ng-container>
+            <ng-container *ngIf="certificate.subjectPublicKeyRef as ref">
+              <dt>Subject public key</dt><dd>{{ relatedAssetLabel(ref) }}
+                <button *ngIf="findAsset(ref) as linked" type="button" (click)="selected = linked">View {{ linked.name }}</button>
+                <code *ngIf="!findAsset(ref)"> ({{ ref }})</code>
+              </dd>
+            </ng-container>
+            <dt *ngIf="certificate.certificateFormat">Format</dt><dd *ngIf="certificate.certificateFormat">{{ certificate.certificateFormat }}</dd>
+          </dl>
+        </section>
+        <details><summary>Raw asset JSON</summary><pre tabindex="0">{{ asset | json }}</pre></details>
       </section>
       <cdk-virtual-scroll-viewport itemSize="128" class="assets"
         [style.height.px]="(document.data.length > 4 ? 4 : document.data.length) * 128"
         aria-label="Declared cryptographic assets">
-        <article *cdkVirtualFor="let asset of document.data" class="asset" tabindex="0">
+        <article *cdkVirtualFor="let asset of document.data" class="asset" tabindex="0" [attr.aria-label]="'Cryptographic asset ' + asset.name">
           <div class="asset-heading">
             <strong>{{ asset.name }}</strong>
             <span class="badge" [attr.data-class]="asset.quantum_class">{{ asset.quantum_class | cryptoLabel }}</span>
-            <button type="button" (click)="selected = asset">Asset details</button>
+            <button type="button" [attr.aria-label]="'View metadata for ' + asset.name" (click)="selected = asset">Asset details</button>
           </div>
           <div>{{ asset.properties.assetType || 'Unknown type' }}
             <span *ngIf="asset.properties.algorithmProperties as algorithm">
@@ -57,7 +164,26 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
     .assets { border: 1px solid var(--border); border-radius: var(--radius); }
     .asset { height: 128px; }
     .asset-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .source, .endpoints { margin: 16px 0; padding: 12px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); }
+    .endpoints-list { border: 1px solid var(--border); border-radius: var(--radius); }
+    .endpoint { height: 320px; box-sizing: border-box; overflow: auto; padding: 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+    .endpoint h4, .endpoint h5 { margin: 4px 0 8px; }
+    .endpoint-ref { color: var(--text-secondary); }
+    .probe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; margin: 8px 0; }
+    .probe-grid section { min-width: 0; padding: 10px; background: var(--surface); border-radius: var(--radius); }
+    dl { display: grid; grid-template-columns: minmax(100px, max-content) minmax(0, 1fr); gap: 4px 10px; overflow-wrap: anywhere; }
+    dd { margin: 0; }
+    .asset-properties { margin: 12px 0; }
+    .asset-functions { padding-inline-start: 1.5rem; }
+    .ambiguity { color: var(--status-warning); }
+    details { margin-top: 12px; }
     pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--surface-alt); }
+    @media (max-width: 600px) {
+      :host { padding: 10px; }
+      .probe-grid { grid-template-columns: 1fr; }
+      dl { grid-template-columns: 1fr; }
+      dd { margin-bottom: 6px; }
+    }
   `],
 })
 export class DocumentCryptoComponent implements OnChanges {
@@ -66,5 +192,14 @@ export class DocumentCryptoComponent implements OnChanges {
 
   ngOnChanges(): void {
     this.selected = null;
+  }
+
+  findAsset(ref: string): CryptoAsset | undefined {
+    const matches = this.document.data.filter(asset => asset.ref === ref);
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+
+  relatedAssetLabel(ref: string): string {
+    return this.findAsset(ref)?.name || 'Declared reference';
   }
 }

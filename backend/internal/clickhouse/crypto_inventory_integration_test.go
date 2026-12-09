@@ -105,6 +105,7 @@ func TestCryptoInventoryCurveIntegration(t *testing.T) {
 	assets := []cbom.Asset{
 		{Name: "custom", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256"}}},
 		{Name: "ML-KEM-768", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256"}}},
+		{Name: "SECP384R1MLKEM768", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-384"}}},
 		{Name: "other", Properties: cbom.CryptoProperties{AssetType: "algorithm"}},
 		{Name: "protocol", Properties: cbom.CryptoProperties{AssetType: "protocol", Algorithm: &cbom.AlgorithmProperties{Curve: "P-256"}}},
 	}
@@ -115,7 +116,7 @@ func TestCryptoInventoryCurveIntegration(t *testing.T) {
 		class string
 		count uint64
 	}{
-		{"quantum_vulnerable", 1}, {"pqc", 1}, {"hybrid", 0}, {"unknown", 2},
+		{"quantum_vulnerable", 1}, {"pqc", 1}, {"hybrid", 0}, {"unknown", 3},
 	} {
 		result, err := c.QueryCryptoInventory(ctx, name, tc.class, false, 1, 50)
 		if err != nil || result.Total != tc.count {

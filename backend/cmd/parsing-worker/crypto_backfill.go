@@ -26,7 +26,7 @@ import (
 type cryptoBackfillDB interface {
 	CryptoBackfillCandidates(context.Context, uuid.UUID, uint64, bool) ([]clickhouse.CryptoBackfillCandidate, error)
 	QueryStoredDocument(context.Context, string) (*models.StoredDocument, error)
-	InsertCrypto(context.Context, uuid.UUID, time.Time, string, string, string, []cbom.Asset) error
+	InsertCrypto(context.Context, uuid.UUID, time.Time, string, string, string, []cbom.Asset, ...cbom.Evidence) error
 	CryptoBackfillPackages(context.Context, uuid.UUID) (*models.SBOMPackages, error)
 	CryptoBackfillLicenses(context.Context, uuid.UUID) ([]models.LicenseCompliance, error)
 	CryptoBackfillVulnerabilities(context.Context, uuid.UUID) ([]clickhouse.CryptoBackfillVulnerability, error)
@@ -65,7 +65,7 @@ func backfillCryptoDocument(ctx context.Context, db cryptoBackfillDB, cfg *confi
 	if err != nil {
 		return err
 	}
-	assets, err := cbom.Extract(bytes.NewReader(data))
+	assets, evidence, err := cbom.ExtractDocument(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("extract crypto: %w", err)
 	}
@@ -108,7 +108,7 @@ func backfillCryptoDocument(ctx context.Context, db cryptoBackfillDB, cfg *confi
 	if !at.After(candidate.LatestCryptoAt) {
 		at = candidate.LatestCryptoAt.Add(time.Millisecond)
 	}
-	return db.InsertCrypto(ctx, candidate.ID, at, candidate.Cluster, candidate.Namespace, candidate.Project, assets)
+	return db.InsertCrypto(ctx, candidate.ID, at, candidate.Cluster, candidate.Namespace, candidate.Project, assets, evidence)
 }
 
 func verifiedCryptoSource(ctx context.Context, db cryptoBackfillDB, cfg *config.Config, s3c *s3client.Client, originals docstore.Store, candidate clickhouse.CryptoBackfillCandidate) ([]byte, error) {

@@ -41,6 +41,11 @@ SBOMs; per-document vulnerability counts reuse SBOM-scoped VEX handling.
 The grouped library/version view counts distinct projects and documents and
 VEX-aware document/PURL findings, without merging the underlying declarations.
 Catalogued capability is not evidence of runtime use.
+TLS scan imports retain source-reported endpoint probe metadata separately
+from document-local asset associations. Negotiated probe values and supported
+groups must not be presented as passive runtime observations; key exchange
+and authentication are distinct cryptographic roles, not a project readiness
+score. Document provenance is producer-reported, not independently verified.
 
 ---
 

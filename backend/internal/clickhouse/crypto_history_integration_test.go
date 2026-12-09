@@ -23,6 +23,7 @@ func TestCryptoHistoryIntegration(t *testing.T) {
 		{"1", "prod", "team", true, []cbom.Asset{
 			{Name: "RSA", Properties: cbom.CryptoProperties{AssetType: "algorithm"}},
 			{Name: "SHA-256", Properties: cbom.CryptoProperties{AssetType: "algorithm"}},
+			{Name: "SECP384R1MLKEM768", Properties: cbom.CryptoProperties{AssetType: "algorithm", Algorithm: &cbom.AlgorithmProperties{Curve: "P-384"}}},
 			{Name: "certificate", Properties: cbom.CryptoProperties{AssetType: "certificate"}},
 		}},
 		{"2", "prod", "team", true, []cbom.Asset{{Name: "ML-KEM-768", Properties: cbom.CryptoProperties{AssetType: "algorithm"}}}},
@@ -55,8 +56,8 @@ func TestCryptoHistoryIntegration(t *testing.T) {
 	if row := second.Data[0]; row.Version != "2" || row.Documents != 2 || row.Inspected != 1 || row.WithAssets != 1 || row.PQC != 1 || row.QuantumVulnerable != 0 {
 		t.Fatalf("version 2: %+v", row)
 	}
-	if row := second.Data[1]; row.Version != "1" || row.Assets != 3 || row.QuantumVulnerable != 1 ||
-		row.QuantumReduced != 1 || row.Unknown != 1 || row.PQC != 0 {
+	if row := second.Data[1]; row.Version != "1" || row.Assets != 4 || row.QuantumVulnerable != 1 ||
+		row.QuantumReduced != 1 || row.Unknown != 2 || row.PQC != 0 {
 		t.Fatalf("version 1: %+v", row)
 	}
 }

@@ -31,10 +31,11 @@ func TestProcessCBOMIntegration(t *testing.T) {
 	defer client.Close()
 
 	const input = `{"bomFormat":"CycloneDX","specVersion":"1.6",
-	 "metadata":{"component":{"type":"application","name":"app","version":"1"}},
+	 "metadata":{"timestamp":"2026-01-02T03:04:05Z","component":{"type":"application","name":"app","version":"1"}},
 	 "components":[
 	  {"type":"library","bom-ref":"lib","name":"lib","licenses":[{"license":{"id":"MIT"}}]},
-	  {"type":"cryptographic-asset","bom-ref":"rsa","name":"RSA-2048","cryptoProperties":{"assetType":"algorithm"}}],
+	  {"type":"cryptographic-asset","bom-ref":"rsa","name":"RSA-2048","cryptoProperties":{"assetType":"algorithm"}},
+	  {"type":"application","bom-ref":"service","name":"service","properties":[{"name":"tls:default:group","value":"X25519"}]}],
 	 "dependencies":[{"ref":"lib","dependsOn":["rsa"]}]}`
 	job := models.IngestionJob{SourceFile: "test.cdx.json", SHA256Hash: uuid.NewString(), Cluster: "c", Namespace: "n", Project: "p"}
 	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(input)), nil }
@@ -45,14 +46,16 @@ func TestProcessCBOMIntegration(t *testing.T) {
 	}
 	id := uuid.NewSHA1(uuid.NameSpaceDNS, []byte(job.SHA256Hash))
 	got, err := client.QueryCryptoDocument(ctx, id.String(), 1, 50)
-	if err != nil || !got.Inspected || len(got.Data) != 1 || got.Data[0].QuantumClass != cbom.QuantumVulnerable {
+	if err != nil || !got.Inspected || len(got.Data) != 1 || got.Data[0].QuantumClass != cbom.QuantumVulnerable ||
+		got.Source == nil || got.Source.Timestamp != "2026-01-02T03:04:05Z" ||
+		len(got.Endpoints) != 1 || got.Endpoints[0].DefaultProbe.Group != "X25519" {
 		t.Fatalf("crypto result: %+v, %v", got, err)
 	}
 	var names []string
 	if err := client.Conn.QueryRow(ctx, "SELECT package_names FROM sbom_packages FINAL WHERE sbom_id = ?", id).Scan(&names); err != nil {
 		t.Fatal(err)
 	}
-	if len(names) != 1 || names[0] != "lib" {
+	if len(names) != 2 || names[0] != "lib" || names[1] != "service" {
 		t.Fatalf("package names = %v", names)
 	}
 	var cluster, namespace, project string

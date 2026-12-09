@@ -243,6 +243,12 @@ It still does not repair historical package, vulnerability or license rows.
 Run reinspection to populate newly added per-suite algorithm indicators on
 older crypto snapshots. Indicators show only references that resolve uniquely
 within that document; they do not prove negotiated runtime algorithms.
+Reinspection also populates newly supported TLS endpoint probe properties and
+document provenance. Existing snapshots without this metadata remain readable;
+absence of endpoint evidence is not a negative TLS finding. Apply pending
+database migrations before deploying the updated API and workers. Original
+scan JSON and PDF reports can disclose internal endpoint names; restrict
+access to their storage and to the API accordingly.
 
 ### Repairing historical crypto assets counted as packages
 

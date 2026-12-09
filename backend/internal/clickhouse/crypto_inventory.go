@@ -83,11 +83,12 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 		ellipticCurve := `upperUTF8(replaceRegexpAll(replaceRegexpAll(JSONExtractString(a.asset_json, 'properties', 'algorithmProperties', 'ellipticCurve'), '^.*/', ''), '[-_ ]', ''))`
 		switch kind {
 		case cbom.Unknown:
-			from += ` AND NOT (a.asset_type = 'algorithm' AND (has(?, ` + name + `) OR has(?, ` + curve + `) OR has(?, ` + ellipticCurve + `)))`
-			args = append(args, cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves())
+			from += ` AND NOT (a.asset_type = 'algorithm' AND (has(?, ` + name + `) OR ((has(?, ` + curve + `) OR has(?, ` + ellipticCurve + `)) AND NOT ` + cryptoHybridNamePredicate(name) + `)))`
+			args = append(args, cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves(), cbom.HybridNameMarkers())
 		case cbom.QuantumVulnerable:
 			from += ` AND a.asset_type = 'algorithm' AND ` + cryptoVulnerablePredicate(name, curve, ellipticCurve)
-			args = append(args, cbom.KnownNames(kind), cbom.KnownNames(cbom.Unknown), cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves())
+			args = append(args, cbom.KnownNames(kind), cbom.KnownNames(cbom.Unknown), cbom.KnownNames(cbom.Unknown),
+				cbom.HybridNameMarkers(), cbom.VulnerableCurves(), cbom.VulnerableCurves())
 		default:
 			from += ` AND a.asset_type = 'algorithm' AND has(?, ` + name + `)`
 			args = append(args, cbom.KnownNames(kind))
@@ -108,7 +109,12 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 }
 
 func cryptoVulnerablePredicate(name, curve, ellipticCurve string) string {
-	return `(has(?, ` + name + `) OR (NOT has(?, ` + name + `) AND NOT has(?, ` + name + `) AND (has(?, ` + curve + `) OR has(?, ` + ellipticCurve + `))))`
+	return `(has(?, ` + name + `) OR (NOT has(?, ` + name + `) AND NOT has(?, ` + name + `) AND NOT ` +
+		cryptoHybridNamePredicate(name) + ` AND (has(?, ` + curve + `) OR has(?, ` + ellipticCurve + `))))`
+}
+
+func cryptoHybridNamePredicate(name string) string {
+	return `arrayExists(marker -> position(` + name + `, marker) > 0, ?)`
 }
 
 const cryptoInventorySelect = `SELECT d.project_name, d.document_version, toString(d.sbom_id),

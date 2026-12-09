@@ -61,7 +61,8 @@ func (c *Client) QueryCryptoHistory(ctx context.Context, project string, page, s
 		GROUP BY s.document_version, s.cluster, s.namespace
 		ORDER BY max(s.ingested_at) DESC, s.document_version, s.cluster, s.namespace LIMIT ? OFFSET ?`
 	rows, err := c.Conn.Query(ctx, query, cbom.KnownNames(cbom.QuantumVulnerable),
-		cbom.KnownNames(cbom.Unknown), cbom.KnownNames(cbom.Unknown), cbom.VulnerableCurves(), cbom.VulnerableCurves(),
+		cbom.KnownNames(cbom.Unknown), cbom.KnownNames(cbom.Unknown), cbom.HybridNameMarkers(),
+		cbom.VulnerableCurves(), cbom.VulnerableCurves(),
 		cbom.KnownNames(cbom.QuantumReduced), cbom.KnownNames(cbom.PostQuantum), cbom.KnownNames(cbom.Hybrid), project, project, size, (page-1)*size)
 	if err != nil {
 		return nil, fmt.Errorf("query crypto history: %w", err)

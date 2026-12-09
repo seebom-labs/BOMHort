@@ -136,18 +136,22 @@ type MaterialSecurity struct {
 }
 
 type component struct {
-	Type       string            `json:"type"`
-	Ref        string            `json:"bom-ref"`
-	Name       string            `json:"name"`
-	Properties *CryptoProperties `json:"cryptoProperties"`
-	Components []component       `json:"components"`
+	Type          string            `json:"type"`
+	Ref           string            `json:"bom-ref"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description"`
+	Properties    *CryptoProperties `json:"cryptoProperties"`
+	TLSProperties json.RawMessage   `json:"properties"`
+	Components    []component       `json:"components"`
 }
 
 type document struct {
 	BomFormat  string      `json:"bomFormat"`
 	Components []component `json:"components"`
 	Metadata   struct {
-		Component *component `json:"component"`
+		Component *component      `json:"component"`
+		Timestamp string          `json:"timestamp"`
+		Tools     json.RawMessage `json:"tools"`
 	} `json:"metadata"`
 	Dependencies []struct {
 		Ref       string   `json:"ref"`
@@ -158,20 +162,26 @@ type document struct {
 // Extract returns only declared crypto assets. Missing cryptoProperties are
 // retained as unknown rather than being mistaken for an absence of crypto.
 func Extract(r io.Reader) ([]Asset, error) {
+	assets, _, err := ExtractDocument(r)
+	return assets, err
+}
+
+// ExtractDocument returns crypto assets and explicitly reported TLS evidence.
+func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 	var doc document
 	decoder := json.NewDecoder(r)
 	if err := decoder.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("decode CycloneDX: %w", err)
+		return nil, Evidence{}, fmt.Errorf("decode CycloneDX: %w", err)
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		if err == nil {
-			return nil, fmt.Errorf("decode CycloneDX: unexpected second JSON value")
+			return nil, Evidence{}, fmt.Errorf("decode CycloneDX: unexpected second JSON value")
 		}
-		return nil, fmt.Errorf("decode CycloneDX trailing data: %w", err)
+		return nil, Evidence{}, fmt.Errorf("decode CycloneDX trailing data: %w", err)
 	}
 	if doc.BomFormat != "CycloneDX" {
-		return nil, fmt.Errorf("not a CycloneDX document (bomFormat=%q)", doc.BomFormat)
+		return nil, Evidence{}, fmt.Errorf("not a CycloneDX document (bomFormat=%q)", doc.BomFormat)
 	}
 
 	refCounts := make(map[string]int)
@@ -328,7 +338,7 @@ func Extract(r io.Reader) ([]Asset, error) {
 			}
 		}
 	}
-	return assets, nil
+	return assets, extractEvidence(doc, refCounts), nil
 }
 
 func appendRelatedCryptographicAssetRefs(refs []string, related []RelatedCryptographicAsset) []string {

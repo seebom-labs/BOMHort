@@ -591,7 +591,7 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		return err
 	}
 	if result.CryptoInspected {
-		if err := chClient.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets); err != nil {
+		if err := chClient.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets, result.CryptoEvidence); err != nil {
 			return err
 		}
 	}

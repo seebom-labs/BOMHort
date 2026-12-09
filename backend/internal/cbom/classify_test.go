@@ -19,6 +19,12 @@ func TestClassify(t *testing.T) {
 		{"ECDSA-secp521r1", "algorithm", QuantumVulnerable},
 		{"P-384", "algorithm", QuantumVulnerable},
 		{"curve25519", "algorithm", QuantumVulnerable},
+		{"SHA256withECDSA", "algorithm", QuantumVulnerable},
+		{"SHA384withECDSA", "algorithm", QuantumVulnerable},
+		{"SHA256withRSA", "algorithm", QuantumVulnerable},
+		{"RSASSA-PSS with SHA-256", "algorithm", QuantumVulnerable},
+		{"ffdhe2048", "algorithm", QuantumVulnerable},
+		{"ffdhe3072", "algorithm", QuantumVulnerable},
 		{"ML-KEM-768", "algorithm", PostQuantum},
 		{"ML-DSA-65", "algorithm", PostQuantum},
 		{"Falcon-512", "algorithm", PostQuantum},
@@ -27,10 +33,15 @@ func TestClassify(t *testing.T) {
 		{"HQC-like", "algorithm", Unknown},
 		{"SLH-DSA-SHA2-128s", "algorithm", PostQuantum},
 		{"X25519MLKEM768", "algorithm", Hybrid},
+		{"SecP384r1MLKEM1024", "algorithm", Hybrid},
 		{"X25519", "protocol", Unknown},
 		{"SHA-256", "algorithm", QuantumReduced},
 		{"AES-128", "algorithm", QuantumReduced},
+		{"AES-128-GCM", "algorithm", QuantumReduced},
 		{"AES-256", "algorithm", Unknown},
+		{"SHA256withECDSA-like", "algorithm", Unknown},
+		{"AES-128-GCM-like", "algorithm", Unknown},
+		{"ffdhe2048ish", "algorithm", Unknown},
 		{"ML-KEM", "algorithm", Unknown},
 		{"RSA-2048-like", "algorithm", Unknown},
 	}
@@ -56,6 +67,10 @@ func TestClassifyCurve(t *testing.T) {
 		{"custom", "algorithm", "other/secp256r1", Unknown},
 		{"custom", "protocol", "P-256", Unknown},
 		{"ML-KEM-768", "algorithm", "P-256", PostQuantum},
+		{"SecP384r1MLKEM1024", "algorithm", "P-384", Hybrid},
+		{"SECP384R1MLKEM768", "algorithm", "P-384", Unknown},
+		{"custom-hybrid", "algorithm", "P-384", Unknown},
+		{"custom", "algorithm", "P-384", QuantumVulnerable},
 	}
 	for _, tt := range tests {
 		asset := Asset{Name: tt.name, Properties: CryptoProperties{
@@ -76,6 +91,7 @@ func TestClassifyEllipticCurve(t *testing.T) {
 		{"custom", "algorithm", "secg/secp384r1", QuantumVulnerable},
 		{"custom", "algorithm", "other/Curve25519", QuantumVulnerable},
 		{"ML-KEM-768", "algorithm", "nist/P-256", PostQuantum},
+		{"SECP384R1MLKEM768", "algorithm", "nist/P-384", Unknown},
 		{"custom", "algorithm", "other/BLS12-381", Unknown},
 		{"custom", "protocol", "nist/P-256", Unknown},
 	}
