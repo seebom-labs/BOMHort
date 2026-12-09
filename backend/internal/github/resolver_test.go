@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -369,5 +370,237 @@ func TestFetch_InvalidOwnerRepo(t *testing.T) {
 
 	if requestCount > 0 {
 		t.Fatalf("expected 0 HTTP requests for invalid owner/repo pairs, got %d", requestCount)
+	}
+}
+
+func TestResolve_TransientFailureNotCached(t *testing.T) {
+	cases := []struct {
+		name string
+		fail func(w http.ResponseWriter)
+	}{
+		{
+			name: "503_service_unavailable",
+			fail: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			},
+		},
+		{
+			name: "500_internal_server_error",
+			fail: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusInternalServerError)
+			},
+		},
+		{
+			name: "malformed_json",
+			fail: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{not-json`))
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var failNext atomic.Bool
+			failNext.Store(true)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/test-org/flaky-repo/license" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if failNext.Load() {
+					tc.fail(w)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"license":{"spdx_id":"MIT"}}`))
+			}))
+			defer server.Close()
+
+			resolver := newTestResolverWithServer(server)
+			ctx := context.Background()
+			purl := "pkg:github/test-org/flaky-repo@v1.0.0"
+
+			if got := resolver.Resolve(ctx, purl); got != "" {
+				t.Fatalf("first Resolve() = %q, want empty on transient failure", got)
+			}
+			if _, cached := resolver.licenseCache.Load("test-org/flaky-repo"); cached {
+				t.Fatal("transient failure was cached in licenseCache")
+			}
+			if entries := resolver.CacheEntries(); len(entries) != 0 {
+				t.Fatalf("CacheEntries() = %v, want empty (nothing to persist)", entries)
+			}
+
+			failNext.Store(false)
+			if got := resolver.Resolve(ctx, purl); got != "MIT" {
+				t.Fatalf("retry Resolve() = %q, want %q after recovery", got, "MIT")
+			}
+		})
+	}
+}
+
+func TestResolve_TransportErrorNotCached(t *testing.T) {
+	// Closed server simulates a connection/transport error.
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+
+	resolver := newTestResolver()
+	resolver.apiBase = deadURL
+	ctx := context.Background()
+	purl := "pkg:github/test-org/offline-repo@v1.0.0"
+
+	if got := resolver.Resolve(ctx, purl); got != "" {
+		t.Fatalf("Resolve() on transport error = %q, want empty", got)
+	}
+	if entries := resolver.CacheEntries(); len(entries) != 0 {
+		t.Fatalf("CacheEntries() = %v, want empty on transport error", entries)
+	}
+
+	// Point at a live server; the lookup must actually run instead of hitting a stale negative entry.
+	live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/test-org/offline-repo/license" {
+			_, _ = w.Write([]byte(`{"license":{"spdx_id":"Apache-2.0"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer live.Close()
+	resolver.apiBase = live.URL
+
+	if got := resolver.Resolve(ctx, purl); got != "Apache-2.0" {
+		t.Fatalf("Resolve() after recovery = %q, want Apache-2.0", got)
+	}
+}
+
+func TestResolveWithMetadata_TransientFailureNotCached(t *testing.T) {
+	cases := []struct {
+		name string
+		fail func(w http.ResponseWriter)
+	}{
+		{
+			name: "502_bad_gateway",
+			fail: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusBadGateway)
+			},
+		},
+		{
+			name: "malformed_json",
+			fail: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{not-json`))
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var failNext atomic.Bool
+			failNext.Store(true)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/test-org/flaky-meta" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if failNext.Load() {
+					tc.fail(w)
+					return
+				}
+				_, _ = w.Write([]byte(`{"archived":true,"stargazers_count":7,"license":{"spdx_id":"BSD-3-Clause"}}`))
+			}))
+			defer server.Close()
+
+			resolver := newTestResolverWithServer(server)
+			ctx := context.Background()
+			purl := "pkg:golang/github.com/test-org/flaky-meta@v1.0.0"
+
+			if meta := resolver.ResolveWithMetadata(ctx, purl); meta != nil {
+				t.Fatalf("first ResolveWithMetadata() = %+v, want nil on transient failure", meta)
+			}
+			if _, cached := resolver.metadataCache.Load("test-org/flaky-meta"); cached {
+				t.Fatal("transient failure was cached in metadataCache")
+			}
+			if entries := resolver.MetadataCacheEntries(); len(entries) != 0 {
+				t.Fatalf("MetadataCacheEntries() = %d entries, want 0", len(entries))
+			}
+
+			failNext.Store(false)
+			meta := resolver.ResolveWithMetadata(ctx, purl)
+			if meta == nil || !meta.Archived || meta.SPDXID != "BSD-3-Clause" {
+				t.Fatalf("retry ResolveWithMetadata() = %+v, want archived BSD-3-Clause", meta)
+			}
+		})
+	}
+}
+
+func TestResolveWithMetadata_PartialLicenseFailureNotCached(t *testing.T) {
+	var failLicense atomic.Bool
+	failLicense.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/test-org/partial-repo":
+			// Repo metadata succeeds, but license is null so /license fallback runs.
+			_, _ = w.Write([]byte(`{"archived":true,"stargazers_count":12,"license":null}`))
+		case "/repos/test-org/partial-repo/license":
+			if failLicense.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte(`{"license":{"spdx_id":"ISC"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	resolver := newTestResolverWithServer(server)
+	ctx := context.Background()
+	purl := "pkg:github/test-org/partial-repo@v1.0.0"
+
+	meta := resolver.ResolveWithMetadata(ctx, purl)
+	if meta == nil || !meta.Archived {
+		t.Fatalf("ResolveWithMetadata() = %+v, want repo metadata with Archived=true", meta)
+	}
+	if _, cached := resolver.licenseCache.Load("test-org/partial-repo"); cached {
+		t.Fatal("transient /license failure poisoned licenseCache with empty string")
+	}
+
+	failLicense.Store(false)
+	if got := resolver.Resolve(ctx, purl); got != "ISC" {
+		t.Fatalf("Resolve() after /license recovery = %q, want ISC", got)
+	}
+}
+
+func TestOversizedResponseDoesNotPoisonCache(t *testing.T) {
+	padding := strings.Repeat("x", maxResponseSize)
+	var oversized atomic.Bool
+	oversized.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if oversized.Load() {
+			_, _ = fmt.Fprintf(w, `{"license":{"spdx_id":"MIT"},"content":%q}`, padding)
+			return
+		}
+		_, _ = w.Write([]byte(`{"license":{"spdx_id":"MIT"}}`))
+	}))
+	defer server.Close()
+
+	resolver := newTestResolverWithServer(server)
+	ctx := context.Background()
+	purl := "pkg:github/test-org/huge-then-normal@v1.0.0"
+
+	if got := resolver.Resolve(ctx, purl); got != "" {
+		t.Fatalf("Resolve() = %q, want empty on oversized response", got)
+	}
+	if _, cached := resolver.licenseCache.Load("test-org/huge-then-normal"); cached {
+		t.Fatal("oversized response was cached in licenseCache")
+	}
+
+	oversized.Store(false)
+	if got := resolver.Resolve(ctx, purl); got != "MIT" {
+		t.Fatalf("Resolve() after smaller response = %q, want MIT", got)
 	}
 }
