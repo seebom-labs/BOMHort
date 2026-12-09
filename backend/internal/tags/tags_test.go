@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestNormalize(t *testing.T) {
@@ -66,6 +67,23 @@ func TestNormalizeTruncatesOverLongTags(t *testing.T) {
 	}
 	if len(got[0]) != MaxLen {
 		t.Errorf("tag length = %d, want %d", len(got[0]), MaxLen)
+	}
+}
+
+// The cut must not split a multi-byte character. A split stores invalid UTF-8:
+// JSON shows it as U+FFFD, and that tag can never be matched by a filter.
+func TestNormalizeTruncatesOnRuneBoundary(t *testing.T) {
+	for _, tt := range []struct{ name, in, want string }{
+		{"two-byte rune at the cut", strings.Repeat("a", MaxLen-1) + "\u00e9", strings.Repeat("a", MaxLen-1)},
+		{"three-byte runes", strings.Repeat("\u754c", 30), strings.Repeat("\u754c", MaxLen/3)},
+		{"four-byte rune at the cut", strings.Repeat("a", MaxLen-2) + "\U0001F680", strings.Repeat("a", MaxLen-2)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Normalize([]string{tt.in})
+			if len(got) != 1 || !utf8.ValidString(got[0]) || got[0] != tt.want {
+				t.Errorf("Normalize(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
 	}
 }
 

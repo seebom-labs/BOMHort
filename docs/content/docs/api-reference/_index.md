@@ -374,7 +374,7 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 | `project` | string | Overrides the configured `PROJECT` (#57), e.g. `payment-service`. |
 | `parent` | string | Overrides the configured `PARENT`: the parent (product) this SBOM's project belongs to. Outranks the mapping file and the automatic grouping ([Project groups](#project-groups)). |
 | `origin` | string | SBOM provenance: `cluster-scan`, `ci`, `registry`, `vendor`, or `manual`. Overrides the configured `ORIGIN`; empty is allowed when unknown. |
-| `tags` | string | Comma-separated grouping labels (#357), e.g. `sandbox-applications,platform`. **Merged** with the instance-wide `TAGS` rather than overriding them — a CI job adding a grouping does not contradict a configured one. Normalised (trimmed, lowercased, deduplicated, max 32 × 64 chars). |
+| `tags` | string | Comma-separated grouping labels (#357), e.g. `sandbox-applications,platform`. **Merged** with the instance-wide `TAGS` rather than overriding them — a CI job adding a grouping does not contradict a configured one. Normalised (trimmed, lowercased, deduplicated, max 32 tags of 64 bytes each). |
 | `image` | string | SBOM uploads only: OCI reference pinned as `<ref>@sha256:<64 lowercase hex characters>`. Overrides image identity extracted from the root OCI PURL. |
 | `sbom_id` | — | **VEX uploads only** (#350): scopes every statement in the document to this SBOM. Must be a valid SBOM UUID; rejected with `400` on SBOM uploads or malformed values. Without it, the worker resolves the statement's OpenVEX product `@id` against `sboms` (`source_repo`, `document_namespace`, `document_name`); if nothing matches the statement is stored **unscoped** and suppresses nothing — until a later ingest of the product's SBOM lets the **VEX rescue** pass (migration `020`) re-resolve and scope it. |
 
@@ -591,7 +591,7 @@ Sets or clears `source_repo` / `source_ref` and `tags` on an existing SBOM (#332
 }
 ```
 
-`source_repo` must be a plain `http(s)` URL without credentials; `source_ref` a git ref without whitespace (max 256 chars); `tags` an array of grouping labels without commas (each max 64 chars, max 32 tags). Values are normalised before storage exactly like extracted ones (`.git` suffix stripped, inline `@ref` split off, tags trimmed, lowercased, and deduplicated), so the stored form is identical regardless of how it arrived. Custom tags merge with any instance-wide `TAGS` configuration.
+`source_repo` must be a plain `http(s)` URL without credentials; `source_ref` a git ref without whitespace (max 256 chars); `tags` an array of grouping labels without commas (each max 64 bytes, max 32 tags; an over-long tag is cut at a character boundary). Values are normalised before storage exactly like extracted ones (`.git` suffix stripped, inline `@ref` split off, tags trimmed, lowercased, and deduplicated), so the stored form is identical regardless of how it arrived. Custom tags merge with any instance-wide `TAGS` configuration.
 
 **Response:** `200 OK` with the resulting attribution:
 ```json

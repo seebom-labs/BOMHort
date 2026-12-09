@@ -19,9 +19,10 @@ package tags
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
-// MaxLen caps a single tag. Tags are labels, not descriptions; the limit stops
+// MaxLen caps a single tag in bytes. Tags are labels, not descriptions; the limit stops
 // an accidental paste from becoming an unusable filter value.
 const MaxLen = 64
 
@@ -52,7 +53,13 @@ func Normalize(raw []string) []string {
 			continue
 		}
 		if len(t) > MaxLen {
-			t = t[:MaxLen]
+			// Back off to a rune boundary: a byte cut inside a multi-byte
+			// character would store invalid UTF-8.
+			n := MaxLen
+			for !utf8.RuneStart(t[n]) {
+				n--
+			}
+			t = t[:n]
 		}
 		if _, dup := seen[t]; dup {
 			continue
