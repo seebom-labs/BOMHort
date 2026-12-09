@@ -52,6 +52,23 @@ var browseMarkers = []struct {
 	{"/archive/", false},
 }
 
+// ownerNameEnd returns the index where the first two segments of path end.
+// A forge repository is at least owner/name, so a marker or listing suffix
+// that starts before this point is the repository's own name ("o/archive",
+// "o/tree"), not the start of a ref.
+func ownerNameEnd(path string) int {
+	slashes := 0
+	for i := 1; i < len(path); i++ {
+		if path[i] == '/' {
+			slashes++
+			if slashes == 2 {
+				return i
+			}
+		}
+	}
+	return len(path)
+}
+
 // archiveRef turns the tail of a GitHub archive URL into the ref it names:
 // "refs/tags/v1.2.3.tar.gz" becomes "v1.2.3".
 func archiveRef(s string) string {
@@ -219,11 +236,13 @@ func normalize(raw string) (repo, ref string, evident bool) {
 	// Release URLs (#355) matter because they are what real-world SPDX
 	// documentNamespaces look like: every one of the 500 CNCF SBOMs surveyed
 	// carries "https://github.com/org/repo/releases/tag/vX.Y.Z" there.
+	nameEnd := ownerNameEnd(path)
 	for _, m := range browseMarkers {
-		i := strings.Index(path, m.marker)
-		if i <= 0 {
+		i := strings.Index(path[nameEnd:], m.marker)
+		if i < 0 {
 			continue
 		}
+		i += nameEnd
 		rest := strings.Trim(path[i+len(m.marker):], "/")
 		if ref == "" && rest != "" {
 			if m.firstSegmentOnly {
@@ -243,7 +262,7 @@ func normalize(raw string) (repo, ref string, evident bool) {
 
 	// A bare "/releases" or "/tags" listing page names the repo but no ref.
 	for _, suffix := range []string{"/-/releases", "/-/tags", "/releases", "/tags", "/commits"} {
-		if strings.HasSuffix(path, suffix) && len(path) > len(suffix) {
+		if strings.HasSuffix(path, suffix) && len(path)-len(suffix) >= ownerNameEnd(path) {
 			path = strings.TrimSuffix(path, suffix)
 			evident = true
 			break

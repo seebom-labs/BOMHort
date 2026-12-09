@@ -53,8 +53,16 @@ func TestNormalize(t *testing.T) {
 		{"gitlab dash blob", "https://gitlab.com/g/sub/y/-/blob/v1.0/cmd/main.go", "https://gitlab.com/g/sub/y", "v1.0"},
 
 		// A repo that happens to be *named* like a marker must not be cut.
-		{"repo named releases", "https://gitlab.com/releases/foo", "https://gitlab.com/releases/foo", ""},
-		{"repo named archive", "https://gitlab.com/archive/foo", "https://gitlab.com/archive/foo", ""},
+		{"owner named releases", "https://gitlab.com/releases/foo", "https://gitlab.com/releases/foo", ""},
+		{"owner named archive", "https://gitlab.com/archive/foo", "https://gitlab.com/archive/foo", ""},
+		// A repository is at least owner/name, so a marker inside the name is
+		// part of the repo, not the start of a ref.
+		{"repo named archive", "https://github.com/o/archive/archive/refs/tags/v1.0.0.tar.gz", "https://github.com/o/archive", "v1.0.0"},
+		{"repo named blob", "https://github.com/o/blob/blob/main/README.md", "https://github.com/o/blob", "main"},
+		{"repo named tree", "https://github.com/o/tree/tree/main", "https://github.com/o/tree", "main"},
+		{"repo named releases", "https://github.com/o/releases/releases/tag/v1", "https://github.com/o/releases", "v1"},
+		{"bare repo named releases", "https://github.com/o/releases", "https://github.com/o/releases", ""},
+		{"gitlab repo named archive", "https://gitlab.com/g/archive/-/archive/v2.0/archive-v2.0.tar.gz", "https://gitlab.com/g/archive", "v2.0"},
 
 		// Ref via fragment (fallback only).
 		{"fragment ref", "https://github.com/x/y#v1.0.0", "https://github.com/x/y", "v1.0.0"},
