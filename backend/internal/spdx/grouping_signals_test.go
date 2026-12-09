@@ -1,6 +1,7 @@
 package spdx
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -120,5 +121,52 @@ func TestGroupingSignalsNeverFailTheDocument(t *testing.T) {
 		if purl != "" || supplier != "" {
 			t.Errorf("%s: unexpected signals (%q, %q)", field, purl, supplier)
 		}
+	}
+}
+
+type testRoot struct{ id, name, version, supplier, purl string }
+
+// monorepoDoc describes every root, in the given order.
+func monorepoDoc(roots ...testRoot) string {
+	var pkgs, ids []string
+	for _, r := range roots {
+		pkgs = append(pkgs, fmt.Sprintf(`{"SPDXID": %q, "name": %q, "versionInfo": %q, "supplier": %q,
+			"externalRefs": [{"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": %q}]}`,
+			r.id, r.name, r.version, r.supplier, r.purl))
+		ids = append(ids, fmt.Sprintf("%q", r.id))
+	}
+	return `{"spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT", "name": "monorepo",
+		"documentDescribes": [` + strings.Join(ids, ", ") + `], "packages": [` + strings.Join(pkgs, ", ") + `]}`
+}
+
+// A monorepo SBOM describes the product next to its test crates and tools.
+// The first root in document order is often not the product, and a Go
+// temporary module is never one.
+func TestGroupingSignalsSeveralRoots(t *testing.T) {
+	var (
+		crate = testRoot{"SPDXRef-crate", "functional-tests", "0.1.0", "NOASSERTION", "pkg:cargo/functional-tests@0.1.0"}
+		sops  = testRoot{"SPDXRef-sops", "github.com/getsops/sops/v3", "v3.13.0", "Organization: github.com/getsops", "pkg:golang/github.com/getsops/sops/v3@v3.13.0"}
+		tool  = testRoot{"SPDXRef-tool", "get-previous-release", "v0.0.0-unknown", "Organization: github.com/argoproj", "pkg:golang/github.com/argoproj/argo-cd/get-previous-release@v0.0.0-unknown"}
+		other = testRoot{"SPDXRef-other", "gitops-engine", "v0.0.0-unknown", "Organization: github.com/argoproj", "pkg:golang/github.com/argoproj/argo-cd/gitops-engine@v0.0.0-unknown"}
+		tmp   = testRoot{"SPDXRef-tmp", "tmp.iIIYbBrEXu", "0.0.0", "Organization: mikebom contributors", "pkg:generic/tmp.iiiybbrexu@0.0.0"}
+	)
+	cases := []struct {
+		name         string
+		roots        []testRoot
+		purl, wantBy string
+	}{
+		{"highest version, not first", []testRoot{crate, sops}, sops.purl, "github.com/getsops"},
+		{"placeholder ranks last", []testRoot{tool, crate}, crate.purl, "github.com/argoproj"},
+		{"temporary module is not a product", []testRoot{tmp}, "", ""},
+		{"temporary module before the product", []testRoot{tmp, sops}, sops.purl, "github.com/getsops"},
+		{"equal versions keep document order", []testRoot{tool, other}, tool.purl, "github.com/argoproj"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			purl, supplier := parseSignals(t, monorepoDoc(tc.roots...))
+			if purl != tc.purl || supplier != tc.wantBy {
+				t.Errorf("signals = (%q, %q), want (%q, %q)", purl, supplier, tc.purl, tc.wantBy)
+			}
+		})
 	}
 }
