@@ -615,6 +615,16 @@ func TestFilterOSVHit_RHELAndCentOSNormalizeToRedHat(t *testing.T) {
 	if f, ok := FilterOSVHit(centosPURL, rhsaEl8); !ok || f.FixedVersion != "1.8.29-8.el8_7" {
 		t.Fatalf("centos-8 open sudo advisory = (%+v, %v), want kept", f, ok)
 	}
+	rhsaEl84 := osv.VulnEntry{
+		ID: "RHSA-2023:0282",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Red Hat:rhel_eus:8.4::baseos", Name: "sudo"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.8.29-8.el8_4"}}}},
+		}},
+	}
+	if _, ok := FilterOSVHit(centosPURL, rhsaEl84); ok {
+		t.Error("RHEL 8.4 EUS stream sudo advisory must not duplicate major centos-8 stream")
+	}
 
 	rhelPURL := "pkg:rpm/rhel/expat@2.5.0-1.el9?distro=rhel-9.2"
 	expatEl8 := osv.VulnEntry{
@@ -746,8 +756,11 @@ func TestReleaseMatches(t *testing.T) {
 		{"pkg:deb/debian/openssl@3.0.11?distro=sid", "12", false},
 		{"pkg:deb/debian/openssl@3.0.11?distro=futurename", "12", false},
 		{"pkg:deb/debian/openssl@3.0.11?distro=futurename", "futurename", true},
-		// Major release ("9") matches minor record ("9.2") and vice versa.
-		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9", "9.2", true},
+		// Minor-pinned release ("9.2") matches its major stream ("9"), while
+		// major-only PURLs ("8" / "9") match only the major stream, not EUS minor streams.
+		{"pkg:rpm/centos/sudo@1.8.29-6.el8?distro=centos-8", "8", true},
+		{"pkg:rpm/centos/sudo@1.8.29-6.el8?distro=centos-8", "8.4", false},
+		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9", "9.2", false},
 		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9.2", "9", true},
 		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9.2", "9.3", false},
 	}
