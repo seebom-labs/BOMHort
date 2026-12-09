@@ -207,8 +207,18 @@ it off, and which test pins it.
 - **Why:** The ecosystem's own registry is authoritative. deps.dev covers several
   ecosystems with one batch call. PyPI's free-text fields need the most
   heuristics, so they are only consulted when nothing better exists.
+- **Reasons:** When a package stays unresolved, several resolvers can say why,
+  and they can disagree. The reason comes from the most authoritative one,
+  whatever its place in the chain: the ecosystem's own registry, then deps.dev,
+  then ClearlyDefined. ClearlyDefined has a definition for every versioned PURL,
+  including packages it never harvested and private ones no registry published,
+  so its `no-license-upstream` or `not-harvested` only counts when no registry
+  gave a reason. A private npm package therefore stays `not-published`.
 - **Test:** `TestLicensePipelineGolden` (row `typing-extensions`: deps.dev had
-  nothing, PyPI did), `TestDocsLicenseResolutionInSync` (resolver order).
+  nothing, PyPI did; rows `internal-ui` and `legacy-tool`: a registry's reason
+  beats ClearlyDefined's), `TestUnresolvedReasonAuthority`,
+  `TestReasonRankOfBuiltResolvers`, `TestDocsLicenseResolutionInSync`
+  (resolver order).
 
 ### D11. PyPI field precedence
 
