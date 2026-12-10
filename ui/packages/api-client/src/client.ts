@@ -42,6 +42,7 @@ import type {
   ProjectListItem,
   ProjectPackageItem,
   QualityStatsResponse,
+  EPSSStatusResponse,
   RemediationPolicy,
   SBOMDetail,
   SBOMLicenseBreakdownItem,
@@ -165,6 +166,10 @@ export class BomhortApiClient {
 
   getQualityStats(signal?: AbortSignal): Promise<QualityStatsResponse> {
     return this.get('/stats/quality', signal);
+  }
+
+  getEpssStatus(signal?: AbortSignal): Promise<EPSSStatusResponse> {
+    return this.get('/epss/status', signal);
   }
 
   getSboms(options?: SbomListOptions): Promise<PaginatedResponse<SBOMListItem>>;

@@ -31,3 +31,21 @@ CREATE TABLE IF NOT EXISTS epss_scores
 ) ENGINE = ReplacingMergeTree
 PARTITION BY score_date
 ORDER BY (score_date, cve_id);
+
+-- The outcome of the refresher's EPSS syncs, so a client can tell "EPSS is
+-- not loaded" (never synced, disabled, failing) from "this CVE has no
+-- score": without it, both leave a finding without the fields.
+--
+-- One row per (source, status) holds the newest attempt that ended that
+-- way, so the newest attempt and the newest success are both kept without
+-- reading the previous state first. status is loaded, unchanged (the feed's
+-- day was already stored), failed or skipped (the sync is turned off).
+-- last_error is the failure, without the feed URL.
+CREATE TABLE IF NOT EXISTS epss_sync_status
+(
+    source          LowCardinality(String),
+    status          LowCardinality(String),
+    last_attempt_at DateTime,
+    last_error      String DEFAULT ''
+) ENGINE = ReplacingMergeTree(last_attempt_at)
+ORDER BY (source, status);

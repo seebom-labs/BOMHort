@@ -40,6 +40,7 @@ import {
   NamespaceListItem,
   NamespaceStats,
   QualityStatsResponse,
+  EPSSStatusResponse,
   RemediationPolicy,
   OriginItem,
   SbomListOptions,
@@ -81,6 +82,10 @@ export class ApiService {
 
   getQualityStats(): Observable<QualityStatsResponse> {
     return this.http.get<QualityStatsResponse>(`${this.baseUrl}/stats/quality`);
+  }
+
+  getEpssStatus(): Observable<EPSSStatusResponse> {
+    return this.http.get<EPSSStatusResponse>(`${this.baseUrl}/epss/status`);
   }
 
   /**
