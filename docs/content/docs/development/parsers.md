@@ -153,7 +153,15 @@ This keeps crypto assets out of the software-package arrays and retains their
 document-local dependencies. The built-in CycloneDX parser also traverses
 nested components, including children of `metadata.component`; nested software
 components remain packages and declared dependencies are indexed after crypto
-assets are excluded.
+assets are excluded. Software dependency depths still follow the full declared
+graph, including paths through declared services and crypto assets; neither
+appears in stored software relationships. Ambiguous duplicate references are
+excluded from those relationships and paths; without a usable root,
+duplicate references or undeclared dependency sources prevent root inference.
+Undeclared targets are ignored. A product repeated once as a software
+component is treated as the same root. Existing stored depths change only when
+the document is reprocessed or an eligible legacy crypto repair rewrites it;
+the repair does not revisit documents with no crypto packages to remove.
 
 CycloneDX JSON documents are also inspected for cryptographic assets. The
 extractor retains selected algorithm, protocol, certificate and material

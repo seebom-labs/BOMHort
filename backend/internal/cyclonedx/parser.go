@@ -12,6 +12,7 @@ import (
 	json "github.com/goccy/go-json"
 	"github.com/google/uuid"
 
+	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/sbomname"
@@ -33,6 +34,7 @@ type CDXDocument struct {
 	Version      int             `json:"version"`
 	Metadata     CDXMetadata     `json:"metadata"`
 	Components   []CDXComponent  `json:"components"`
+	Services     json.RawMessage `json:"services"`
 	Dependencies []CDXDependency `json:"dependencies"`
 }
 
@@ -243,6 +245,11 @@ type CDXComponent struct {
 	Manufacturer       *CDXOrganization       `json:"manufacturer"`
 }
 
+type cdxService struct {
+	BomRef   string       `json:"bom-ref"`
+	Services []cdxService `json:"services"`
+}
+
 // CDXExternalReference is a typed link attached to a component; type "vcs"
 // names the source repository (#332).
 type CDXExternalReference struct {
@@ -340,11 +347,12 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 	bomRefToIndex := make(map[string]uint32, len(doc.Components))
 
 	var (
-		spdxIDs  []string
-		names    []string
-		versions []string
-		purls    []string
-		licenses []string
+		spdxIDs    []string
+		names      []string
+		versions   []string
+		purls      []string
+		licenses   []string
+		cryptoRefs []string
 	)
 
 	var addComponent func(CDXComponent)
@@ -359,6 +367,8 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 			versions = append(versions, comp.Version)
 			purls = append(purls, comp.PURL)
 			licenses = append(licenses, extractLicense(comp.Licenses))
+		} else {
+			cryptoRefs = append(cryptoRefs, comp.BomRef)
 		}
 		for _, child := range comp.Components {
 			addComponent(child)
@@ -371,6 +381,37 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		for _, comp := range doc.Metadata.Component.Components {
 			addComponent(comp)
 		}
+	}
+
+	hasCrypto := len(cryptoRefs) > 0 || (doc.Metadata.Component != nil && doc.Metadata.Component.Type == "cryptographic-asset")
+	var refCounts map[string]int
+	var serviceRefs []string
+	if hasCrypto {
+		refCounts = make(map[string]int)
+		for _, refs := range [][]string{spdxIDs, cryptoRefs} {
+			for _, ref := range refs {
+				if ref != "" {
+					refCounts[ref]++
+				}
+			}
+		}
+	}
+	if hasCrypto && len(doc.Services) > 0 {
+		var services []cdxService
+		if err := json.Unmarshal(doc.Services, &services); err != nil {
+			return nil, fmt.Errorf("parse CycloneDX services: %w", err)
+		}
+		var addServices func([]cdxService)
+		addServices = func(services []cdxService) {
+			for _, service := range services {
+				if service.BomRef != "" {
+					serviceRefs = append(serviceRefs, service.BomRef)
+					refCounts[service.BomRef]++
+				}
+				addServices(service.Services)
+			}
+		}
+		addServices(services)
 	}
 
 	// Build relationship arrays from dependencies.
@@ -387,9 +428,29 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 	if doc.Metadata.Component != nil {
 		rootRef = doc.Metadata.Component.BomRef
 	}
+	if hasCrypto {
+		// A repeated software root is a common representation of the product.
+		// A root colliding with crypto or a service is not identifiable.
+		for _, ref := range append(cryptoRefs, serviceRefs...) {
+			if ref != "" && ref == rootRef {
+				refCounts[ref]++
+			}
+		}
+		if doc.Metadata.Component != nil && doc.Metadata.Component.Type == "cryptographic-asset" && rootRef != "" && refCounts[rootRef] == 1 {
+			refCounts[rootRef]++
+		}
+		for ref, count := range refCounts {
+			if count > 1 {
+				delete(bomRefToIndex, ref)
+			}
+		}
+	}
 	var directIndices []uint32
 
 	for _, dep := range doc.Dependencies {
+		if hasCrypto && refCounts[dep.Ref] > 1 {
+			continue
+		}
 		if rootRef != "" && dep.Ref == rootRef {
 			if _, inArray := bomRefToIndex[rootRef]; !inArray {
 				for _, target := range dep.DependsOn {
@@ -429,10 +490,67 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		DirectIndices:    directIndices,
 	}
 
+	if hasCrypto {
+		// Traverse crypto nodes for depth, but never store them as software.
+		fullRefs := make(map[string]uint32, len(bomRefToIndex)+len(cryptoRefs)+1)
+		for ref, idx := range bomRefToIndex {
+			fullRefs[ref] = idx
+		}
+		n := len(names)
+		for _, ref := range append(cryptoRefs, serviceRefs...) {
+			if ref != "" && refCounts[ref] == 1 {
+				fullRefs[ref] = uint32(n)
+			}
+			n++
+		}
+		var roots []uint32
+		if rootRef != "" && refCounts[rootRef] <= 1 {
+			root, ok := fullRefs[rootRef]
+			if !ok {
+				root = uint32(n)
+				fullRefs[rootRef] = root
+				n++
+			}
+			roots = append(roots, root)
+		}
+		var sources, targets []uint32
+		var types []string
+		unresolvedSource := false
+		for _, dep := range doc.Dependencies {
+			src, ok := fullRefs[dep.Ref]
+			if !ok {
+				unresolvedSource = true
+				continue
+			}
+			for _, ref := range dep.DependsOn {
+				if tgt, ok := fullRefs[ref]; ok {
+					sources = append(sources, src)
+					targets = append(targets, tgt)
+					types = append(types, "DEPENDS_ON")
+				}
+			}
+		}
+		if len(roots) == 0 && (rootRef != "" || unresolvedSource || hasDuplicateRefs(refCounts)) {
+			// Suppress the inferred-root fallback when identities are ambiguous.
+			roots = append(roots, uint32(n))
+			n++
+		}
+		packages.PackageDepths = depgraph.Compute(n, sources, targets, types, roots, nil)[:len(names)]
+	}
+
 	return &ParseResult{
 		SBOM:     sbom,
 		Packages: packages,
 	}, nil
+}
+
+func hasDuplicateRefs(counts map[string]int) bool {
+	for _, count := range counts {
+		if count > 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // extractLicense extracts the best license string from CycloneDX license entries.

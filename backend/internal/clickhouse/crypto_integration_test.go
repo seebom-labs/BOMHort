@@ -74,7 +74,7 @@ func TestCryptoDocumentIntegration(t *testing.T) {
 	}
 }
 
-func TestHistoricalIKESanitizedOnReadIntegration(t *testing.T) {
+func TestCryptoHistoricalIKESanitizedOnReadIntegration(t *testing.T) {
 	c := testClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -131,12 +131,15 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
           </dl>
         </section>
         <section *ngIf="asset.certificate_evidence as evidence" class="asset-properties" aria-label="Source-reported certificate evidence">
-          <ng-container *ngIf="evidence.serial_number || evidence.sha256_fingerprint">
+          <ng-container *ngIf="evidence.serial_number || evidence.sha256_fingerprint || evidence.schema_serial_number || evidence.schema_fingerprint">
             <h4>Source-reported certificate evidence (not verified)</h4>
             <dl>
-              <dt *ngIf="evidence.serial_number">X.509 serial number</dt><dd *ngIf="evidence.serial_number"><code>{{ evidence.serial_number }}</code></dd>
-              <dt *ngIf="evidence.sha256_fingerprint">SHA-256 fingerprint</dt><dd *ngIf="evidence.sha256_fingerprint"><code>{{ evidence.sha256_fingerprint }}</code></dd>
+              <dt *ngIf="evidence.schema_serial_number">Serial number (CycloneDX certificateProperties)</dt><dd *ngIf="evidence.schema_serial_number"><code>{{ evidence.schema_serial_number }}</code></dd>
+              <dt *ngIf="evidence.serial_number">X.509 serial number (component property)</dt><dd *ngIf="evidence.serial_number"><code>{{ evidence.serial_number }}</code></dd>
+              <dt *ngIf="evidence.schema_fingerprint">Certificate fingerprint excluding signature (CycloneDX certificateProperties)</dt><dd *ngIf="evidence.schema_fingerprint"><code>{{ evidence.schema_fingerprint.alg }}: {{ evidence.schema_fingerprint.content }}</code></dd>
+              <dt *ngIf="evidence.sha256_fingerprint">SHA-256 fingerprint (component property; scope unspecified)</dt><dd *ngIf="evidence.sha256_fingerprint"><code>{{ evidence.sha256_fingerprint }}</code></dd>
             </dl>
+            <p *ngIf="serialsConflict(evidence.schema_serial_number, evidence.serial_number)">The reported serial numbers conflict; neither is selected as authoritative.</p>
           </ng-container>
         </section>
         <details><summary>Raw asset JSON</summary><pre tabindex="0">{{ asset | json }}</pre></details>
@@ -201,6 +204,11 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
 export class DocumentCryptoComponent implements OnChanges {
   @Input({ required: true }) document!: CryptoDocument;
   selected: CryptoAsset | null = null;
+
+  serialsConflict(schema?: string, extension?: string): boolean {
+    const normalize = (serial: string) => serial.toLowerCase().replace(/^0+/, '') || '0';
+    return !!schema && !!extension && normalize(schema) !== normalize(extension);
+  }
 
   ngOnChanges(): void {
     this.selected = null;

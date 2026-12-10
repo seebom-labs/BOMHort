@@ -143,13 +143,18 @@ TLS. BOMHort cannot reconstruct those facts from asset dependencies. A missing
 endpoint or unsuccessful TLS probe is not proof of plaintext traffic. Store
 and review the source report alongside the CBOM when those details matter.
 
-Certificate details may include a serial number and SHA-256 fingerprint
-reported by the source. These can help distinguish reported certificates, but
+Certificate details may include source-reported serial numbers and fingerprints
+from CycloneDX certificate properties and from X.509 component extensions.
+Both serials are shown with their sources; conflicting serials are flagged
+without choosing one. The CycloneDX fingerprint describes a hash excluding the
+certificate signature; the SHA-256 extension's scope is unspecified, so their
+values are not compared. These can help distinguish reported certificates, but
 they are not independently verified and do not prove which certificate is
 deployed or trusted. A serial number alone does not uniquely identify a
 certificate; compare it with its issuer. Missing, invalid or duplicated
-properties are not selected. Older snapshots need reinspection from the
-original document to capture these details.
+properties are not selected. Existing snapshots retain captured extension
+values; capturing the newly supported CycloneDX properties requires
+reinspection from the original document.
 
 An endpoint's dependency references can also be incomplete: the source may
 name an unknown or duplicate reference, or the extraction limit may be reached.

@@ -566,11 +566,19 @@ declared metadata, not cryptographic verification of a certificate.
 Certificate assets may also contain `certificate_evidence` with source-reported
 `serial_number` and `sha256_fingerprint`, copied only from the corresponding
 `x509:serial-number` and `x509:sha256-fingerprint` component properties.
-The serial is 1–40 hexadecimal characters; the SHA-256 fingerprint is 64
-hexadecimal characters, either contiguous or as 32 colon-separated octets.
-Missing, invalid or duplicated properties are omitted. These are unverified
-claims, not evidence that certificates match or are trusted. Historical
-snapshots require reinspection to populate them.
+`schema_serial_number` and `schema_fingerprint` (`alg` and `content`) come
+instead from CycloneDX `certificateProperties.serialNumber` and `fingerprint`.
+Both serials are retained when they disagree; neither is authoritative.
+CycloneDX defines its fingerprint as a hash of the certificate excluding its
+signature. The extension's fingerprint scope is unspecified and the two
+fingerprints must not be treated as equivalent, even if both use SHA-256.
+Serials are 1–40 hexadecimal characters. The extension fingerprint is 64
+hexadecimal characters, contiguous or as 32 colon-separated octets. Schema
+fingerprints require a CycloneDX hash algorithm and a contiguous hexadecimal
+digest of the corresponding length. Missing, invalid or duplicated properties
+are omitted. These are unverified claims, not evidence that certificates match
+or are trusted. Existing snapshots retain previously captured extension values;
+reinspection of the original document is needed to capture schema values.
 Links involving duplicate component `bom-ref` values are omitted as ambiguous;
 these references do not imply transitive or runtime use.
 

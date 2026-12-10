@@ -70,7 +70,8 @@ describe('CryptoPanelComponent', () => {
       data: [
         { name: 'RSA-2048', ref: 'rsa', quantum_class: 'quantum_vulnerable', used_by_refs: ['lib'], used_by_components: [{ ref: 'lib', name: 'example library' }], properties: { assetType: 'algorithm' } },
         { name: 'TLS', ref: 'tls', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'protocol' } },
-        { name: 'cert', ref: 'cert', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'certificate' } },
+        { name: 'cert', ref: 'cert', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'certificate' },
+          certificate_evidence: { serial_number: 'AB', schema_serial_number: 'CD', schema_fingerprint: { alg: 'SHA-256', content: 'ab'.repeat(32) } } },
         { name: 'key', ref: 'key', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'related-crypto-material' } },
         { name: 'other', ref: '', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: '' } },
       ],
@@ -112,6 +113,13 @@ describe('CryptoPanelComponent', () => {
     fixture.nativeElement.querySelector('[aria-label="Cryptographic asset details"] button').click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('pre')).toBeNull();
+    fixture.nativeElement.querySelector('[aria-label="Certificates"] button').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Serial numbers may conflict');
+    expect(fixture.nativeElement.textContent).toContain('schema fingerprint excludes the signature');
+    expect(fixture.nativeElement.querySelector('pre').textContent).toContain('schema_serial_number');
+    fixture.nativeElement.querySelector('[aria-label="Cryptographic asset details"] button').click();
+    fixture.detectChanges();
     const loadedDocument = fixture.componentInstance.document!;
     const statuses = [
       ['incomplete', 'Dependency reference resolution is incomplete; some references may be missing.'],

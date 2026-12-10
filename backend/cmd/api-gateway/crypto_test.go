@@ -53,7 +53,7 @@ func TestCryptoDocumentHistoricalIKEIsSanitized(t *testing.T) {
 
 func TestCryptoDocumentCertificateEvidenceResponse(t *testing.T) {
 	var asset cbom.Asset
-	stored := `{"name":"cert","properties":{"assetType":"certificate"},"certificate_evidence":{"serial_number":"A123","sha256_fingerprint":"` + strings.Repeat("AB:", 31) + `AB","secret":"must-not-leak"}}`
+	stored := `{"name":"cert","properties":{"assetType":"certificate"},"certificate_evidence":{"serial_number":"A123","sha256_fingerprint":"` + strings.Repeat("AB:", 31) + `AB","schema_serial_number":"B456","schema_fingerprint":{"alg":"SHA-256","content":"` + strings.Repeat("ab", 32) + `","secret":"must-not-leak"},"secret":"must-not-leak"}}`
 	if err := json.Unmarshal([]byte(stored), &asset); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,8 @@ func TestCryptoDocumentCertificateEvidenceResponse(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+patchTestID+"/crypto", nil))
 	body := rec.Body.String()
 	if rec.Code != http.StatusOK || strings.Contains(body, "must-not-leak") ||
-		!strings.Contains(body, `"serial_number":"A123"`) || !strings.Contains(body, `"sha256_fingerprint":`) {
+		!strings.Contains(body, `"serial_number":"A123"`) || !strings.Contains(body, `"sha256_fingerprint":`) ||
+		!strings.Contains(body, `"schema_serial_number":"B456"`) || !strings.Contains(body, `"schema_fingerprint":{"alg":"SHA-256"`) {
 		t.Fatalf("certificate response: %s", body)
 	}
 }

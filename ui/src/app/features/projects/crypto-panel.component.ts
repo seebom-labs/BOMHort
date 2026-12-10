@@ -205,6 +205,9 @@ import { CryptoAgilityComponent } from '../crypto/crypto-agility.component';
       <section *ngIf="selectedAsset as asset" aria-label="Cryptographic asset details">
         <h4>Declared metadata: {{ asset.name }}</h4>
         <button type="button" (click)="selectedAsset = null">Close details</button>
+        <p *ngIf="asset.certificate_evidence">Certificate evidence is source-reported, not verified:
+          schema fields come from CycloneDX certificate properties; the other fields come from X.509 component properties.
+          Serial numbers may conflict. The schema fingerprint excludes the signature; the extension fingerprint's scope is unspecified.</p>
         <pre tabindex="0">{{ asset | json }}</pre>
       </section>
       <div class="pagination" *ngIf="document.total > document.page_size">

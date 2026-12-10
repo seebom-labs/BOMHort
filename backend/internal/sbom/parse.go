@@ -112,11 +112,13 @@ func Parse(r io.Reader, sourceFile, sha256Hash string) (*ParseResult, error) {
 
 // assignDepths derives each package's distance from the described product
 // (direct vs. transitive) from the relationship graph. Done here, after the
-// format-specific parsers, so every backend yields the same column.
+// format-specific parsers unless a parser retained a fuller graph for it.
 func assignDepths(p *models.SBOMPackages) {
-	p.PackageDepths = depgraph.Compute(len(p.PackageNames),
-		p.RelSourceIndices, p.RelTargetIndices, p.RelTypes,
-		p.RootIndices, p.DirectIndices)
+	if p.PackageDepths == nil {
+		p.PackageDepths = depgraph.Compute(len(p.PackageNames),
+			p.RelSourceIndices, p.RelTargetIndices, p.RelTypes,
+			p.RootIndices, p.DirectIndices)
+	}
 }
 
 // dispatch routes the raw document to the parser backend for its format.

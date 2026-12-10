@@ -318,6 +318,18 @@ describe('DocumentCryptoComponent', () => {
     const fingerprintOnly = await show({ ...certificate, certificate_evidence: { sha256_fingerprint: 'ab'.repeat(32) } });
     expect(fingerprintOnly?.textContent).toContain('ab'.repeat(32));
     expect(fingerprintOnly?.textContent).not.toContain('X.509 serial number');
+    const both = await show({ ...certificate, certificate_evidence: {
+      serial_number: 'B2', schema_serial_number: '00A1',
+      sha256_fingerprint: 'ab'.repeat(32), schema_fingerprint: { alg: 'SHA-256', content: 'cd'.repeat(32) },
+    } });
+    expect(both?.textContent).toContain('Serial number (CycloneDX certificateProperties)');
+    expect(both?.textContent).toContain('X.509 serial number (component property)');
+    expect(both?.textContent).toContain('excluding signature');
+    expect(both?.textContent).toContain('scope unspecified');
+    expect(both?.textContent).toContain('serial numbers conflict');
+    expect(both?.textContent).toContain('cd'.repeat(32));
+    const matching = await show({ ...certificate, certificate_evidence: { serial_number: 'a1', schema_serial_number: '00A1' } });
+    expect(matching?.textContent).not.toContain('serial numbers conflict');
     const empty = await show({ ...certificate, certificate_evidence: {} });
     expect(empty?.textContent).not.toContain('Source-reported certificate evidence');
     expect(await show({ ...certificate, certificate_evidence: undefined })).toBeNull();

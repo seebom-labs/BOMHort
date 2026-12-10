@@ -65,6 +65,8 @@ type CertificateProperties struct {
 	SubjectPublicKeyRef        string                      `json:"subjectPublicKeyRef"`
 	CertificateFormat          string                      `json:"certificateFormat"`
 	RelatedCryptographicAssets []RelatedCryptographicAsset `json:"relatedCryptographicAssets,omitempty"`
+	schemaSerial               string
+	schemaFingerprint          *CertificateFingerprint
 }
 
 type ProtocolProperties struct {
@@ -288,7 +290,7 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 				asset.Properties = *c.Properties
 			}
 			if asset.Properties.AssetType == "certificate" {
-				asset.CertificateEvidence = extractCertificateEvidence(c.TLSProperties)
+				asset.CertificateEvidence = extractCertificateEvidence(c.TLSProperties, asset.Properties.Certificate)
 			}
 			if c.Ref != "" {
 				asset.UsedByRefs = usedBy[c.Ref]

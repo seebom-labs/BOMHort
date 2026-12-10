@@ -13,7 +13,7 @@ test.describe('SBOM Explorer', () => {
     const sbom = await first<Sbom>(page, '/sboms?page_size=1');
 
     await page.goto('/sboms');
-    await expect(page.getByRole('heading', { level: 1, name: 'SBOM Explorer' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Document Explorer' })).toBeVisible();
     await expect(page.locator('.sbom-link').first()).toBeVisible();
 
     await page.getByRole('button', { name: 'By project' }).click();

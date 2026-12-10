@@ -40,7 +40,12 @@ export interface CryptoAsset {
   used_by_refs: string[] | null;
   used_by_components?: { ref: string; name: string }[];
   signature_algorithm?: string;
-  certificate_evidence?: { serial_number?: string; sha256_fingerprint?: string } | null;
+  certificate_evidence?: {
+    serial_number?: string;
+    sha256_fingerprint?: string;
+    schema_serial_number?: string;
+    schema_fingerprint?: { alg: string; content: string };
+  } | null;
   suite_indicators?: { name: string; classes: CryptoAsset['quantum_class'][]; unresolved_refs: number }[];
   properties: {
     assetType: string;
