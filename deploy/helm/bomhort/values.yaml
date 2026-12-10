@@ -302,15 +302,7 @@ gitSync:
 #     index: s3://security-advisories/osv/all.json
 advisorySources: []
 
-# License exceptions. No approvals by default.
-#
-# Exactly one source: custom (rendered into a ConfigMap), existingConfigMap,
-# or source (a URL / S3 object the pods fetch themselves). The API gateway and
-# the workers re-read the rules every refreshInterval; when they change, the
-# stored compliance results of every SBOM already ingested are re-checked
-# against them in the background (a license_recheck job) — granting or
-# revoking an exception needs no restart and no re-scan. Changes to
-# licensePolicy (which licenses count as copyleft) still need a re-scan.
+# Cryptographic library metadata. Empty uses the built-in catalogue.
 cryptoLibraries:
   # Empty uses the built-in explicit catalogue. A ConfigMap replaces it.
   existingConfigMap: ""
@@ -328,6 +320,15 @@ cryptoPolicy:
   tokenSecretName: ""
   tokenSecretKey: "token"
 
+# License exceptions. No approvals by default.
+#
+# Exactly one source: custom (rendered into a ConfigMap), existingConfigMap,
+# or source (a URL / S3 object the pods fetch themselves). The API gateway and
+# the workers re-read the rules every refreshInterval; when they change, the
+# stored compliance results of every SBOM already ingested are re-checked
+# against them in the background (a license_recheck job) — granting or
+# revoking an exception needs no restart and no re-scan. Changes to
+# licensePolicy (which licenses count as copyleft) still need a re-scan.
 licenseExceptions:
   enabled: true
   # File the pods read. Its directory is mounted from the ConfigMap as a whole

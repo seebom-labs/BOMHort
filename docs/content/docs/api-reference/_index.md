@@ -566,7 +566,9 @@ more references or names were omitted or shortened; the visible list is
 incomplete and must not be interpreted as the complete set of users.
 For certificates, `signature_algorithm` is the name of the uniquely
 referenced algorithm asset, when resolvable within the same document. It is
-declared metadata, not cryptographic verification of a certificate.
+declared metadata, not cryptographic verification of a certificate. To keep
+repeated cross-asset references bounded, this copied name is limited to 512
+bytes; `signature_algorithm_truncated: true` marks an abbreviated value.
 Certificate assets may also contain `certificate_evidence` with source-reported
 `serial_number` and `sha256_fingerprint`, copied only from the corresponding
 `x509:serial-number` and `x509:sha256-fingerprint` component properties.

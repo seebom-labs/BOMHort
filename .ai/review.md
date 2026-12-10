@@ -105,7 +105,13 @@ curl --fail --silent --show-error http://localhost:8090/ > /dev/null
 # Use a subshell so later commands still run at the repository root.
 (cd backend && go build ./... && go vet ./... && go test ./... -count=1 -race)
 (cd backend && CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PORT=9000 \
-  CLICKHOUSE_DATABASE=bomhort go test ./internal/clickhouse/ -count=1 -v)
+  CLICKHOUSE_DATABASE=bomhort go test ./internal/clickhouse/ -count=1 \
+  -skip '^TestCryptoRepairIntegration$' -v)
+
+# Run TestCryptoRepairIntegration separately against its disposable database:
+(cd backend && CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PORT=9000 \
+  CLICKHOUSE_DATABASE=bomhort_crypto_test CLICKHOUSE_CRYPTO_REPAIR_DISPOSABLE=1 \
+  go test ./internal/clickhouse/ -count=1 -run '^TestCryptoRepairIntegration$' -v)
 
 # The full browser suite also needs the standalone elements bundle.
 (cd ui && npm run build:elements)

@@ -129,26 +129,13 @@ Missing local policy means no policy, not approval.
 HTTPS rule sources cannot redirect to HTTP, and bearer credentials are
 stripped from cross-origin redirects.
 
-Docker Compose does not forward the `CRYPTO_POLICY_*` or
-`CRYPTO_LIBRARIES_FILE` variables from `.env`, or mount these files. For
-example, create `compose.crypto.yml` alongside `docker-compose.yml` and put
-the two JSON files in `./crypto-config`:
-
-```yaml
-services:
-  api-gateway:
-    environment:
-      CRYPTO_LIBRARIES_FILE: /data/crypto/crypto-libraries.json
-      CRYPTO_POLICY_FILE: /data/crypto/crypto-policy.json
-    volumes:
-      - ./crypto-config:/data/crypto:ro
-```
-
-Start with `docker compose -f docker-compose.yml -f compose.crypto.yml up -d`.
+Docker Compose forwards the `CRYPTO_POLICY_*` and `CRYPTO_LIBRARIES_FILE`
+variables from `.env` and mounts `./crypto-config` read-only at `/data/crypto`.
+Place optional `crypto-policy.json` and `crypto-libraries.json` files there.
 For a remote policy, set `CRYPTO_POLICY_SOURCE` and, if needed,
-`CRYPTO_POLICY_SOURCE_TOKEN` and `CRYPTO_POLICY_REFRESH_INTERVAL` in the
-override's gateway environment instead. Avoid storing tokens in the override;
-use Compose environment interpolation or a secret-management mechanism.
+`CRYPTO_POLICY_SOURCE_TOKEN` and `CRYPTO_POLICY_REFRESH_INTERVAL` in `.env`.
+Avoid committing bearer tokens; use Compose environment interpolation or a
+secret-management mechanism.
 Mounting the directory lets local policy updates be observed; catalogue changes
 still require a gateway restart.
 
@@ -266,8 +253,13 @@ decisions and dependency graph can be reconciled unambiguously. It preserves
 stored license decisions rather than applying today's policy, removes only
 findings for PURLs no longer belonging to software, updates dependency depths
 for retained software PURLs, and recalculates document quality from the source.
-Duplicate or missing references, changed software identities, ambiguous
-license exceptions and unavailable originals are reported for manual review.
+Duplicate references, changed referenced software identities, ambiguous
+unreferenced package identities, ambiguous license decisions and unavailable
+originals are reported for manual review. Software components without a
+`bom-ref` are repairable when their name, version and PURL uniquely reconcile
+with the stored package row. Dangling dependency edges are ignored by the
+parser, as they are for new ingests; depths remain unknown where the available
+graph cannot establish a path.
 It does not create crypto snapshots; run the crypto backfill separately.
 
 **This is offline maintenance.** First take and verify a restorable ClickHouse

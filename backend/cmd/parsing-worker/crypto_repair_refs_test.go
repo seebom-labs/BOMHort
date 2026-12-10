@@ -14,9 +14,9 @@ func TestValidateRepairReferences(t *testing.T) {
 		{"valid", `{"metadata":{"component":{"bom-ref":"root"}},"components":[{"bom-ref":"lib"}],"dependencies":[{"ref":"root","dependsOn":["lib"]}]}`, ""},
 		{"metadata duplicate", `{"metadata":{"component":{"bom-ref":"asset"}},"components":[{"bom-ref":"asset"}]}`, "duplicate"},
 		{"nested duplicate", `{"components":[{"bom-ref":"a","components":[{"bom-ref":"a"}]}]}`, "duplicate"},
-		{"unknown source", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"missing","dependsOn":["a"]}]}`, "source"},
-		{"unknown target", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"a","dependsOn":["missing"]}]}`, "target"},
-		{"unknown provided component", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"a","provides":["missing"]}]}`, "target"},
+		{"unknown source is ignored", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"missing","dependsOn":["a"]}]}`, ""},
+		{"unknown target is ignored", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"a","dependsOn":["missing"]}]}`, ""},
+		{"unknown provided component is ignored", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"a","provides":["missing"]}]}`, ""},
 		{"invalid ref", `{"components":[{"bom-ref":42}]}`, "non-string"},
 	}
 	for _, tt := range tests {

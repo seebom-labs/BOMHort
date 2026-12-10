@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	json "github.com/goccy/go-json"
@@ -12,15 +13,16 @@ import (
 
 // Asset is a cryptographic asset and the document-local references to it.
 type Asset struct {
-	Ref                 string               `json:"ref"`
-	Name                string               `json:"name"`
-	Properties          CryptoProperties     `json:"properties"`
-	UsedByRefs          []string             `json:"used_by_refs"`
-	UsedByComponents    []ComponentRef       `json:"used_by_components,omitempty"`
-	UsedByTruncated     bool                 `json:"used_by_truncated,omitempty"`
-	SignatureAlgorithm  string               `json:"signature_algorithm,omitempty"`
-	SuiteIndicators     []SuiteIndicator     `json:"suite_indicators,omitempty"`
-	CertificateEvidence *CertificateEvidence `json:"certificate_evidence,omitempty"`
+	Ref                         string               `json:"ref"`
+	Name                        string               `json:"name"`
+	Properties                  CryptoProperties     `json:"properties"`
+	UsedByRefs                  []string             `json:"used_by_refs"`
+	UsedByComponents            []ComponentRef       `json:"used_by_components,omitempty"`
+	UsedByTruncated             bool                 `json:"used_by_truncated,omitempty"`
+	SignatureAlgorithm          string               `json:"signature_algorithm,omitempty"`
+	SignatureAlgorithmTruncated bool                 `json:"signature_algorithm_truncated,omitempty"`
+	SuiteIndicators             []SuiteIndicator     `json:"suite_indicators,omitempty"`
+	CertificateEvidence         *CertificateEvidence `json:"certificate_evidence,omitempty"`
 }
 
 type SuiteIndicator struct {
@@ -63,13 +65,17 @@ func (a *AlgorithmProperties) UnmarshalJSON(data []byte) error {
 	type plain AlgorithmProperties
 	var wire struct {
 		*plain
-		CertificationLevel     json.RawMessage `json:"certificationLevel"`
-		ClassicalSecurityLevel json.RawMessage `json:"classicalSecurityLevel"`
+		ParameterSetIdentifier   json.RawMessage `json:"parameterSetIdentifier"`
+		CertificationLevel       json.RawMessage `json:"certificationLevel"`
+		ClassicalSecurityLevel   json.RawMessage `json:"classicalSecurityLevel"`
+		NISTQuantumSecurityLevel json.RawMessage `json:"nistQuantumSecurityLevel"`
+		CryptoFunctions          json.RawMessage `json:"cryptoFunctions"`
 	}
 	wire.plain = (*plain)(a)
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
+	a.ParameterSetIdentifier = rawScalarText(wire.ParameterSetIdentifier)
 	a.CertificationLevel = nil
 	if len(wire.CertificationLevel) != 0 && string(wire.CertificationLevel) != "null" {
 		var values []string
@@ -82,19 +88,47 @@ func (a *AlgorithmProperties) UnmarshalJSON(data []byte) error {
 			}
 		}
 	}
+	a.CryptoFunctions = rawStringList(wire.CryptoFunctions)
 	a.ClassicalSecurityLevel = nil
-	if len(wire.ClassicalSecurityLevel) != 0 && string(wire.ClassicalSecurityLevel) != "null" {
-		var value int
-		if json.Unmarshal(wire.ClassicalSecurityLevel, &value) == nil {
-			a.ClassicalSecurityLevel = &value
-		} else {
-			var text string
-			if json.Unmarshal(wire.ClassicalSecurityLevel, &text) == nil {
-				if value, err := strconv.Atoi(text); err == nil {
-					a.ClassicalSecurityLevel = &value
-				}
-			}
+	a.ClassicalSecurityLevel = rawInt(wire.ClassicalSecurityLevel)
+	a.NISTQuantumSecurityLevel = rawInt(wire.NISTQuantumSecurityLevel)
+	return nil
+}
+
+func rawScalarText(raw json.RawMessage) string {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return ""
+	}
+	if strings.HasPrefix(text, `"`) {
+		var value string
+		if json.Unmarshal(raw, &value) == nil {
+			return value
 		}
+		return ""
+	}
+	if text[0] == '-' || text[0] >= '0' && text[0] <= '9' {
+		return text
+	}
+	return ""
+}
+
+func rawInt(raw json.RawMessage) *int {
+	value, err := strconv.Atoi(rawScalarText(raw))
+	if err != nil {
+		return nil
+	}
+	return &value
+}
+
+func rawStringList(raw json.RawMessage) []string {
+	var values []string
+	if json.Unmarshal(raw, &values) == nil {
+		return values
+	}
+	var value string
+	if json.Unmarshal(raw, &value) == nil {
+		return []string{value}
 	}
 	return nil
 }
@@ -119,6 +153,20 @@ type ProtocolProperties struct {
 	CryptoRefArray             []string                    `json:"cryptoRefArray"`
 	IKEv2TransformTypes        *IKEv2Transforms            `json:"ikev2TransformTypes"`
 	RelatedCryptographicAssets []RelatedCryptographicAsset `json:"relatedCryptographicAssets,omitempty"`
+}
+
+func (p *ProtocolProperties) UnmarshalJSON(data []byte) error {
+	type plain ProtocolProperties
+	var wire struct {
+		*plain
+		Version json.RawMessage `json:"version"`
+	}
+	wire.plain = (*plain)(p)
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	p.Version = rawScalarText(wire.Version)
+	return nil
 }
 
 type IKEv2Transforms struct {
@@ -224,6 +272,20 @@ type MaterialProperties struct {
 	ExpirationDate             string                      `json:"expirationDate"`
 	SecuredBy                  *MaterialSecurity           `json:"securedBy"`
 	RelatedCryptographicAssets []RelatedCryptographicAsset `json:"relatedCryptographicAssets,omitempty"`
+}
+
+func (m *MaterialProperties) UnmarshalJSON(data []byte) error {
+	type plain MaterialProperties
+	var wire struct {
+		*plain
+		Size json.RawMessage `json:"size"`
+	}
+	wire.plain = (*plain)(m)
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	m.Size = rawInt(wire.Size)
+	return nil
 }
 
 type RelatedCryptographicAsset struct {
@@ -345,6 +407,7 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 	const maxUsedByDocument = 4096
 	const maxUsedByRefBytes = 1024
 	const maxUsedByNameBytes = 512
+	const maxCopiedAssetStringBytes = 512
 	totalUsedBy := 0
 	addUsedBy := func(index int, ref string) bool {
 		if len(ref) > maxUsedByRefBytes || len(assets[index].UsedByRefs) >= maxUsedByPerAsset || totalUsedBy >= maxUsedByDocument {
@@ -446,18 +509,19 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 			refCounts[cert.SignatureAlgorithmRef] == 1 && len(byRef[cert.SignatureAlgorithmRef]) == 1 {
 			algorithm := assets[byRef[cert.SignatureAlgorithmRef][0]]
 			if algorithm.Properties.AssetType == "algorithm" {
-				assets[i].SignatureAlgorithm = algorithm.Name
+				name := algorithm.Name
+				if len(name) > maxCopiedAssetStringBytes {
+					name = truncateUTF8(name, maxCopiedAssetStringBytes)
+					assets[i].SignatureAlgorithmTruncated = true
+				}
+				assets[i].SignatureAlgorithm = name
 			}
 		}
 		for _, ref := range assets[i].UsedByRefs {
 			if refCounts[ref] == 1 && refNames[ref] != "" {
 				name := refNames[ref]
 				if len(name) > maxUsedByNameBytes {
-					end := maxUsedByNameBytes
-					for end > 0 && !utf8.RuneStart(name[end]) {
-						end--
-					}
-					name = name[:end]
+					name = truncateUTF8(name, maxUsedByNameBytes)
 					assets[i].UsedByTruncated = true
 				}
 				assets[i].UsedByComponents = append(assets[i].UsedByComponents, ComponentRef{Ref: ref, Name: name})
@@ -466,6 +530,17 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 
 	}
 	return assets, extractEvidence(doc, refCounts, endpointRefs), nil
+}
+
+func truncateUTF8(value string, maxBytes int) string {
+	if len(value) <= maxBytes {
+		return value
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return value[:end]
 }
 
 func appendRelatedCryptographicAssetRefs(refs []string, related []RelatedCryptographicAsset) []string {

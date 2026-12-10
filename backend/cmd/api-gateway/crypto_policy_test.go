@@ -25,7 +25,7 @@ func TestParseCryptoPolicyRefreshInterval(t *testing.T) {
 	}{
 		{"60s", time.Minute, true},
 		{"0s", 0, true},
-		{"0", 0, false},
+		{"0", 0, true},
 		{"-1s", 0, false},
 		{"invalid", 0, false},
 	} {

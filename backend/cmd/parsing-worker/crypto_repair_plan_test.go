@@ -60,8 +60,8 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 		change func(*models.SBOMPackages, *models.SBOMPackages, *[]cbom.Asset)
 		want   string
 	}{
-		{"missing asset ref cannot match referenced snapshot", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { (*a)[0].Ref = "" }, "differs from corrected parse"},
-		{"missing stored ref without matching asset", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) { s.PackageSPDXIDs[1] = "" }, "cannot be reconciled"},
+		{"missing asset ref cannot match referenced snapshot", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { (*a)[0].Ref = "" }, "cannot be reconciled"},
+		{"missing stored ref without matching asset", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) { s.PackageSPDXIDs[1] = "" }, "count differs"},
 		{"duplicate asset ref", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { *a = append(*a, (*a)[0]) }, "duplicate crypto"},
 		{"duplicate stored ref", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) {
 			s.PackageSPDXIDs[2] = s.PackageSPDXIDs[0]
@@ -74,6 +74,9 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 			p.PackageNames = append(p.PackageNames, "nested")
 		}, "inconsistent arrays"},
 		{"changed software version", func(_ *models.SBOMPackages, p *models.SBOMPackages, _ *[]cbom.Asset) { p.PackageVersions[0] = "3" }, "differs from verified source"},
+		{"changed software PURL", func(_ *models.SBOMPackages, p *models.SBOMPackages, _ *[]cbom.Asset) {
+			p.PackagePURLs[0] = "pkg:changed"
+		}, "differs from verified source"},
 		{"invalid optional array", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) { s.PackageDepths = []uint16{1} }, "optional package arrays"},
 		{"invalid relationship", func(_ *models.SBOMPackages, p *models.SBOMPackages, _ *[]cbom.Asset) { p.RelTargetIndices[0] = 2 }, "out of bounds"},
 	}
@@ -85,6 +88,7 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 			p.PackageSPDXIDs = append([]string(nil), parsed.PackageSPDXIDs...)
 			p.PackageNames = append([]string(nil), parsed.PackageNames...)
 			p.PackageVersions = append([]string(nil), parsed.PackageVersions...)
+			p.PackagePURLs = append([]string(nil), parsed.PackagePURLs...)
 			p.RelTargetIndices = append([]uint32(nil), parsed.RelTargetIndices...)
 			a := append([]cbom.Asset(nil), assets...)
 			tt.change(&s, &p, &a)
@@ -93,6 +97,31 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 				t.Fatalf("got %v, want error containing %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestPlanCryptoPackageRepairMatchesSoftwareWithoutBomRef(t *testing.T) {
+	stored := models.SBOMPackages{
+		PackageSPDXIDs:  []string{"", "rsa"},
+		PackageNames:    []string{"legacy-lib", "RSA"},
+		PackageVersions: []string{"1.2.3", ""},
+		PackagePURLs:    []string{"pkg:generic/legacy-lib@1.2.3", ""},
+		PackageLicenses: []string{"MIT", "NOASSERTION"},
+	}
+	parsed := models.SBOMPackages{
+		PackageSPDXIDs:  []string{""},
+		PackageNames:    []string{"legacy-lib"},
+		PackageVersions: []string{"1.2.3"},
+		PackagePURLs:    []string{"pkg:generic/legacy-lib@1.2.3"},
+		PackageDepths:   []uint16{1},
+	}
+	fixed, removed, err := planCryptoPackageRepair(stored, parsed, []cbom.Asset{{Ref: "rsa", Name: "RSA"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(removed, []int{1}) || !reflect.DeepEqual(fixed.PackageSPDXIDs, []string{""}) ||
+		!reflect.DeepEqual(fixed.PackageLicenses, []string{"MIT"}) {
+		t.Fatalf("fixed packages %#v, removed %v", fixed, removed)
 	}
 }
 

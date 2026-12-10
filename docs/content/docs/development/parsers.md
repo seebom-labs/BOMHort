@@ -153,7 +153,9 @@ This keeps crypto assets out of the software-package arrays and retains their
 document-local dependencies. The built-in CycloneDX parser also traverses
 nested components, including children of `metadata.component`; nested software
 components remain packages and declared dependencies are indexed after crypto
-assets are excluded. Software dependency depths still follow the full declared
+assets are excluded. Both `dependencies[].dependsOn` and
+`dependencies[].provides` are represented as `DEPENDS_ON` and `PROVIDES` edges;
+both contribute to software dependency depths. Software dependency depths still follow the full declared
 graph, including paths through declared services and crypto assets; neither
 appears in stored software relationships. Ambiguous duplicate references are
 excluded from those relationships and paths; without a usable root,
@@ -168,7 +170,9 @@ On upgrade, CycloneDX nested components (including nested children of
 versions could omit these nested packages; re-ingest affected documents to
 populate them and their dependency depths. The offline crypto repair is only
 for historical crypto assets that were stored as packages and does not
-backfill otherwise-missing nested components.
+backfill otherwise-missing nested components. The new `PROVIDES` relationships
+and their dependency depths also appear after re-ingesting affected documents;
+the crypto repair does not rebuild ordinary SBOM graphs.
 
 CycloneDX JSON documents are also inspected for cryptographic assets. The
 extractor retains selected algorithm, protocol, certificate and material

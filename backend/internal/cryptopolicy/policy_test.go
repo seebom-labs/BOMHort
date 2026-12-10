@@ -26,6 +26,7 @@ func TestParseRejectsInvalidPolicy(t *testing.T) {
 		`{"rules":[{"id":"x","asset_type":"algorithm","signature_algorithm":"SHA-1","action":"deny"}]}`,
 		`{"rules":[{"id":"x","asset_type":"certificate","expires_within_days":36501,"action":"deny"}]}`,
 		`{"rules":[{"id":"x","asset_type":"related-crypto-material","min_size":256,"max_size":128,"action":"allow"}]}`,
+		`{"rules":[{"id":"x","asset_type":"algorithm","name":"RSA","action":"unknown"}]}`,
 		`{"rules":[{"id":"x","asset_type":"algorithm","name":"RSA","action":"deny","ACTION":"allow"}]}`,
 		`{"rules":[{"id":"x","asset_type":"algorithm","name":"RSA","action":"deny"}],"exceptions":[{"rule_id":"x","project":"p","reason":"test"}]}`,
 		`{"rules":[{"id":"x","asset_type":"algorithm","name":"RSA","action":"deny"}],"exceptions":[{"rule_id":"x","project":"p","reason":"test","expires":"2030-01-01T00:00:00Z"}]}`,
@@ -158,7 +159,7 @@ func TestEvaluateAtQueryTime(t *testing.T) {
 	if got := p.Evaluate(asset, "p", "prod", "other", "doc", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)); got[0].Status != "violation" {
 		t.Fatalf("exception crossed ownership boundary: %+v", got)
 	}
-	for _, scope := range [][2]string{{"dev", "ns"}, {"prod", "other"}} {
+	for _, scope := range [][2]string{{"dev", "ns"}, {"prod", "other"}, {"ns", "prod"}} {
 		got := p.Evaluate(asset, "p", scope[0], scope[1], "doc", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
 		if got[0].Status != "violation" {
 			t.Errorf("exception crossed cluster/namespace boundary %v: %+v", scope, got)

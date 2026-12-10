@@ -70,15 +70,49 @@ func TestExtractRejectsInvalidDocuments(t *testing.T) {
 func TestExtractToleratesNonconformingCryptoMetadata(t *testing.T) {
 	input := `{"bomFormat":"CycloneDX","metadata":{"component":{"description":{"text":"ignored"}}},
 		"components":[{"type":"cryptographic-asset","name":"RSA-PSS","cryptoProperties":{"assetType":"algorithm",
-		"algorithmProperties":{"certificationLevel":"FIPS 140-3","classicalSecurityLevel":"112"}}}]}`
+		"algorithmProperties":{"certificationLevel":"FIPS 140-3","classicalSecurityLevel":"112",
+		"parameterSetIdentifier":2048,"nistQuantumSecurityLevel":"3","cryptoFunctions":"sign"}}},
+		{"type":"cryptographic-asset","name":"protocol","cryptoProperties":{"assetType":"protocol",
+		"protocolProperties":{"version":1.3}}},
+		{"type":"cryptographic-asset","name":"material","cryptoProperties":{"assetType":"related-crypto-material",
+		"relatedCryptoMaterialProperties":{"size":"256"}}}]}`
 	assets, err := Extract(strings.NewReader(input))
-	if err != nil || len(assets) != 1 {
+	if err != nil || len(assets) != 3 {
 		t.Fatalf("extract: assets=%+v err=%v", assets, err)
 	}
 	properties := assets[0].Properties.Algorithm
 	if properties == nil || !reflect.DeepEqual(properties.CertificationLevel, []string{"FIPS 140-3"}) ||
-		properties.ClassicalSecurityLevel == nil || *properties.ClassicalSecurityLevel != 112 {
+		properties.ClassicalSecurityLevel == nil || *properties.ClassicalSecurityLevel != 112 ||
+		properties.ParameterSetIdentifier != "2048" || properties.NISTQuantumSecurityLevel == nil ||
+		*properties.NISTQuantumSecurityLevel != 3 || !reflect.DeepEqual(properties.CryptoFunctions, []string{"sign"}) {
 		t.Fatalf("metadata was not normalized: %+v", properties)
+	}
+	if protocol := assets[1].Properties.Protocol; protocol == nil || protocol.Version != "1.3" {
+		t.Fatalf("numeric protocol version was not normalized: %+v", protocol)
+	}
+	if material := assets[2].Properties.RelatedMaterial; material == nil || material.Size == nil || *material.Size != 256 {
+		t.Fatalf("string material size was not normalized: %+v", material)
+	}
+}
+
+func TestExtractBoundsCopiedSignatureAlgorithmNames(t *testing.T) {
+	var input strings.Builder
+	const certificates = 5000
+	input.WriteString(`{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","bom-ref":"alg","name":"`)
+	input.WriteString(strings.Repeat("x", 200_000))
+	input.WriteString(`","cryptoProperties":{"assetType":"algorithm"}}`)
+	for i := 0; i < certificates; i++ {
+		fmt.Fprintf(&input, `,{"type":"cryptographic-asset","bom-ref":"cert-%d","name":"cert","cryptoProperties":{"assetType":"certificate","certificateProperties":{"signatureAlgorithmRef":"alg"}}}`, i)
+	}
+	input.WriteString(`]}`)
+	assets, err := Extract(strings.NewReader(input.String()))
+	if err != nil || len(assets) != certificates+1 {
+		t.Fatalf("extract: assets=%d err=%v", len(assets), err)
+	}
+	for _, asset := range assets[1:] {
+		if len(asset.SignatureAlgorithm) > 512 || !asset.SignatureAlgorithmTruncated {
+			t.Fatalf("signature algorithm copy is not bounded: length=%d truncated=%t", len(asset.SignatureAlgorithm), asset.SignatureAlgorithmTruncated)
+		}
 	}
 }
 
@@ -94,6 +128,19 @@ func TestExtractBoundsUsedByReferences(t *testing.T) {
 	if len(assets[0].UsedByRefs) != 1 || len(assets[0].UsedByComponents) != 1 ||
 		len(assets[0].UsedByComponents[0].Name) > 512 || !assets[0].UsedByTruncated {
 		t.Fatalf("reference data not bounded: %+v", assets[0])
+	}
+}
+
+func TestExtractDropsOversizedUsedByReference(t *testing.T) {
+	ref := strings.Repeat("x", 1025)
+	input := `{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","bom-ref":"alg","name":"RSA"},{"type":"library","bom-ref":` +
+		fmt.Sprintf("%q", ref) + `,"name":"library"}],"dependencies":[{"ref":` + fmt.Sprintf("%q", ref) + `,"dependsOn":["alg"]}]}`
+	assets, err := Extract(strings.NewReader(input))
+	if err != nil || len(assets) != 1 {
+		t.Fatalf("extract: assets=%+v err=%v", assets, err)
+	}
+	if len(assets[0].UsedByRefs) != 0 || !assets[0].UsedByTruncated {
+		t.Fatalf("oversized reference retained: %+v", assets[0])
 	}
 }
 

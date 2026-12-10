@@ -64,7 +64,7 @@ var vulnIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
 func parseCryptoPolicyRefreshInterval(value string) (time.Duration, error) {
 	interval, err := time.ParseDuration(value)
-	if err != nil || interval < 0 || value == "0" {
+	if err != nil || interval < 0 {
 		return 0, fmt.Errorf("invalid CRYPTO_POLICY_REFRESH_INTERVAL %q (want a duration such as 60s, or 0s to disable)", value)
 	}
 	return interval, nil
@@ -425,10 +425,10 @@ func main() {
 		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
 			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
 		}))
-	mux.HandleFunc("GET /api/v1/reports/crypto-policy", cryptoPolicyReportHandler(
+	registerCryptoPolicyReportRoute(mux,
 		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
 			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
-		}, cryptoPolicy))
+		}, cryptoPolicy)
 	mux.HandleFunc("GET /api/v1/reports/crypto-inventory", cryptoReportHandler(
 		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
 			return chClient.StreamCryptoInventoryFiltered(ctx, filters)

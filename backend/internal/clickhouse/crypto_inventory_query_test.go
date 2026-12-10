@@ -29,7 +29,7 @@ func TestCryptoInventoryAssetFilters(t *testing.T) {
 			t.Errorf("missing selector %s", field)
 		}
 	}
-	if len(args) != 12 || args[8] != "sig" || args[11] != "issuer" {
+	if len(args) != 20 || args[16] != "sig" || args[19] != "issuer" {
 		t.Fatalf("unexpected parameters: %v", args)
 	}
 	if !strings.Contains(cryptoOrder(CryptoInventoryFilters{Sort: "references"}), "used_by_refs") {
@@ -42,8 +42,20 @@ func TestCryptoInventoryRestrictsAssetsToLatestInspectionGeneration(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(query, cryptoAssetsLatest) ||
-		!strings.Contains(cryptoAssetsLatest, "(sbom_id, generation) IN") {
+	if !strings.Contains(query, "(sbom_id, generation) IN") ||
+		!strings.Contains(query, "FROM crypto_documents") ||
+		!strings.Contains(query, "WHERE sbom_id IN (SELECT s.sbom_id FROM") {
 		t.Fatalf("inventory does not prune superseded inspection generations: %s", query)
+	}
+}
+
+func TestCryptoInventoryScopesAssetReadToSelectedProjectDocuments(t *testing.T) {
+	query, _, err := cryptoInventoryFrom(CryptoInventoryFilters{Project: "selected", Historical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, "WHERE sbom_id IN (SELECT s.sbom_id FROM") ||
+		!strings.Contains(query, "s.project_name = ?") {
+		t.Fatalf("asset read is not scoped to selected project SBOMs: %s", query)
 	}
 }

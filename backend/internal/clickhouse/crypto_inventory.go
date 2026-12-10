@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	json "github.com/goccy/go-json"
@@ -39,14 +40,22 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 		       ` + projectKeyExpr + ` AS project_name
 		FROM (SELECT * FROM sboms FINAL) AS s
 	)`
+	scope, scopeArgs := cryptoInventoryDocumentScope(filters)
 	from := ` FROM ` + documents + ` AS d
-		INNER JOIN ` + cryptoDocumentsLatest + ` AS cd ON d.sbom_id = cd.sbom_id
-		INNER JOIN ` + cryptoAssetsLatest + ` AS a ON a.sbom_id = cd.sbom_id AND a.generation = cd.generation
+		INNER JOIN (
+			SELECT * FROM crypto_assets
+			WHERE (sbom_id, generation) IN (
+				SELECT sbom_id, argMax(generation, (ingested_at, generation))
+				FROM crypto_documents
+				WHERE sbom_id IN (SELECT s.sbom_id FROM ` + projectSBOMs + ` AS s WHERE ` + scope + `)
+				GROUP BY sbom_id
+			)
+		) AS a ON a.sbom_id = d.sbom_id
 		WHERE (? = '' OR d.project_name = ?)
 		AND (? = '' OR d.cluster = ?)
 		AND (? = '' OR d.namespace = ?)
 		AND (? = '' OR has(d.tags, ?))`
-	args := []any{filters.Project, filters.Project, filters.Cluster, filters.Cluster, filters.Namespace, filters.Namespace, filters.Tag, filters.Tag}
+	args := append(scopeArgs, filters.Project, filters.Project, filters.Cluster, filters.Cluster, filters.Namespace, filters.Namespace, filters.Tag, filters.Tag)
 	if filters.Search != "" {
 		from += ` AND positionCaseInsensitiveUTF8(a.name, ?) > 0`
 		args = append(args, filters.Search)
@@ -106,6 +115,27 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 		args = append(args, filters.Cluster, filters.Cluster, filters.Namespace, filters.Namespace, filters.Tag, filters.Tag)
 	}
 	return from, args, nil
+}
+
+func cryptoInventoryDocumentScope(filters CryptoInventoryFilters) (string, []any) {
+	ownerFilter := `(? = '' OR s.project_name = ?)
+		AND (? = '' OR s.cluster = ?)
+		AND (? = '' OR s.namespace = ?)
+		AND (? = '' OR has(s.tags, ?))`
+	args := []any{filters.Project, filters.Project, filters.Cluster, filters.Cluster, filters.Namespace, filters.Namespace, filters.Tag, filters.Tag}
+	where := ownerFilter
+	if filters.Version != "" {
+		where += ` AND s.document_version = ?`
+		args = append(args, filters.Version)
+	} else if !filters.Historical {
+		where += ` AND (s.project_name, s.document_version) IN (
+			SELECT s.project_name, argMax(s.document_version, ` + fmt.Sprintf(latestKey, "s") + `)
+			FROM ` + projectSBOMs + ` AS s
+			WHERE (? = '' OR s.cluster = ?) AND (? = '' OR s.namespace = ?) AND (? = '' OR has(s.tags, ?))
+			GROUP BY s.project_name)`
+		args = append(args, filters.Cluster, filters.Cluster, filters.Namespace, filters.Namespace, filters.Tag, filters.Tag)
+	}
+	return strings.TrimSpace(where), args
 }
 
 func cryptoVulnerablePredicate(name, curve, ellipticCurve string) string {

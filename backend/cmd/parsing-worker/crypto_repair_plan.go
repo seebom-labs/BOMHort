@@ -7,6 +7,10 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
+type repairPackageIdentity struct {
+	name, version, purl string
+}
+
 // planCryptoPackageRepair only plans a rewrite when every stored package can
 // be uniquely reconciled with the verified source and its corrected parse.
 func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.Asset) (models.SBOMPackages, []int, error) {
@@ -37,11 +41,17 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 		assetRefs[asset.Ref] = asset.Name
 	}
 	storedIndices := make(map[string]int, n)
-	unreferencedStored := make(map[string][]int)
+	unreferencedStored := make(map[repairPackageIdentity]int)
+	unreferencedByName := make(map[string][]int)
 	var removed []int
 	for i, ref := range stored.PackageSPDXIDs {
 		if ref == "" {
-			unreferencedStored[stored.PackageNames[i]] = append(unreferencedStored[stored.PackageNames[i]], i)
+			key := repairPackageIdentity{stored.PackageNames[i], stored.PackageVersions[i], stored.PackagePURLs[i]}
+			if _, exists := unreferencedStored[key]; exists {
+				return models.SBOMPackages{}, nil, fmt.Errorf("unreferenced package %q has ambiguous identity", stored.PackageNames[i])
+			}
+			unreferencedStored[key] = i
+			unreferencedByName[stored.PackageNames[i]] = append(unreferencedByName[stored.PackageNames[i]], i)
 			continue
 		}
 		if _, exists := storedIndices[ref]; exists {
@@ -55,11 +65,16 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 			removed = append(removed, i)
 		}
 	}
-	for name, indices := range unreferencedStored {
-		if len(indices) != unreferencedAssets[name] {
+	for name, count := range unreferencedAssets {
+		indices := unreferencedByName[name]
+		if len(indices) != count {
 			return models.SBOMPackages{}, nil, fmt.Errorf("unreferenced package %q cannot be reconciled with crypto assets", name)
 		}
 		removed = append(removed, indices...)
+	}
+	removedIndices := make(map[int]bool, len(removed))
+	for _, index := range removed {
+		removedIndices[index] = true
 	}
 	if n-len(removed) != m {
 		return models.SBOMPackages{}, nil, fmt.Errorf("stored software package count differs from corrected parse")
@@ -73,8 +88,25 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 	fixed.PackageLicenseSources = nil
 	fixed.LicenseDiscrepancy = nil
 	seen := make(map[string]bool, m)
+	matchedStored := make(map[int]bool, m)
 	for i, ref := range parsed.PackageSPDXIDs {
-		if ref == "" || seen[ref] {
+		if ref == "" {
+			key := repairPackageIdentity{parsed.PackageNames[i], parsed.PackageVersions[i], parsed.PackagePURLs[i]}
+			j, ok := unreferencedStored[key]
+			if !ok || matchedStored[j] || removedIndices[j] {
+				return models.SBOMPackages{}, nil, fmt.Errorf("unreferenced software package %q differs from verified source or is ambiguous", parsed.PackageNames[i])
+			}
+			matchedStored[j] = true
+			fixed.PackageLicenses = append(fixed.PackageLicenses, stored.PackageLicenses[j])
+			if len(stored.PackageLicenseSources) != 0 {
+				fixed.PackageLicenseSources = append(fixed.PackageLicenseSources, stored.PackageLicenseSources[j])
+			}
+			if len(stored.LicenseDiscrepancy) != 0 {
+				fixed.LicenseDiscrepancy = append(fixed.LicenseDiscrepancy, stored.LicenseDiscrepancy[j])
+			}
+			continue
+		}
+		if seen[ref] {
 			return models.SBOMPackages{}, nil, fmt.Errorf("corrected parse contains missing or duplicate software references")
 		}
 		seen[ref] = true
@@ -85,6 +117,7 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 		if !ok || stored.PackageNames[j] != parsed.PackageNames[i] || stored.PackageVersions[j] != parsed.PackageVersions[i] || stored.PackagePURLs[j] != parsed.PackagePURLs[i] {
 			return models.SBOMPackages{}, nil, fmt.Errorf("software package %q differs from verified source", ref)
 		}
+		matchedStored[j] = true
 		fixed.PackageLicenses = append(fixed.PackageLicenses, stored.PackageLicenses[j])
 		if len(stored.PackageLicenseSources) != 0 {
 			fixed.PackageLicenseSources = append(fixed.PackageLicenseSources, stored.PackageLicenseSources[j])
@@ -92,6 +125,9 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 		if len(stored.LicenseDiscrepancy) != 0 {
 			fixed.LicenseDiscrepancy = append(fixed.LicenseDiscrepancy, stored.LicenseDiscrepancy[j])
 		}
+	}
+	if len(matchedStored)+len(removed) != n {
+		return models.SBOMPackages{}, nil, fmt.Errorf("stored package snapshot contains entries that cannot be uniquely reconciled")
 	}
 	for i := range parsed.RelSourceIndices {
 		if uint64(parsed.RelSourceIndices[i]) >= uint64(m) || uint64(parsed.RelTargetIndices[i]) >= uint64(m) {

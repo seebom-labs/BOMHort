@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-// validateRepairReferences rejects ambiguous identities and dangling graph
-// edges; the normal parser intentionally tolerates both for visualization.
+// validateRepairReferences rejects ambiguous identities. Dangling graph edges
+// are tolerated because the parser ignores unresolved endpoints conservatively.
 func validateRepairReferences(data []byte) error {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -58,18 +58,6 @@ func validateRepairReferences(data []byte) error {
 	if raw := doc["dependencies"]; len(raw) != 0 {
 		if err := json.Unmarshal(raw, &deps); err != nil {
 			return fmt.Errorf("decode repair dependencies: %w", err)
-		}
-	}
-	for _, dep := range deps {
-		if dep.Ref == "" || !refs[dep.Ref] {
-			return fmt.Errorf("dependency has missing source reference %q", dep.Ref)
-		}
-		for _, targets := range [][]string{dep.DependsOn, dep.Provides} {
-			for _, ref := range targets {
-				if ref == "" || !refs[ref] {
-					return fmt.Errorf("dependency has missing target reference %q", ref)
-				}
-			}
 		}
 	}
 	return nil

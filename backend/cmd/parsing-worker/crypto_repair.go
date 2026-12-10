@@ -76,6 +76,13 @@ func runCryptoRepair(ctx context.Context, db cryptoRepairDB, cfg *config.Config,
 			if err := replayCryptoRepair(ctx, db, journal); err != nil {
 				return err
 			}
+			source := sanitize.LogParam(filepath.Base(candidate.Source))
+			hash := candidate.Hash
+			if len(hash) > 12 {
+				hash = hash[:12]
+			}
+			log.Printf("Crypto repair completed: sbom_id=%s source=%q sha256=%s packages=%d licenses=%d vulnerability_groups=%d",
+				candidate.ID, source, hash, len(record.Packages.PackageNames), len(record.Licenses), len(record.Findings))
 			repaired++
 		}
 		log.Printf("Crypto repair progress: %d repaired, %d require investigation", repaired, failed)
@@ -218,7 +225,8 @@ func replayCryptoRepair(ctx context.Context, db cryptoRepairDB, path string) err
 	if err := syncRepairDir(filepath.Dir(path)); err != nil {
 		return err
 	}
-	log.Printf("Repaired crypto contamination for %s", record.SBOMID)
+	log.Printf("Repaired crypto contamination: sbom_id=%s packages=%d licenses=%d vulnerability_groups=%d",
+		record.SBOMID, len(record.Packages.PackageNames), len(record.Licenses), len(record.Findings))
 	return nil
 }
 

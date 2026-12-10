@@ -82,6 +82,22 @@ func TestParse_CycloneDXDepthsFromMetadataComponent(t *testing.T) {
 	}
 }
 
+func TestParse_OrdinaryCycloneDXProvidesDepths(t *testing.T) {
+	raw := `{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"metadata":{"component":{"type":"application","bom-ref":"root","name":"app"}},
+		"components":[{"type":"library","bom-ref":"provider","name":"provider"},
+			{"type":"library","bom-ref":"provided","name":"provided"}],
+		"dependencies":[{"ref":"root","provides":["provider"]},{"ref":"provider","provides":["provided"]}]}`
+	result, err := Parse(strings.NewReader(raw), "app.cdx.json", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Packages.RelTypes, []string{"PROVIDES"}) ||
+		!reflect.DeepEqual(result.Packages.PackageDepths, []uint16{1, 2}) {
+		t.Fatalf("relationships/depths = %v/%v", result.Packages.RelTypes, result.Packages.PackageDepths)
+	}
+}
+
 func TestParse_NoGraphLeavesDepthsUnknown(t *testing.T) {
 	cdxJSON := `{
 		"bomFormat": "CycloneDX",

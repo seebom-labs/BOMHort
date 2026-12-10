@@ -41,6 +41,10 @@ type cryptoPolicyResponse struct {
 	PolicyPresent bool               `json:"policy_present"`
 }
 
+func registerCryptoPolicyReportRoute(mux *http.ServeMux, stream func(context.Context, clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error), rules *cryptoPolicyWatcher) {
+	mux.HandleFunc("GET /api/v1/reports/crypto-policy", cryptoPolicyReportHandler(stream, rules))
+}
+
 func requestCryptoPolicy(w http.ResponseWriter, rules *cryptoPolicyWatcher) (*cryptopolicy.Policy, bool, bool) {
 	snapshot := rules.Current()
 	if errors.Is(snapshot.Err, rulesource.ErrInvalid) {
