@@ -83,7 +83,7 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 	}
 
 	ref := ImageSBOMRef{SBOMID: sourceID}
-	id, err := c.CloneImageSBOM(ctx, ref, digest, "registry.example/target", "", "", "target-cluster", "team", "app", "", "ci", []string{"fleet"})
+	id, err := c.CloneImageSBOM(ctx, ref, digest, "registry.example/target", "", "", "target-cluster", "team", "app", "", "ci", "ci-key", []string{"fleet"})
 	if err != nil {
 		t.Fatalf("CloneImageSBOM: %v", err)
 	}
@@ -100,9 +100,16 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 	if err := c.Conn.Exec(ctx, "ALTER TABLE sbom_packages DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", targetID); err != nil {
 		t.Fatalf("remove cloned package row for retry check: %v", err)
 	}
-	retryID, err := c.CloneImageSBOM(ctx, ref, digest, "registry.example/target", "", "", "target-cluster", "team", "app", "", "ci", []string{"fleet"})
+	retryID, err := c.CloneImageSBOM(ctx, ref, digest, "registry.example/target", "", "", "target-cluster", "team", "app", "", "ci", "ci-key", []string{"fleet"})
 	if err != nil {
 		t.Fatalf("CloneImageSBOM retry: %v", err)
+	}
+	var uploadedBy string
+	if err := c.Conn.QueryRow(ctx, "SELECT uploaded_by FROM sboms FINAL WHERE sbom_id = ?", targetID).Scan(&uploadedBy); err != nil {
+		t.Fatalf("read cloned uploaded_by: %v", err)
+	}
+	if uploadedBy != "ci-key" {
+		t.Errorf("cloned uploaded_by = %q, want ci-key", uploadedBy)
 	}
 	if retryID != id {
 		t.Fatalf("retry ID = %s, want %s", retryID, id)
