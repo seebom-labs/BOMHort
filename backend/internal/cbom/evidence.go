@@ -105,9 +105,9 @@ func classifyProbeName(name string, group bool) QuantumClass {
 func extractEvidence(doc document, counts map[string]int, endpointRefs map[string]bool) Evidence {
 	evidence := Evidence{Endpoints: []Endpoint{}}
 	evidenceBytes := 0
-	source := &EvidenceSource{Timestamp: sanitize.LogParamLimit(doc.Metadata.Timestamp, 128), Tools: []string{}}
+	description := ""
 	if doc.Metadata.Component != nil {
-		source.Description = sanitize.LogParamLimit(doc.Metadata.Component.Description, 4096)
+		description = doc.Metadata.Component.Description
 	}
 	var tools struct {
 		Components []struct {
@@ -122,17 +122,11 @@ func extractEvidence(doc document, counts map[string]int, endpointRefs map[strin
 			tools.Components = legacy
 		}
 	}
+	names := make([]string, 0, len(tools.Components))
 	for _, tool := range tools.Components {
-		if len(source.Tools) == 32 {
-			break
-		}
-		if name := sanitize.LogParamLimit(tool.Name, 256); name != "" {
-			source.Tools = append(source.Tools, name)
-		}
+		names = append(names, tool.Name)
 	}
-	if source.Timestamp != "" || source.Description != "" || len(source.Tools) != 0 {
-		evidence.Source = source
-	}
+	evidence.Source = SourceEvidence(doc.Metadata.Timestamp, description, names)
 	deps := make(map[string][]string)
 	reportedDeps := make(map[string]bool)
 	incompleteDeps := make(map[string]bool)
@@ -260,6 +254,27 @@ func extractEvidence(doc document, counts map[string]int, endpointRefs map[strin
 		visit(c)
 	}
 	return evidence
+}
+
+// SourceEvidence sanitizes the document metadata shared by both parsers.
+func SourceEvidence(timestamp, description string, tools []string) *EvidenceSource {
+	source := &EvidenceSource{
+		Timestamp:   sanitize.LogParamLimit(timestamp, 128),
+		Description: sanitize.LogParamLimit(description, 4096),
+		Tools:       []string{},
+	}
+	for _, tool := range tools {
+		if len(source.Tools) == 32 {
+			break
+		}
+		if name := sanitize.LogParamLimit(tool, 256); name != "" {
+			source.Tools = append(source.Tools, name)
+		}
+	}
+	if source.Timestamp == "" && source.Description == "" && len(source.Tools) == 0 {
+		return nil
+	}
+	return source
 }
 
 func validTLSValue(value string, groups bool) bool {

@@ -12,6 +12,7 @@ import (
 	json "github.com/goccy/go-json"
 	"github.com/google/uuid"
 
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
@@ -22,8 +23,10 @@ import (
 
 // ParseResult contains the extracted data from a CycloneDX document.
 type ParseResult struct {
-	SBOM     models.SBOM
-	Packages models.SBOMPackages
+	SBOM                models.SBOM
+	Packages            models.SBOMPackages
+	CryptoEvidence      cbom.Evidence
+	NeedsCryptoAnalysis bool
 }
 
 // CDXDocument represents the top-level structure of a CycloneDX JSON BOM.
@@ -80,6 +83,7 @@ type CDXTool struct {
 	Vendor  string `json:"vendor"`
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	service bool
 }
 
 // CDXTools decodes metadata.tools in both CycloneDX forms: the legacy array of
@@ -147,6 +151,7 @@ func (t *CDXTools) UnmarshalJSON(b []byte) error {
 		out = append(out, CDXTool{
 			Vendor:  toolServiceVendor(s),
 			Name:    s.Name,
+			service: true,
 			Version: s.Version,
 		})
 	}
@@ -233,6 +238,9 @@ func ExtractTools(data []byte) []string {
 // CDXComponent represents a single component in the BOM.
 type CDXComponent struct {
 	Type               string                 `json:"type"`
+	Description        string                 `json:"description"`
+	CryptoProperties   *cbom.CryptoProperties `json:"cryptoProperties"`
+	Properties         json.RawMessage        `json:"properties"`
 	Components         []CDXComponent         `json:"components"`
 	BomRef             string                 `json:"bom-ref"`
 	Name               string                 `json:"name"`
@@ -347,16 +355,20 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 	bomRefToIndex := make(map[string]uint32, len(doc.Components))
 
 	var (
-		spdxIDs    []string
-		names      []string
-		versions   []string
-		purls      []string
-		licenses   []string
-		cryptoRefs []string
+		spdxIDs             []string
+		names               []string
+		versions            []string
+		purls               []string
+		licenses            []string
+		cryptoRefs          []string
+		needsCryptoAnalysis bool
 	)
 
 	var addComponent func(CDXComponent)
 	addComponent = func(comp CDXComponent) {
+		if comp.Type == "cryptographic-asset" || (comp.Type == "application" && len(comp.Properties) != 0) {
+			needsCryptoAnalysis = true
+		}
 		if comp.Type != "cryptographic-asset" {
 			idx := uint32(len(names))
 			if comp.BomRef != "" {
@@ -378,6 +390,10 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		addComponent(comp)
 	}
 	if doc.Metadata.Component != nil {
+		root := doc.Metadata.Component
+		if root.Type == "cryptographic-asset" || (root.Type == "application" && len(root.Properties) != 0) {
+			needsCryptoAnalysis = true
+		}
 		for _, comp := range doc.Metadata.Component.Components {
 			addComponent(comp)
 		}
@@ -538,9 +554,19 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		packages.PackageDepths = depgraph.Compute(n, sources, targets, types, roots, nil)[:len(names)]
 	}
 
+	var description string
+	if doc.Metadata.Component != nil {
+		description = doc.Metadata.Component.Description
+	}
+	var evidenceTools []string
+	for _, tool := range doc.Metadata.Tools {
+		if !tool.service {
+			evidenceTools = append(evidenceTools, tool.Name)
+		}
+	}
 	return &ParseResult{
-		SBOM:     sbom,
-		Packages: packages,
+		SBOM: sbom, Packages: packages, NeedsCryptoAnalysis: needsCryptoAnalysis,
+		CryptoEvidence: cbom.Evidence{Source: cbom.SourceEvidence(doc.Metadata.Timestamp, description, evidenceTools), Endpoints: []cbom.Endpoint{}},
 	}, nil
 }
 

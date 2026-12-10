@@ -128,6 +128,22 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 	_ = json.Unmarshal(data, &probe)
 
 	if probe.BomFormat == "CycloneDX" {
+		if !UseProtobom() {
+			parsed, err := cyclonedx.Parse(data, sourceFile, sha256Hash)
+			if err != nil {
+				return nil, err
+			}
+			result := &ParseResult{SBOM: parsed.SBOM, Packages: parsed.Packages,
+				CryptoEvidence: parsed.CryptoEvidence, CryptoInspected: true}
+			if !parsed.NeedsCryptoAnalysis {
+				return result, nil
+			}
+			result.CryptoAssets, result.CryptoEvidence, err = cbom.ExtractDocument(bytes.NewReader(data))
+			if err != nil {
+				return nil, fmt.Errorf("extract cryptographic assets: %w", err)
+			}
+			return result, nil
+		}
 		assets, evidence, err := cbom.ExtractDocument(bytes.NewReader(data))
 		if err != nil {
 			return nil, fmt.Errorf("extract cryptographic assets: %w", err)

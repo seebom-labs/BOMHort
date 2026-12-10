@@ -169,6 +169,15 @@ metadata but never copies the material's `value`. Asset classifications are
 conservative hints, not proof of runtime usage or complete inventory. Existing
 documents are not automatically reprocessed; the crypto endpoint reports
 those without an extraction record as uninspected.
+
+The built-in parser detects nested crypto assets and application properties
+while parsing the document. If neither is present, it records source metadata
+without decoding the whole document a second time. Documents with application
+properties still receive full TLS evidence inspection, even without crypto
+assets. The opt-in protobom path retains its separate crypto inspection.
+Compare the built-in paths with `cd backend && go test ./internal/sbom -run '^$'
+-bench '^BenchmarkCycloneDXParse' -benchmem`; the synthetic fixtures contain
+11,000 components, with and without 1,000 crypto assets.
 {{% /alert %}}
 
 ### Bounded CNCF CBOM sample
