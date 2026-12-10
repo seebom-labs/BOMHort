@@ -47,6 +47,8 @@ kubectl exec -n <NAMESPACE> <CLICKHOUSE_POD> -c clickhouse -- \
            TRUNCATE TABLE vulnerabilities; \
            TRUNCATE TABLE sbom_packages; \
            TRUNCATE TABLE sboms; \
+           TRUNCATE TABLE crypto_assets; \
+           TRUNCATE TABLE crypto_documents; \
            TRUNCATE TABLE vex_statements;"
 ```
 
@@ -63,6 +65,8 @@ kubectl exec -n bomhort chi-bomhort-clickhouse-bomhort-cluster-0-0-0 -c clickhou
            TRUNCATE TABLE vulnerabilities; \
            TRUNCATE TABLE sbom_packages; \
            TRUNCATE TABLE sboms; \
+           TRUNCATE TABLE crypto_assets; \
+           TRUNCATE TABLE crypto_documents; \
            TRUNCATE TABLE vex_statements;"
 ```
 

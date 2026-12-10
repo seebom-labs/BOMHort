@@ -302,6 +302,24 @@ gitSync:
 #     index: s3://security-advisories/osv/all.json
 advisorySources: []
 
+# Cryptographic library metadata. Empty uses the built-in catalogue.
+cryptoLibraries:
+  # Empty uses the built-in explicit catalogue. A ConfigMap replaces it.
+  existingConfigMap: ""
+  existingConfigMapKey: "crypto-libraries.json"
+
+cryptoPolicy:
+  # Opt in with an existing ConfigMap or an HTTPS/S3 source. Unconfigured
+  # assets are reported as unknown, not approved.
+  enabled: false
+  existingConfigMap: ""
+  existingConfigMapKey: "crypto-policy.json"
+  source: ""
+  refreshInterval: "60s"
+  # Optional Secret containing a bearer token for an HTTPS source.
+  tokenSecretName: ""
+  tokenSecretKey: "token"
+
 # License exceptions. No approvals by default.
 #
 # Exactly one source: custom (rendered into a ConfigMap), existingConfigMap,

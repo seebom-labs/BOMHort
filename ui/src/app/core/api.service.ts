@@ -1,6 +1,7 @@
 import { Inject, Injectable, InjectionToken, Optional } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { CryptoAgility, CryptoCoverage, CryptoDocument, CryptoHistoryRow, CryptoInventoryItem, CryptoLibraryItem, CryptoLibrarySummaryItem, CryptoPolicyResponse, CryptoProject, CryptoSummary } from './crypto.models';
 import {
   OwnerFilter,
   VulnListFilter,
@@ -49,10 +50,13 @@ export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL');
 function ownerParams(owner: OwnerFilter): HttpParams {
   let params = new HttpParams();
   for (const [k, v] of Object.entries(owner)) {
-    if (v) params = params.set(k, v);
+    if (v !== undefined && v !== null && v !== '') params = params.set(k, String(v));
   }
   return params;
 }
+
+export type { CryptoAssetScope } from '@bomhort/api-client';
+import type { CryptoAssetScope } from '@bomhort/api-client';
 
 @Injectable({
   providedIn: 'root',
@@ -371,6 +375,114 @@ export class ApiService {
     return this.http.get<ProjectDetail>(`${this.baseUrl}/projects/${encodeURIComponent(name)}`);
   }
 
+  getProjectCrypto(name: string, version: string, page = 1): Observable<CryptoProject> {
+    let params = new HttpParams().set('page', page).set('page_size', 50);
+    if (version) params = params.set('version', version);
+    return this.http.get<CryptoProject>(`${this.baseUrl}/projects/${encodeURIComponent(name)}/crypto`, { params });
+  }
+
+  getProjectCryptoHistory(name: string, page = 1): Observable<PaginatedResponse<CryptoHistoryRow>> {
+    const params = new HttpParams().set('page', page).set('page_size', 50);
+    return this.http.get<PaginatedResponse<CryptoHistoryRow>>(`${this.baseUrl}/projects/${encodeURIComponent(name)}/crypto/history`, { params });
+  }
+
+  getDocumentCrypto(id: string, page = 1): Observable<CryptoDocument> {
+    const params = new HttpParams().set('page', page).set('page_size', 50);
+    return this.http.get<CryptoDocument>(`${this.baseUrl}/sboms/${encodeURIComponent(id)}/crypto`, { params });
+  }
+
+  getCryptoInventory(cryptoClass: string, historical: boolean, page = 1, project = '', scope: CryptoAssetScope = {}): Observable<PaginatedResponse<CryptoInventoryItem>> {
+    let params = ownerParams(scope).set('page', page).set('page_size', 50);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    return this.http.get<PaginatedResponse<CryptoInventoryItem>>(`${this.baseUrl}/crypto/inventory`, { params });
+  }
+
+  getCryptoPolicy(cryptoClass: string, historical: boolean, page = 1, project = '', scope: CryptoAssetScope = {}): Observable<CryptoPolicyResponse> {
+    let params = ownerParams(scope).set('page', page).set('page_size', 50);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    return this.http.get<CryptoPolicyResponse>(`${this.baseUrl}/crypto/policy`, { params });
+  }
+
+  getCryptoLibraries(project: string, version: string, historical: boolean, page = 1, cluster = '', tag = '', namespace = ''): Observable<PaginatedResponse<CryptoLibraryItem>> {
+    let params = new HttpParams().set('page', page).set('page_size', 50);
+    if (project) params = params.set('project', project);
+    if (version) params = params.set('version', version);
+    if (historical) params = params.set('historical', 'true');
+    if (cluster) params = params.set('cluster', cluster);
+    if (tag) params = params.set('tag', tag);
+    if (namespace) params = params.set('namespace', namespace);
+    return this.http.get<PaginatedResponse<CryptoLibraryItem>>(`${this.baseUrl}/crypto/libraries`, { params });
+  }
+
+  getCryptoLibrarySummary(project: string, version: string, historical: boolean, page = 1, cluster = '', tag = '', namespace = ''): Observable<PaginatedResponse<CryptoLibrarySummaryItem>> {
+    let params = new HttpParams().set('page', page).set('page_size', 50);
+    if (project) params = params.set('project', project);
+    if (version) params = params.set('version', version);
+    if (historical) params = params.set('historical', 'true');
+    if (cluster) params = params.set('cluster', cluster);
+    if (tag) params = params.set('tag', tag);
+    if (namespace) params = params.set('namespace', namespace);
+    return this.http.get<PaginatedResponse<CryptoLibrarySummaryItem>>(`${this.baseUrl}/crypto/libraries/summary`, { params });
+  }
+
+  getCryptoCoverage(historical: boolean, scope: Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> = {}): Observable<CryptoCoverage> {
+    let params = ownerParams(scope);
+    if (historical) params = params.set('historical', 'true');
+    return this.http.get<CryptoCoverage>(`${this.baseUrl}/crypto/coverage`, { params });
+  }
+
+  getCryptoSummary(scope: Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> & { version?: string; historical?: boolean } = {}): Observable<CryptoSummary> {
+    let params = ownerParams({ project: scope.project, cluster: scope.cluster, namespace: scope.namespace, tag: scope.tag });
+    if (scope.version) params = params.set('version', scope.version);
+    if (scope.historical) params = params.set('historical', 'true');
+    return this.http.get<CryptoSummary>(`${this.baseUrl}/crypto/summary`, { params });
+  }
+
+  getCryptoAgility(scope: Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> & { version?: string; historical?: boolean } = {}): Observable<CryptoAgility> {
+    let params = ownerParams({ project: scope.project, cluster: scope.cluster, namespace: scope.namespace, tag: scope.tag });
+    if (scope.version) params = params.set('version', scope.version);
+    if (scope.historical) params = params.set('historical', 'true');
+    return this.http.get<CryptoAgility>(`${this.baseUrl}/crypto/agility`, { params });
+  }
+
+  getCryptoCertificates(project: string, historical: boolean, days = 90, page = 1, scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> = {}): Observable<PaginatedResponse<CryptoInventoryItem>> {
+    let params = ownerParams(scope).set('expires_within', `${days}d`).set('page', page).set('page_size', 50);
+    if (project) params = params.set('project', project);
+    if (historical) params = params.set('historical', 'true');
+    return this.http.get<PaginatedResponse<CryptoInventoryItem>>(`${this.baseUrl}/crypto/certificates`, { params });
+  }
+
+  cryptoInventoryReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
+    let params = ownerParams(scope);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    const query = params.toString();
+    return `${this.baseUrl}/reports/crypto-inventory${query ? '?' + query : ''}`;
+  }
+
+  cryptoPolicyReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
+    let params = ownerParams(scope);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    const query = params.toString();
+    return `${this.baseUrl}/reports/crypto-policy${query ? '?' + query : ''}`;
+  }
+
+  cryptoMigrationReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
+    let params = ownerParams(scope);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    const query = params.toString();
+    return `${this.baseUrl}/reports/crypto-migration${query ? '?' + query : ''}`;
+  }
+
   getProjectSboms(name: string, page = 1, pageSize = 50): Observable<PaginatedResponse<SBOMListItem>> {
     const params = new HttpParams()
       .set('page', page.toString())
@@ -475,4 +587,3 @@ export class ApiService {
       `${this.baseUrl}/namespaces/${encodeURIComponent(namespace)}/sboms`, { params });
   }
 }
-

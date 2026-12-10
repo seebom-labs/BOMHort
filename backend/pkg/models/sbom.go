@@ -118,6 +118,9 @@ type Vulnerability struct {
 	PURL             string    `json:"purl"`
 	VulnID           string    `json:"vuln_id"`
 	Severity         string    `json:"severity"`
+	CVSSScore        float32   `json:"cvss_score,omitempty"`
+	CVSSVector       string    `json:"cvss_vector,omitempty"`
+	CVSSVersion      string    `json:"cvss_version,omitempty"`
 	Summary          string    `json:"summary"`
 	AffectedVersions []string  `json:"affected_versions"`
 	// Aliases are the other identifiers OSV lists for the same flaw

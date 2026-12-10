@@ -58,8 +58,17 @@ spec:
           {{- end }}
           {{- $exceptionsEnv := include "bomhort.licenseExceptions.env" . }}
           {{- $privateVulnsEnv := include "bomhort.privateVulnerabilities.env" . }}
-          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled .Values.apiGateway.auth.enabled .Values.apiGateway.maxUploadSizeMB .Values.apiGateway.teaBaseUrl .Values.apiGateway.dedupByImageDigest $queryLimits $exceptionsEnv $privateVulnsEnv }}
+          {{- $cryptoPolicy := .Values.cryptoPolicy | default dict }}
+          {{- $cryptoLibraries := .Values.cryptoLibraries | default dict }}
+          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled .Values.apiGateway.auth.enabled .Values.apiGateway.maxUploadSizeMB .Values.apiGateway.teaBaseUrl .Values.apiGateway.dedupByImageDigest $queryLimits $exceptionsEnv $privateVulnsEnv (and $cryptoPolicy.enabled $cryptoPolicy.tokenSecretName) }}
           env:
+            {{- if and $cryptoPolicy.enabled $cryptoPolicy.tokenSecretName }}
+            - name: CRYPTO_POLICY_SOURCE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $cryptoPolicy.tokenSecretName }}
+                  key: {{ $cryptoPolicy.tokenSecretKey | default "token" }}
+            {{- end }}
             {{- if .Values.apiGateway.teaBaseUrl }}
             - name: TEA_BASE_URL
               value: {{ .Values.apiGateway.teaBaseUrl | quote }}
@@ -163,6 +172,16 @@ spec:
                  directory and re-check stored results themselves. */}}
             {{- with include "bomhort.licenseExceptions.volumeMount" . }}{{ . | trim | nindent 12 }}{{ end }}
             {{- with include "bomhort.privateVulnerabilities.volumeMount" . }}{{ . | trim | nindent 12 }}{{ end }}
+            {{- if and $cryptoPolicy.enabled $cryptoPolicy.existingConfigMap }}
+            - name: crypto-policy
+              mountPath: /data/config/crypto-policy
+              readOnly: true
+            {{- end }}
+            {{- if $cryptoLibraries.existingConfigMap }}
+            - name: crypto-libraries
+              mountPath: /data/config/crypto-libraries
+              readOnly: true
+            {{- end }}
             {{- if .Values.licensePolicy.enabled }}
             - name: license-policy
               mountPath: {{ .Values.licensePolicy.mountPath }}
@@ -189,6 +208,22 @@ spec:
         {{- end }}
         {{- with include "bomhort.licenseExceptions.volume" . }}{{ . | trim | nindent 8 }}{{ end }}
         {{- with include "bomhort.privateVulnerabilities.volume" . }}{{ . | trim | nindent 8 }}{{ end }}
+        {{- if and $cryptoPolicy.enabled $cryptoPolicy.existingConfigMap }}
+        - name: crypto-policy
+          configMap:
+            name: {{ $cryptoPolicy.existingConfigMap }}
+            items:
+              - key: {{ $cryptoPolicy.existingConfigMapKey | default "crypto-policy.json" }}
+                path: crypto-policy.json
+        {{- end }}
+        {{- if $cryptoLibraries.existingConfigMap }}
+        - name: crypto-libraries
+          configMap:
+            name: {{ $cryptoLibraries.existingConfigMap }}
+            items:
+              - key: {{ $cryptoLibraries.existingConfigMapKey | default "crypto-libraries.json" }}
+                path: crypto-libraries.json
+        {{- end }}
         {{- with .Values.licensePolicy }}
         {{- if .enabled }}
         - name: license-policy

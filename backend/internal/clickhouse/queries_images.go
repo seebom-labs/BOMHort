@@ -253,13 +253,15 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 			[]any{targetID, cluster, namespace, project, digest, source.SBOMID}},
 		{"vulnerabilities", `
 			INSERT INTO vulnerabilities (
-				discovered_at, sbom_id, source_file, purl, vuln_id, severity, summary,
+				discovered_at, sbom_id, source_file, purl, vuln_id, severity,
+				cvss_score, cvss_vector, cvss_version, summary,
 				affected_versions, fixed_version, osv_json, aliases, cwe_ids, dependency_depth,
 				advisory_source, advisory_status, component_location,
 				cluster, namespace, project, image_digest,
 				reachability, evidence_source, evidence_ref, evidence_at
 			)
-			SELECT now(), ?, source_file, purl, vuln_id, severity, summary,
+			SELECT now(), ?, source_file, purl, vuln_id, severity,
+			       cvss_score, cvss_vector, cvss_version, summary,
 			       affected_versions, fixed_version, osv_json, aliases, cwe_ids, dependency_depth,
 			       advisory_source, advisory_status, component_location,
 			       ?, ?, ?, ?, reachability, evidence_source, evidence_ref, evidence_at

@@ -323,6 +323,13 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 		items = []dto.SBOMListItem{}
 	}
 
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
+	}
+
 	return &dto.PaginatedResponse[dto.SBOMListItem]{
 		Data:     items,
 		Total:    total,
@@ -403,6 +410,18 @@ type VulnFilter struct {
 	CWE string
 	// Source filters findings by advisory_source ("private", "osv", etc.).
 	Source string
+	// MinCVSS (#408) keeps findings with cvss_score >= *MinCVSS.
+	MinCVSS *float32
+	// Sort (#408) selects an explicit ordering ("cvss_score"); empty keeps the
+	// default severity + discovery order.
+	Sort string
+}
+
+// VulnListOptions carries optional CVSS filtering and ordering for per-SBOM
+// and per-project vulnerability listings (#408).
+type VulnListOptions struct {
+	MinCVSS *float32
+	Sort    string
 }
 
 // ownerPredicate restricts sbom_id to the SBOMs matching f, or returns ""
@@ -469,6 +488,10 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 		preds = append(preds, "advisory_source = ?")
 		args = append(args, f.Source)
 	}
+	if f.MinCVSS != nil {
+		preds = append(preds, "cvss_score >= ?")
+		args = append(args, *f.MinCVSS)
+	}
 	owner, ownerArgs := ownerPredicate(f, false)
 	if owner != "" {
 		preds = append(preds, owner)
@@ -484,9 +507,17 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 }
 
 func vulnerabilityListSQL(scopeWhere string) string {
+	return vulnerabilityListSQLSorted(scopeWhere, "")
+}
+
+func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
+	orderBy := "v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
+	if sortBy == "cvss_score" {
+		orderBy = "v.cvss_score DESC, " + orderBy
+	}
 	return `
 		SELECT
-			v.vuln_id, v.severity, v.purl, v.summary,
+			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
 			v.dependency_depth, v.aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
@@ -535,7 +566,7 @@ func vulnerabilityListSQL(scopeWhere string) string {
 		) AS vx ON vx.vuln_id = v.vuln_id
 			AND vx.purl = v.purl
 			AND vx.sbom_id = toString(v.sbom_id)
-		ORDER BY v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC
+		ORDER BY ` + orderBy + `
 `
 }
 
@@ -548,7 +579,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	var components string
 	var hasNoDepGraph uint8
 	if err := rows.Scan(
-		&item.VulnID, &item.Severity, &item.PURL,
+		&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL,
 		&item.Summary, &item.FixedVersion, &item.SourceFile,
 		&discoveredAt, &depth, &aliases, &item.CWEIDs,
 		&item.AdvisorySource, &item.AdvisoryStatus, &components,
@@ -612,7 +643,7 @@ const streamBatch = 500
 // written anything to its client.
 func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f VulnFilter) (*VulnerabilityCursor, error) {
 	where, args := vulnWhere(scope, f)
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQL(where), args...)
+	rows, err := c.Conn.Query(ctx, vulnerabilityListSQLSorted(where, f.Sort), args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
@@ -700,7 +731,7 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
 	}
 
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQL(scopeWhere)+`
+	rows, err := c.Conn.Query(ctx, vulnerabilityListSQLSorted(scopeWhere, f.Sort)+`
 		LIMIT ? OFFSET ?
 	`, append(args, pageSize, offset)...)
 	if err != nil {
@@ -799,8 +830,8 @@ func (c *Client) QueryLicenseCompliance(ctx context.Context, licenseID string) (
 			arrayDistinct(groupArrayArray(lc.exempted_packages)) AS all_exempted,
 			any(lc.exemption_reason) AS exemption_reason,
 			count(DISTINCT lc.sbom_id) AS sbom_count,
-			groupArray(DISTINCT toString(lc.sbom_id)) AS sbom_ids,
-			groupArray(DISTINCT ifNull(s.document_name, lc.source_file)) AS sbom_names
+			arrayMap(p -> p.1, arraySort(p -> (p.2, p.1), groupUniqArray((toString(lc.sbom_id), ifNull(s.document_name, lc.source_file))))) AS sbom_ids,
+			arrayMap(p -> p.2, arraySort(p -> (p.2, p.1), groupUniqArray((toString(lc.sbom_id), ifNull(s.document_name, lc.source_file))))) AS sbom_names
 		FROM (SELECT * FROM license_compliance FINAL WHERE license_id = ?) AS lc
 		LEFT JOIN (SELECT sbom_id, document_name FROM sboms FINAL) AS s ON s.sbom_id = lc.sbom_id
 		GROUP BY lc.license_id, lc.category

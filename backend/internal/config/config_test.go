@@ -16,6 +16,7 @@ func TestLoad_Defaults(t *testing.T) {
 		"ORIGIN",
 		"CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_METHODS", "CORS_ALLOWED_HEADERS",
 		"CORS_ALLOW_CREDENTIALS", "CORS_MAX_AGE",
+		"CRYPTO_POLICY_REFRESH_INTERVAL",
 	} {
 		os.Unsetenv(key)
 	}
@@ -55,6 +56,9 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.CORSMaxAge != 86400 {
 		t.Errorf("expected default CORSMaxAge 86400, got %d", cfg.CORSMaxAge)
 	}
+	if cfg.CryptoPolicyRefreshInterval != "60s" {
+		t.Errorf("expected default crypto policy interval 60s, got %q", cfg.CryptoPolicyRefreshInterval)
+	}
 	if cfg.SkipOSV != false {
 		t.Error("expected default SkipOSV=false")
 	}
@@ -72,6 +76,17 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 	if cfg.HasS3Sources() {
 		t.Error("expected HasS3Sources()=false by default")
+	}
+}
+
+func TestLoadDoesNotValidateAPIOwnedCryptoPolicyInterval(t *testing.T) {
+	t.Setenv("CRYPTO_POLICY_REFRESH_INTERVAL", "invalid")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("shared configuration rejected API-only interval: %v", err)
+	}
+	if cfg.CryptoPolicyRefreshInterval != "invalid" {
+		t.Fatalf("interval = %q", cfg.CryptoPolicyRefreshInterval)
 	}
 }
 
