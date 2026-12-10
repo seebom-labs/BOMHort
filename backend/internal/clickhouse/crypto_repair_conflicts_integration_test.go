@@ -12,24 +12,29 @@ import (
 func TestCryptoRepairRejectsConflictingSnapshotVersionsIntegration(t *testing.T) {
 	c := testClient(t)
 	ctx := context.Background()
+	id := uuid.New()
+	t.Cleanup(func() {
+		for _, table := range []string{"sbom_packages", "license_compliance"} {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			err := c.Conn.Exec(cleanupCtx, "ALTER TABLE "+table+" DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", id)
+			cancel()
+			if err != nil {
+				t.Errorf("remove conflict fixture from %s: %v", table, err)
+			}
+		}
+	})
 	for _, table := range []string{"sbom_packages", "license_compliance"} {
 		if err := c.Conn.Exec(ctx, "SYSTEM STOP MERGES "+table); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := c.Conn.Exec(context.Background(), "SYSTEM START MERGES "+table); err != nil {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := c.Conn.Exec(cleanupCtx, "SYSTEM START MERGES "+table); err != nil {
 				t.Errorf("restart merges for %s: %v", table, err)
 			}
 		})
 	}
-	id := uuid.New()
-	t.Cleanup(func() {
-		for _, table := range []string{"sbom_packages", "license_compliance"} {
-			if err := c.Conn.Exec(context.Background(), "ALTER TABLE "+table+" DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", id); err != nil {
-				t.Errorf("remove conflict fixture from %s: %v", table, err)
-			}
-		}
-	})
 	now := time.Now().UTC().Truncate(time.Second)
 	if err := c.Conn.Exec(ctx, `INSERT INTO sbom_packages (sbom_id, ingested_at, package_names) SETTINGS optimize_on_insert = 0
 		VALUES (?, ?, ?), (?, ?, ?)`, id, now, []string{"a"}, id, now, []string{"b"}); err != nil {
