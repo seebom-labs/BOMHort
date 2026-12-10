@@ -184,7 +184,7 @@ When `USE_PROTOBOM=true`, **all** SBOM parsing is routed through protobom — in
 | `components[].version` | `PackageVersions` | |
 | `components[].purl` | `PackagePURLs` | |
 | `components[].licenses` | `PackageLicenses` | Expression or ID |
-| `dependencies[].ref/dependsOn` | `RelSource/TargetIndices` | Type: `"DEPENDS_ON"` |
+| `dependencies[].ref/dependsOn` | `RelSource/TargetIndices` | Type: `"DEPENDS_ON"`. The `metadata.component` entry's targets become `DirectIndices`. Without such an entry (Syft) and with several packages at the top of the graph, the packages nothing depends on become `DirectIndices` |
 
 ## Recommendation
 
