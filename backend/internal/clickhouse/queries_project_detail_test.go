@@ -195,6 +195,10 @@ func TestProjectDetailAggregatesAndResolvesHierarchy(t *testing.T) {
 	if d.RelatedProjectCount != 0 {
 		t.Errorf("child related_project_count = %d, want 0 (nothing is tagged with the child's name)", d.RelatedProjectCount)
 	}
+	// All three child components are pkg:generic: none is evaluated (#634).
+	if len(d.NotEvaluated) != 1 || d.NotEvaluated["generic_purl"] != 3 {
+		t.Errorf("child not_evaluated = %v, want generic_purl:3", d.NotEvaluated)
+	}
 	if len(d.Clusters) != 0 || len(d.Namespaces) != 0 {
 		t.Errorf("catalogue fixture must have no clusters/namespaces, got %v / %v", d.Clusters, d.Namespaces)
 	}
@@ -212,6 +216,9 @@ func TestProjectDetailAggregatesAndResolvesHierarchy(t *testing.T) {
 	}
 	if pd.PackageCount != 1 {
 		t.Errorf("parent package_count = %d, want 1 — the parent's own view does not absorb its children", pd.PackageCount)
+	}
+	if len(pd.NotEvaluated) != 0 {
+		t.Errorf("parent not_evaluated = %v, want none (its one component is pkg:golang)", pd.NotEvaluated)
 	}
 
 	// ── unknown ──
@@ -281,7 +288,7 @@ func TestProjectPackagesDistinctWithReach(t *testing.T) {
 	f := insertProjectFixture(t, c)
 	ctx := context.Background()
 
-	resp, err := c.QueryProjectPackages(ctx, f.child, 1, 50, "")
+	resp, err := c.QueryProjectPackages(ctx, f.child, 1, 50, "", false)
 	if err != nil {
 		t.Fatalf("QueryProjectPackages: %v", err)
 	}
@@ -306,7 +313,7 @@ func TestProjectPackagesDistinctWithReach(t *testing.T) {
 	}
 
 	// Search narrows within the project.
-	s, err := c.QueryProjectPackages(ctx, f.child, 1, 50, "curl")
+	s, err := c.QueryProjectPackages(ctx, f.child, 1, 50, "curl", false)
 	if err != nil {
 		t.Fatalf("QueryProjectPackages(search): %v", err)
 	}

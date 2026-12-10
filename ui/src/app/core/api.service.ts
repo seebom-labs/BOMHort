@@ -387,13 +387,16 @@ export class ApiService {
   }
 
   getProjectPackages(
-    name: string, page = 1, pageSize = 50, search = '',
+    name: string, page = 1, pageSize = 50, search = '', evaluation: '' | 'not_evaluated' = '',
   ): Observable<PaginatedResponse<ProjectPackageItem>> {
     let params = new HttpParams()
       .set('page', page.toString())
       .set('page_size', pageSize.toString());
     if (search) {
       params = params.set('search', search);
+    }
+    if (evaluation) {
+      params = params.set('evaluation', evaluation);
     }
     return this.http.get<PaginatedResponse<ProjectPackageItem>>(
       `${this.baseUrl}/projects/${encodeURIComponent(name)}/packages`, { params });

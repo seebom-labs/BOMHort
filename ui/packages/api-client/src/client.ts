@@ -385,8 +385,20 @@ export class BomhortApiClient {
     return this.get(`/projects/${encodeURIComponent(name)}/vulnerabilities${query({ scope })}`, signal);
   }
 
-  getProjectPackages(name: string, page = 1, pageSize = 50, search = '', signal?: AbortSignal): Promise<PaginatedResponse<ProjectPackageItem>> {
-    return this.get(`/projects/${encodeURIComponent(name)}/packages${query({ page, page_size: pageSize, search })}`, signal);
+  /** evaluation 'not_evaluated' keeps the components no advisory source evaluates (#634). */
+  getProjectPackages(name: string, page?: number, pageSize?: number, search?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectPackageItem>>;
+  getProjectPackages(name: string, page?: number, pageSize?: number, search?: string, evaluation?: '' | 'not_evaluated', signal?: AbortSignal): Promise<PaginatedResponse<ProjectPackageItem>>;
+  getProjectPackages(
+    name: string,
+    page = 1,
+    pageSize = 50,
+    search = '',
+    evaluationOrSignal?: string | AbortSignal,
+    maybeSignal?: AbortSignal,
+  ): Promise<PaginatedResponse<ProjectPackageItem>> {
+    const evaluation = typeof evaluationOrSignal === 'string' ? evaluationOrSignal : '';
+    const signal = isSignal(evaluationOrSignal) ? evaluationOrSignal : maybeSignal;
+    return this.get(`/projects/${encodeURIComponent(name)}/packages${query({ page, page_size: pageSize, search, evaluation })}`, signal);
   }
 
   globalSearch(q: string, limit?: number, signal?: AbortSignal): Promise<GlobalSearchResponse> {

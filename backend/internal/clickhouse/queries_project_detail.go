@@ -34,6 +34,7 @@ func (c *Client) QueryProjectDetail(ctx context.Context, name string) (*dto.Proj
 		Clusters:         []string{},
 		Namespaces:       []string{},
 		LicenseBreakdown: make(map[string]uint64),
+		NotEvaluated:     make(map[string]uint64),
 		Children:         []string{},
 	}
 
@@ -84,15 +85,37 @@ func (c *Client) QueryProjectDetail(ctx context.Context, name string) (*dto.Proj
 		return nil, fmt.Errorf("failed to count sub-projects of %q: %w", name, err)
 	}
 
-	// Distinct components.
-	if err := c.Conn.QueryRow(ctx, fmt.Sprintf(`
-		SELECT uniqExact(pkg_key)
-		FROM %s AS s
-		INNER JOIN (
-			SELECT p.sbom_id AS sbom_id, arrayJoin(%s) AS pkg_key
-			FROM %s AS p
-		) AS pk ON pk.sbom_id = s.sbom_id
-	`, projectSBOMs, packageKeyExpr, projectRows("*", "sbom_packages", "s.project_name = ?")), name).Scan(&d.PackageCount); err != nil {
+	// Distinct components, grouped by why no advisory source evaluates them
+	// (#634). Evaluated ones come back under the empty reason; the total is
+	// the sum. The prefixes placeholder comes before the name in the text.
+	evalRows, err := c.Conn.Query(ctx, fmt.Sprintf(`
+		SELECT %s AS reason, count()
+		FROM (
+			SELECT tupleElement(z, 1) AS pkg_key, any(tupleElement(z, 2)) AS purl
+			FROM (
+				SELECT arrayJoin(arrayZip(%s, p.package_purls)) AS z
+				FROM %s AS p
+			)
+			GROUP BY pkg_key
+		)
+		GROUP BY reason
+	`, notEvaluatedExpr("purl"), packageKeyExpr, projectRows("sbom_id, package_names, package_versions, package_purls", "sbom_packages", "s.project_name = ?")), c.evaluablePrefixes(), name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to count packages of %q: %w", name, err)
+	}
+	defer evalRows.Close()
+	for evalRows.Next() {
+		var reason string
+		var n uint64
+		if err := evalRows.Scan(&reason, &n); err != nil {
+			return nil, fmt.Errorf("failed to scan package count of %q: %w", name, err)
+		}
+		d.PackageCount += n
+		if reason != "" {
+			d.NotEvaluated[reason] = n
+		}
+	}
+	if err := evalRows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to count packages of %q: %w", name, err)
 	}
 
@@ -429,21 +452,29 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 
 // QueryProjectPackages lists the distinct components across a project's
 // SBOMs with how many versions ship each and how many vulnerability ids are
-// known against it. search matches name or PURL. Sorted by exposure first
+// known against it. search matches name or PURL; notEvaluatedOnly keeps the
+// components no advisory source evaluates (#634). Sorted by exposure first
 // (most vulnerable, then most widespread), then name, so the top of page one
 // is what a maintainer should look at.
-func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pageSize uint64, search string) (*dto.PaginatedResponse[dto.ProjectPackageItem], error) {
+func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pageSize uint64, search string, notEvaluatedOnly bool) (*dto.PaginatedResponse[dto.ProjectPackageItem], error) {
 	if page == 0 {
 		page = 1
 	}
 	offset := (page - 1) * pageSize
 
-	searchWhere := ""
-	args := []interface{}{name}
+	var conds []string
+	var filterArgs []interface{}
 	if search != "" {
-		searchWhere = "WHERE pkg_name ILIKE ? OR purl ILIKE ?"
+		conds = append(conds, "(pkg_name ILIKE ? OR purl ILIKE ?)")
 		pattern := "%" + escapeLikePattern(search) + "%"
-		args = append(args, pattern, pattern)
+		filterArgs = append(filterArgs, pattern, pattern)
+	}
+	if notEvaluatedOnly {
+		conds = append(conds, "not_evaluated != ''")
+	}
+	searchWhere := ""
+	if len(conds) > 0 {
+		searchWhere = "WHERE " + strings.Join(conds, " AND ")
 	}
 
 	// The component identity is packageKeyExpr; name/version/purl come along
@@ -473,11 +504,15 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 		)
 		GROUP BY pkg_key
 	`, packageKeyExpr, projectSBOMs)
+	// The reason is computed over the one representative PURL per key. Its
+	// placeholder comes before the components' in the text.
+	components = fmt.Sprintf(`SELECT *, %s AS not_evaluated FROM (%s)`, notEvaluatedExpr("purl"), components)
+	prefixes := c.evaluablePrefixes()
 
 	var total uint64
 	if err := c.Conn.QueryRow(ctx, fmt.Sprintf(`
 		SELECT count() FROM (%s) %s
-	`, components, searchWhere), args...).Scan(&total); err != nil {
+	`, components, searchWhere), append([]interface{}{prefixes, name}, filterArgs...)...).Scan(&total); err != nil {
 		return nil, fmt.Errorf("failed to count packages of project %q: %w", name, err)
 	}
 
@@ -487,7 +522,7 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 	query := fmt.Sprintf(`
 		SELECT
 			c.pkg_name, c.pkg_version, c.purl, c.sbom_count,
-			ifNull(vc.vuln_count, 0) AS vuln_count
+			ifNull(vc.vuln_count, 0) AS vuln_count, c.not_evaluated
 		FROM (%s) AS c
 		LEFT JOIN (
 			SELECT v.purl AS purl, uniqExact(v.vuln_id) AS vuln_count
@@ -500,12 +535,9 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 		LIMIT ? OFFSET ?
 	`, components, projectSBOMs, searchWhere)
 
-	// Argument order follows placeholder order: components(name),
+	// Argument order follows placeholder order: components(prefixes, name),
 	// vuln subquery(name), search(2), limit, offset.
-	qargs := []interface{}{name, name}
-	if search != "" {
-		qargs = append(qargs, args[1], args[2])
-	}
+	qargs := append([]interface{}{prefixes, name, name}, filterArgs...)
 	qargs = append(qargs, pageSize, offset)
 
 	rows, err := c.Conn.Query(ctx, query, qargs...)
@@ -517,7 +549,7 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 	var items []dto.ProjectPackageItem
 	for rows.Next() {
 		var item dto.ProjectPackageItem
-		if err := rows.Scan(&item.Name, &item.Version, &item.PURL, &item.SBOMCount, &item.VulnCount); err != nil {
+		if err := rows.Scan(&item.Name, &item.Version, &item.PURL, &item.SBOMCount, &item.VulnCount, &item.NotEvaluated); err != nil {
 			return nil, fmt.Errorf("failed to scan project package row: %w", err)
 		}
 		items = append(items, item)

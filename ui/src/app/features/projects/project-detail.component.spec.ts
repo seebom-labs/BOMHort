@@ -172,6 +172,60 @@ describe('ProjectDetailComponent', () => {
     httpMock.expectNone((r) => r.url.includes('/packages'));
   });
 
+  it('should flag components no advisory source evaluates and list them on click (#634)', async () => {
+    const { harness, component } = await open('kubernetes-mcp-server');
+    flushInitial('kubernetes-mcp-server', detail({ not_evaluated: { generic_purl: 2, no_purl: 1 } }));
+    harness.detectChanges();
+
+    const stat = harness.routeNativeElement!.querySelector('.stat.not-evaluated') as HTMLButtonElement;
+    expect(stat.textContent?.trim()).toBe('3 not checked');
+    expect(stat.getAttribute('title')).toContain('2: generic PURL, no ecosystem');
+    expect(stat.getAttribute('title')).toContain('1: no PURL to look up');
+
+    // The stat opens the Packages tab with the filter on.
+    stat.click();
+    const req = httpMock.expectOne((r) => r.url.includes('/packages'));
+    expect(req.request.params.get('evaluation')).toBe('not_evaluated');
+    req.flush({
+      data: [{ name: 'postgresql', version: '16.16', purl: 'pkg:generic/postgresql@16.16', sbom_count: 1, vuln_count: 0, not_evaluated: 'generic_purl' }],
+      total: 1, page: 1, page_size: 100,
+    });
+    harness.detectChanges();
+    expect(component.activeTab).toBe('packages');
+    // Virtual-scroll rows do not render in jsdom; the row badge reads these.
+    expect(component.packages[0].not_evaluated).toBe('generic_purl');
+    expect(component.notEvaluatedTitle('generic_purl')).toContain('generic PURL, no ecosystem');
+    const toggle = harness.routeNativeElement!.querySelector('.filter-toggle input') as HTMLInputElement;
+    await harness.fixture.whenStable();
+    expect(toggle.checked).toBe(true);
+
+    // Turning the filter off lists every component again.
+    toggle.click();
+    harness.detectChanges();
+    const all = httpMock.expectOne((r) => r.url.includes('/packages'));
+    expect(all.request.params.has('evaluation')).toBe(false);
+    all.flush({
+      data: [{ name: 'busybox', version: '1.37.0-r30', purl: 'pkg:apk/alpine/busybox@1.37.0-r30', sbom_count: 1, vuln_count: 0 }],
+      total: 1, page: 1, page_size: 100,
+    });
+    expect(component.notEvaluatedOnly).toBe(false);
+    expect(component.packages[0].not_evaluated).toBeUndefined();
+  });
+
+  it('should not show the not-checked count or filter when every component is evaluated', async () => {
+    const { harness, component } = await open('kubernetes-mcp-server');
+    flushInitial('kubernetes-mcp-server', detail({ not_evaluated: {} }));
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('.stat.not-evaluated')).toBeNull();
+
+    component.selectPackages();
+    const req = httpMock.expectOne((r) => r.url.includes('/packages'));
+    expect(req.request.params.has('evaluation')).toBe(false);
+    req.flush({ data: [], total: 0, page: 1, page_size: 100 });
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('.filter-toggle')).toBeNull();
+  });
+
   it('should render not-found when the detail call fails', async () => {
     const { harness, component } = await open('nope');
     httpMock.expectOne((r) => r.url === '/api/v1/projects/nope')
