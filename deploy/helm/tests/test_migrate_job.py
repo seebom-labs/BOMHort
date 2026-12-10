@@ -96,8 +96,8 @@ class MigrateJobPasswordTest(unittest.TestCase):
         self.assertIn("key: CLICKHOUSE_PASSWORD", output)
 
     def test_user_password_secret_when_enabled(self):
-        # The chart renders no <release>-secret in this mode, so the Job must
-        # not reference it.
+        # <release>-secret omits CLICKHOUSE_PASSWORD in this mode, so the Job
+        # must read it from userPasswordSecret instead.
         output = render(values={"clickhouse": {"userPasswordSecret": {
             "enabled": True, "secretName": "clickhouse-password", "key": "password"}}})
         self.assertIn("name: clickhouse-password", output)

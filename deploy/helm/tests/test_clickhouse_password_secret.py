@@ -75,6 +75,27 @@ class ClickHousePasswordSecretTest(unittest.TestCase):
         self.assertIn("S3_ACCESS_KEY:", docs[SECRET])
 
     def test_all_clickhouse_workloads_wire_external_password_secret(self):
+        for s3_external in (False, True):
+            values = {
+                "clickhouse": {
+                    "userPasswordSecret": {
+                        "enabled": True,
+                        "secretName": "ext-ch-creds",
+                        "key": "ch-pass",
+                    },
+                },
+                "s3": {"credentialsSecret": {"enabled": s3_external}},
+            }
+            docs = self.render(values)
+            for path, env_name in WORKLOADS:
+                with self.subTest(workload=path, s3_external=s3_external):
+                    doc = docs[path]
+                    self.assertIn(f"- name: {env_name}", doc)
+                    self.assertIn("name: ext-ch-creds", doc)
+                    self.assertIn("key: ch-pass", doc)
+                    self.assertEqual(doc.count("env:"), 1, doc)
+
+    def test_data_migration_job_wires_external_password_secret(self):
         docs = self.render({
             "clickhouse": {
                 "userPasswordSecret": {
@@ -83,15 +104,23 @@ class ClickHousePasswordSecretTest(unittest.TestCase):
                     "key": "ch-pass",
                 },
             },
-            "s3": {"credentialsSecret": {"enabled": True}},
+            "dataMigration": {
+                "enabled": True,
+                "source": {
+                    "host": "old-ch",
+                    "database": "seebom",
+                    "passwordSecret": {
+                        "secretName": "old-ch-creds",
+                        "key": "old-pass",
+                    },
+                },
+            },
         })
-        for path, env_name in WORKLOADS:
-            with self.subTest(workload=path):
-                doc = docs[path]
-                self.assertIn(f"- name: {env_name}", doc)
-                self.assertIn("name: ext-ch-creds", doc)
-                self.assertIn("key: ch-pass", doc)
-                self.assertEqual(doc.count("env:"), 1, doc)
+        doc = docs["bomhort/templates/job-data-migration.yaml"]
+        self.assertIn("- name: NEW_CH_PASSWORD", doc)
+        self.assertIn("name: ext-ch-creds", doc)
+        self.assertIn("key: ch-pass", doc)
+        self.assertEqual(doc.count("env:"), 1, doc)
 
 
 if __name__ == "__main__":
