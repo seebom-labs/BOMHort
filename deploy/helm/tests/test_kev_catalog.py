@@ -51,8 +51,10 @@ class KevCatalogTemplatesTest(unittest.TestCase):
         for source, doc in self.render().items():
             if source == CRONJOB:
                 continue
-            self.assertNotIn("SKIP_KEV", doc, f"KEV settings leaked into {source}")
-            self.assertNotIn("KEV_FEED_URL", doc, f"KEV settings leaked into {source}")
+            # Match the env entry, not the bare word: the migrations ConfigMap
+            # mentions SKIP_KEV in a SQL comment.
+            self.assertNotIn("- name: SKIP_KEV", doc, f"KEV settings leaked into {source}")
+            self.assertNotIn("- name: KEV_FEED_URL", doc, f"KEV settings leaked into {source}")
 
 
 if __name__ == "__main__":
