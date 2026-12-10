@@ -20,7 +20,11 @@ interface GroupedProject {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="license-overview">
-      <h1>License Compliance</h1>
+      <div class="overview-header">
+        <h1>License Compliance</h1>
+        <a class="export-btn" [href]="complianceReportUrl" download
+           title="Download license compliance summary as CSV">Export CSV</a>
+      </div>
 
       <div class="categories">
         <div class="category-card permissive">
@@ -189,7 +193,10 @@ interface GroupedProject {
   `,
   styles: [`
     .license-overview { padding: 24px; height: 100%; display: flex; flex-direction: column; overflow-y: auto; }
-    h1 { margin: 0 0 16px; font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em; }
+    .overview-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em; }
+    .export-btn { padding: 5px 10px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.78rem; color: var(--text); text-decoration: none; white-space: nowrap; }
+    .export-btn:hover { background: var(--surface-hover, rgba(128,128,128,0.08)); }
     h2 { margin: 0; font-size: 0.9rem; font-weight: 600; }
 
     .categories { display: flex; gap: 8px; margin-bottom: 20px; }
@@ -381,10 +388,14 @@ export class LicenseOverviewComponent implements OnInit {
     permissive: 3,
   };
 
+  complianceReportUrl = '';
+
   constructor(
     private readonly api: ApiService,
     private readonly cdr: ChangeDetectorRef,
-  ) {}
+  ) {
+    this.complianceReportUrl = this.api.complianceReportUrl();
+  }
 
   ngOnInit(): void {
     this.api.getLicenseCompliance().subscribe({

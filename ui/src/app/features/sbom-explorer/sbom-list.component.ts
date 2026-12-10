@@ -52,6 +52,8 @@ export type SbomViewMode = 'flat' | 'grouped';
             (click)="setViewMode('grouped')"
           >By project</button>
         </div>
+        <a class="export-btn" [href]="inventoryReportUrl" download
+           title="Download SBOM inventory as CSV">Export CSV</a>
       </div>
 
       <!--
@@ -179,6 +181,8 @@ export type SbomViewMode = 'flat' | 'grouped';
   `,
   styles: [`
     .sbom-list { padding: 24px; height: 100%; display: flex; flex-direction: column; }
+    .export-btn { margin-left: 8px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.78rem; color: var(--text); text-decoration: none; white-space: nowrap; }
+    .export-btn:hover { background: var(--surface-hover, rgba(128,128,128,0.08)); }
     .list-header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
     h1 { margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em; }
     .result-count { font-size: 0.75rem; color: var(--text-muted); }
@@ -290,6 +294,10 @@ export class SbomListComponent implements OnInit, OnDestroy {
   private readonly pageSize = 100;
   private readonly searchSubject = new Subject<string>();
   private readonly destroy$ = new Subject<void>();
+
+  get inventoryReportUrl(): string {
+    return this.api.sbomInventoryReportUrl(this.projectScope ? { project: this.projectScope } : {});
+  }
 
   constructor(
     private readonly api: ApiService,

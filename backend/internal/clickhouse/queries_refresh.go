@@ -312,7 +312,7 @@ func (c *Client) QueryVulnerabilitiesByKeys(ctx context.Context, keys []CVSSBack
 func (c *Client) QueryLastRefreshTime(ctx context.Context) (time.Time, error) {
 	var t time.Time
 	err := c.Conn.QueryRow(ctx, `
-		SELECT max(finished_at) FROM cve_refresh_log FINAL WHERE status = 'completed'
+		SELECT max(finished_at) FROM cve_refresh_log WHERE status = 'completed'
 	`).Scan(&t)
 	if err != nil {
 		return time.Time{}, nil // Not an error – just no refresh yet.
