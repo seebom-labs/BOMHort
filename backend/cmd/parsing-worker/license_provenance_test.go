@@ -152,6 +152,65 @@ func TestResolvePackageLicenses_SkipsPrivatePrefixesBeforeExternalResolvers(t *t
 	}
 }
 
+func TestResolvePackageLicenses_SkipsFirstPartyPURLsBeforeExternalResolvers(t *testing.T) {
+	purls := []string{
+		"pkg:npm/%40acme/web@0.0.0-use.local",
+		"pkg:maven/${project.groupId}/core@1.0",
+		"pkg:maven/%24%7Bproject.parent.groupId%7D/lib@1.0",
+		"pkg:npm/public-dep@1.0.0",
+	}
+	githubCalls := 0
+	github := func(_ context.Context, purl string) (string, error) {
+		githubCalls++
+		return "", nil
+	}
+	npm := &fakeResolver{prefix: "pkg:npm/", known: map[string]string{
+		purls[0]: "MIT",
+		purls[3]: "MIT",
+	}}
+	cd := &fakeBatchResolver{known: map[string]string{
+		purls[0]: "MIT",
+		purls[1]: "Apache-2.0",
+		purls[2]: "Apache-2.0",
+		purls[3]: "MIT",
+	}}
+	licenses := []string{"NOASSERTION", "NOASSERTION", "NOASSERTION", "NOASSERTION"}
+
+	sources, counts, err := resolvePackageLicenses(
+		context.Background(),
+		github,
+		[]registryResolver{{"npm", npm}, {"clearlydefined", cd}},
+		purls,
+		licenses,
+		nil,
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the public package (index 3) may reach GitHub and npm.
+	if githubCalls != 1 {
+		t.Errorf("GitHub calls = %d, want 1 (only public package)", githubCalls)
+	}
+	if npm.calls != 1 {
+		t.Errorf("npm calls = %d, want 1 (only public package)", npm.calls)
+	}
+	if len(cd.seen) != 0 {
+		t.Errorf("batch resolver saw %v, want none (public package already resolved, first-party skipped)", cd.seen)
+	}
+	for i := 0; i < 3; i++ {
+		if licenses[i] != "NOASSERTION" {
+			t.Errorf("first-party package %d license = %q, want NOASSERTION", i, licenses[i])
+		}
+		if sources[i] != license.ReasonFirstParty {
+			t.Errorf("first-party package %d source = %q, want %q", i, sources[i], license.ReasonFirstParty)
+		}
+	}
+	if licenses[3] != "MIT" || sources[3] != "npm" || counts["npm"] != 1 {
+		t.Errorf("public package got license=%q source=%q counts=%v, want MIT/npm/1", licenses[3], sources[3], counts)
+	}
+}
+
 // A rate-limited GitHub lookup must abort resolution: no later resolver may
 // answer for a package GitHub was never able to look at, and nothing may be
 // inserted for the SBOM. The job is deferred by the caller.
