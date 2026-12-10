@@ -364,6 +364,9 @@ export interface SBOMDetail {
   /** Image reference and digest (#457). */
   image_ref?: string;
   image_digest?: string;
+  attestation_predicate?: string;
+  builder_id?: string;
+  attestation_verified?: boolean;
 }
 
 export interface ToolQualitySummary {

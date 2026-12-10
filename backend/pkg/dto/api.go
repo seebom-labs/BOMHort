@@ -61,14 +61,17 @@ type SBOMListItem struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	DocumentVersion      string `json:"document_version,omitempty"`
+	PackageCount         uint64 `json:"package_count"`
+	VulnCount            uint64 `json:"vuln_count"`
+	IngestedAt           string `json:"ingested_at"`
+	SourceRepo           string `json:"source_repo,omitempty"`
+	SourceRef            string `json:"source_ref,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
@@ -359,22 +362,25 @@ type SBOMDetail struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
-	Cluster         string `json:"cluster,omitempty"`
-	Namespace       string `json:"namespace,omitempty"`
-	Project         string `json:"project,omitempty"`
-	Origin          string `json:"origin,omitempty"`
-	CriticalVulns   uint64 `json:"critical_vulns"`
-	HighVulns       uint64 `json:"high_vulns"`
-	MediumVulns     uint64 `json:"medium_vulns"`
-	LowVulns        uint64 `json:"low_vulns"`
+	DocumentVersion      string `json:"document_version,omitempty"`
+	PackageCount         uint64 `json:"package_count"`
+	VulnCount            uint64 `json:"vuln_count"`
+	IngestedAt           string `json:"ingested_at"`
+	SourceRepo           string `json:"source_repo,omitempty"`
+	SourceRef            string `json:"source_ref,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
+	Cluster              string `json:"cluster,omitempty"`
+	Namespace            string `json:"namespace,omitempty"`
+	Project              string `json:"project,omitempty"`
+	Origin               string `json:"origin,omitempty"`
+	CriticalVulns        uint64 `json:"critical_vulns"`
+	HighVulns            uint64 `json:"high_vulns"`
+	MediumVulns          uint64 `json:"medium_vulns"`
+	LowVulns             uint64 `json:"low_vulns"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).

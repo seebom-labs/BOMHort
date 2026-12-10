@@ -53,10 +53,13 @@ type SBOM struct {
 	// RootPURL and Supplier are grouping signals extracted at parse time:
 	// the package URL of the described component and who ships it. Used only
 	// to resolve a parent for products without a repository URL.
-	RootPURL    string `json:"root_purl,omitempty"`
-	Supplier    string `json:"supplier,omitempty"`
-	ImageRef    string `json:"image_ref,omitempty"`
-	ImageDigest string `json:"image_digest,omitempty"`
+	RootPURL             string `json:"root_purl,omitempty"`
+	Supplier             string `json:"supplier,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
 	// QualityScore (0-100) measures document completeness and compliance with
 	// NTIA / BSI TR-03183 minimum elements (#537).
 	QualityScore uint8 `json:"quality_score"`
@@ -211,10 +214,13 @@ type IngestionJob struct {
 	Tags []string `json:"tags,omitempty"`
 	// Parent carries an explicit parent assignment (bucket config, path
 	// layout, ?parent=) from the watcher or gateway to the parsing worker.
-	Parent      string `json:"parent,omitempty"`
-	Origin      string `json:"origin,omitempty"`
-	ImageRef    string `json:"image_ref,omitempty"`
-	ImageDigest string `json:"image_digest,omitempty"`
+	Parent               string `json:"parent,omitempty"`
+	Origin               string `json:"origin,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
 	// RetryAfter keeps a newly enqueued job unclaimable until then. Zero
 	// means immediately.
 	RetryAfter time.Time `json:"retry_after,omitempty"`
