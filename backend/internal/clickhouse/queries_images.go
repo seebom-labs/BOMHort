@@ -170,6 +170,22 @@ func (c *Client) FindSBOMByHash(ctx context.Context, hash string) (*ImageSBOMRef
 	return &ref, nil
 }
 
+func (c *Client) FindSBOMByID(ctx context.Context, sbomID string) (*ImageSBOMRef, error) {
+	var ref ImageSBOMRef
+	err := c.Conn.QueryRow(ctx, `
+		SELECT sbom_id, cluster, namespace, project, origin
+		FROM sboms FINAL
+		WHERE sbom_id = ?
+		LIMIT 1`, sbomID).Scan(&ref.SBOMID, &ref.Cluster, &ref.Namespace, &ref.Project, &ref.Origin)
+	if err != nil {
+		if isNoRows(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to query SBOM by id: %w", err)
+	}
+	return &ref, nil
+}
+
 func (c *Client) FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin string) (*models.IngestionJob, error) {
 	jobs, err := c.selectJobs(ctx,
 		"latest_status IN ('pending', 'processing') AND image_digest = ? AND image_ref = ? AND cluster = ? AND namespace = ? AND project = ? AND origin = ?",
@@ -202,7 +218,7 @@ func (c *Client) FindImageByDigestOwner(ctx context.Context, digest, imageRef, c
 
 // CloneImageSBOM reuses the already-parsed SBOM data for another ownership
 // tuple. The deterministic target id makes retries replace partial child rows.
-func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin string, tags []string) (string, error) {
+func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string) (string, error) {
 	identity, err := json.Marshal([]string{digest, imageRef, cluster, namespace, project, origin})
 	if err != nil {
 		return "", fmt.Errorf("failed to encode cloned image identity: %w", err)
@@ -288,18 +304,18 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 			ingested_at, sbom_id, source_file, spdx_version, document_name, document_namespace,
 			sha256_hash, creation_date, creator_tools, cluster, namespace, project,
 			source_repo, source_ref, document_version, tags, parent, root_purl, supplier,
-			origin, image_ref, image_digest, quality_score, quality_flags
+			origin, image_ref, image_digest, quality_score, quality_flags, uploaded_by
 		)
 		SELECT now(), ?, source_file, spdx_version, document_name, document_namespace,
 		       sha256_hash, creation_date, creator_tools, ?, ?, ?,
 		       if(? != '', ?, source_repo), if(? != '', ?, source_ref),
 		       document_version, arraySort(arrayDistinct(arrayConcat(tags, ?))),
 		       if(? != '', ?, parent), root_purl, supplier, ?,
-		       ?, ?, quality_score, quality_flags
+		       ?, ?, quality_score, quality_flags, ?
 		FROM sboms FINAL WHERE sbom_id = ?`,
 		targetID, cluster, namespace, project,
 		sourceRepo, sourceRepo, sourceRef, sourceRef, tags, parent, parent,
-		origin, imageRef, digest, source.SBOMID); err != nil {
+		origin, imageRef, digest, uploadedBy, source.SBOMID); err != nil {
 		return "", fmt.Errorf("failed to commit cloned SBOM metadata: %w", err)
 	}
 	var targetExists uint64
