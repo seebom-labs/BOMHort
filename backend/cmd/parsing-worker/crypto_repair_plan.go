@@ -67,6 +67,9 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 	}
 	for name, count := range unreferencedAssets {
 		indices := unreferencedByName[name]
+		if len(indices) == 0 {
+			continue // already repaired: no crypto row left to remove
+		}
 		if len(indices) != count {
 			return models.SBOMPackages{}, nil, fmt.Errorf("unreferenced package %q cannot be reconciled with crypto assets", name)
 		}

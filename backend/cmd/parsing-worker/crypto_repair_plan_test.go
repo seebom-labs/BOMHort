@@ -60,8 +60,19 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 		change func(*models.SBOMPackages, *models.SBOMPackages, *[]cbom.Asset)
 		want   string
 	}{
-		{"missing asset ref cannot match referenced snapshot", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { (*a)[0].Ref = "" }, "cannot be reconciled"},
+		{"missing asset ref cannot match referenced snapshot", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { (*a)[0].Ref = "" }, "count differs"},
 		{"missing stored ref without matching asset", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) { s.PackageSPDXIDs[1] = "" }, "count differs"},
+		{"ambiguous unreferenced stored identity", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) {
+			s.PackageSPDXIDs[0], s.PackageSPDXIDs[2] = "", ""
+			s.PackageNames[2], s.PackageVersions[2], s.PackagePURLs[2] = "alpha", "1", "pkg:a"
+		}, "ambiguous identity"},
+		{"unreferenced asset count mismatch", func(s *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) {
+			s.PackageSPDXIDs[1] = ""
+			*a = []cbom.Asset{{Name: "RSA"}, {Name: "RSA"}}
+		}, "cannot be reconciled"},
+		{"unreferenced software without stored match", func(_ *models.SBOMPackages, p *models.SBOMPackages, _ *[]cbom.Asset) {
+			p.PackageSPDXIDs[0] = ""
+		}, "differs from verified source or is ambiguous"},
 		{"duplicate asset ref", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { *a = append(*a, (*a)[0]) }, "duplicate crypto"},
 		{"duplicate stored ref", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) {
 			s.PackageSPDXIDs[2] = s.PackageSPDXIDs[0]
@@ -84,6 +95,9 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := stored
 			s.PackageSPDXIDs = append([]string(nil), stored.PackageSPDXIDs...)
+			s.PackageNames = append([]string(nil), stored.PackageNames...)
+			s.PackageVersions = append([]string(nil), stored.PackageVersions...)
+			s.PackagePURLs = append([]string(nil), stored.PackagePURLs...)
 			p := parsed
 			p.PackageSPDXIDs = append([]string(nil), parsed.PackageSPDXIDs...)
 			p.PackageNames = append([]string(nil), parsed.PackageNames...)
@@ -172,5 +186,20 @@ func TestPlanCryptoPackageRepairFromCycloneDX(t *testing.T) {
 		!reflect.DeepEqual(fixed.RelSourceIndices, []uint32{0}) ||
 		!reflect.DeepEqual(fixed.RelTargetIndices, []uint32{1}) {
 		t.Fatalf("unexpected repair %#v, removed %v", fixed, removed)
+	}
+}
+
+func TestPlanCryptoPackageRepairIsIdempotent(t *testing.T) {
+	stored := models.SBOMPackages{
+		PackageSPDXIDs: []string{"a"}, PackageNames: []string{"alpha"}, PackageVersions: []string{"1"},
+		PackagePURLs: []string{"pkg:a"}, PackageLicenses: []string{"MIT"},
+	}
+	parsed := models.SBOMPackages{
+		PackageSPDXIDs: []string{"a"}, PackageNames: []string{"alpha"}, PackageVersions: []string{"1"},
+		PackagePURLs: []string{"pkg:a"}, PackageDepths: []uint16{1},
+	}
+	assets := []cbom.Asset{{Name: "examples-algorithm"}, {Name: "examples-algorithm"}}
+	if _, removed, err := planCryptoPackageRepair(stored, parsed, assets); err != nil || len(removed) != 0 {
+		t.Fatalf("second run: removed=%v err=%v", removed, err)
 	}
 }

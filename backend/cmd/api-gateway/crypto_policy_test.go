@@ -122,3 +122,34 @@ func TestCryptoPolicyReport(t *testing.T) {
 		t.Fatalf("status %d rows %+v error %v", rec.Code, rows, err)
 	}
 }
+
+func TestCryptoPolicyExceptionScopeOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "policy.json")
+	doc := `{"rules":[{"id":"rsa","asset_type":"algorithm","name":"RSA","action":"deny"}],
+		"exceptions":[{"rule_id":"rsa","project":"p","cluster":"c1","namespace":"n1","reason":"ok","expires":"2999-01-01T00:00:00Z"}]}`
+	if err := os.WriteFile(path, []byte(doc), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := watchCryptoPolicy(context.Background(), rulesource.Options{Paths: []string{path}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func(cluster, namespace string) string {
+		item := clickhouse.CryptoInventoryItem{Project: "p", Cluster: cluster, Namespace: namespace, CryptoAsset: clickhouse.CryptoAsset{
+			Asset: cbom.Asset{Name: "RSA", Properties: cbom.CryptoProperties{AssetType: "algorithm"}},
+		}}
+		rec := httptest.NewRecorder()
+		cryptoPolicyHandler(policyInventoryReader{item}, rules).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/crypto/policy", nil))
+		var body cryptoPolicyResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Data) != 1 {
+			t.Fatalf("response: %v %s", err, rec.Body.String())
+		}
+		return body.Data[0].Findings[0].Status
+	}
+	if got := status("c1", "n1"); got != "exception" {
+		t.Fatalf("matching scope = %q", got)
+	}
+	if got := status("n1", "c1"); got != "violation" {
+		t.Fatalf("swapped scope = %q", got)
+	}
+}

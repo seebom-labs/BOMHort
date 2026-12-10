@@ -108,7 +108,12 @@ curl --fail --silent --show-error http://localhost:8090/ > /dev/null
   CLICKHOUSE_DATABASE=bomhort go test ./internal/clickhouse/ -count=1 \
   -skip '^TestCryptoRepairIntegration$' -v)
 
-# Run TestCryptoRepairIntegration separately against its disposable database:
+# Run TestCryptoRepairIntegration separately against its disposable database
+# (create and migrate it first; `make migrate` only targets the bomhort database):
+docker compose exec -T clickhouse clickhouse-client --query 'CREATE DATABASE IF NOT EXISTS bomhort_crypto_test'
+for f in db/migrations/*.sql; do
+  docker compose exec -T clickhouse clickhouse-client --database=bomhort_crypto_test --multiquery < "$f" || break
+done
 (cd backend && CLICKHOUSE_HOST=127.0.0.1 CLICKHOUSE_PORT=9000 \
   CLICKHOUSE_DATABASE=bomhort_crypto_test CLICKHOUSE_CRYPTO_REPAIR_DISPOSABLE=1 \
   go test ./internal/clickhouse/ -count=1 -run '^TestCryptoRepairIntegration$' -v)

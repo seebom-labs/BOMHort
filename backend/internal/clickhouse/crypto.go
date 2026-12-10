@@ -170,7 +170,7 @@ func (c *Client) QueryCryptoDocument(ctx context.Context, sbomID string, page, p
 			}
 		}
 	}
-	if err := c.Conn.QueryRow(ctx, "SELECT count() FROM crypto_assets WHERE sbom_id = ? AND generation = ?", sbomID, generation).Scan(&result.Total); err != nil {
+	if err := c.Conn.QueryRow(ctx, "SELECT uniqExact(asset_index) FROM crypto_assets WHERE sbom_id = ? AND generation = ?", sbomID, generation).Scan(&result.Total); err != nil {
 		return nil, fmt.Errorf("count crypto assets: %w", err)
 	}
 	if page == 0 || pageSize == 0 || (page-1) > ^uint64(0)/pageSize {

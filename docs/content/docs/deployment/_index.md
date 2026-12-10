@@ -131,7 +131,8 @@ stripped from cross-origin redirects.
 
 Docker Compose forwards the `CRYPTO_POLICY_*` and `CRYPTO_LIBRARIES_FILE`
 variables from `.env` and mounts `./crypto-config` read-only at `/data/crypto`.
-Place optional `crypto-policy.json` and `crypto-libraries.json` files there.
+Place optional `crypto-policy.json` there; `CRYPTO_LIBRARIES_FILE` is empty by default,
+which uses the built-in catalogue, and can point to `/data/crypto/crypto-libraries.json`.
 For a remote policy, set `CRYPTO_POLICY_SOURCE` and, if needed,
 `CRYPTO_POLICY_SOURCE_TOKEN` and `CRYPTO_POLICY_REFRESH_INTERVAL` in `.env`.
 Avoid committing bearer tokens; use Compose environment interpolation or a

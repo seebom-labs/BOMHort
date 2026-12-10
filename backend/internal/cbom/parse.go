@@ -46,6 +46,29 @@ type CryptoProperties struct {
 	RelatedMaterial *MaterialProperties    `json:"relatedCryptoMaterialProperties"`
 }
 
+// UnmarshalJSON keeps every section that decodes on its own, so one
+// nonconforming field cannot reject the whole document.
+func (p *CryptoProperties) UnmarshalJSON(data []byte) error {
+	type plain CryptoProperties
+	var full plain
+	if json.Unmarshal(data, &full) == nil {
+		*p = CryptoProperties(full)
+		return nil
+	}
+	var parts map[string]json.RawMessage
+	if err := json.Unmarshal(data, &parts); err != nil {
+		return err
+	}
+	*p = CryptoProperties{}
+	_ = json.Unmarshal(parts["assetType"], &p.AssetType)
+	_ = json.Unmarshal(parts["oid"], &p.OID)
+	_ = json.Unmarshal(parts["algorithmProperties"], &p.Algorithm)
+	_ = json.Unmarshal(parts["certificateProperties"], &p.Certificate)
+	_ = json.Unmarshal(parts["protocolProperties"], &p.Protocol)
+	_ = json.Unmarshal(parts["relatedCryptoMaterialProperties"], &p.RelatedMaterial)
+	return nil
+}
+
 type AlgorithmProperties struct {
 	Primitive                string   `json:"primitive"`
 	ParameterSetIdentifier   string   `json:"parameterSetIdentifier"`
@@ -261,6 +284,20 @@ type CipherSuite struct {
 	Name        string   `json:"name"`
 	Algorithms  []string `json:"algorithms"`
 	Identifiers []string `json:"identifiers"`
+}
+
+func (c *CipherSuite) UnmarshalJSON(data []byte) error {
+	type plain CipherSuite
+	var wire struct {
+		*plain
+		Algorithms json.RawMessage `json:"algorithms"`
+	}
+	wire.plain = (*plain)(c)
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	c.Algorithms = rawStringList(wire.Algorithms)
+	return nil
 }
 
 type MaterialProperties struct {

@@ -95,6 +95,29 @@ func TestExtractToleratesNonconformingCryptoMetadata(t *testing.T) {
 	}
 }
 
+func TestExtractToleratesCertificateAndSuiteTypes(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","components":[
+		{"type":"cryptographic-asset","name":"cert","cryptoProperties":{"assetType":"certificate",
+		"certificateProperties":{"notValidAfter":1893456000,"subjectName":"x"}}},
+		{"type":"cryptographic-asset","name":"tls","cryptoProperties":{"assetType":"protocol",
+		"protocolProperties":{"type":"tls","cipherSuites":[{"name":"s","algorithms":"rsa"}]}}},
+		{"type":"cryptographic-asset","name":"bad","cryptoProperties":{"assetType":"algorithm","oid":7,
+		"algorithmProperties":{"primitive":"signature"}}}]}`
+	assets, err := Extract(strings.NewReader(input))
+	if err != nil || len(assets) != 3 {
+		t.Fatalf("extract: assets=%+v err=%v", assets, err)
+	}
+	if c := assets[0].Properties.Certificate; c == nil || c.NotValidAfter != "1893456000" || c.SubjectName != "x" {
+		t.Fatalf("certificate: %+v", c)
+	}
+	if p := assets[1].Properties.Protocol; p == nil || !reflect.DeepEqual(p.CipherSuites[0].Algorithms, []string{"rsa"}) {
+		t.Fatalf("protocol: %+v", p)
+	}
+	if a := assets[2].Properties.Algorithm; a == nil || a.Primitive != "signature" {
+		t.Fatalf("algorithm lost: %+v", a)
+	}
+}
+
 func TestExtractBoundsCopiedSignatureAlgorithmNames(t *testing.T) {
 	var input strings.Builder
 	const certificates = 5000

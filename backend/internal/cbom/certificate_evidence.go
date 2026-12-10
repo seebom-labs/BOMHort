@@ -68,11 +68,18 @@ func schemaFingerprint(raw []byte) *CertificateFingerprint {
 
 func (c *CertificateProperties) UnmarshalJSON(raw []byte) error {
 	type fields CertificateProperties
-	var decoded fields
+	var decoded struct {
+		*fields
+		NotValidBefore json.RawMessage `json:"notValidBefore"`
+		NotValidAfter  json.RawMessage `json:"notValidAfter"`
+	}
+	decoded.fields = (*fields)(c)
+	*c = CertificateProperties{}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return err
 	}
-	*c = CertificateProperties(decoded)
+	c.NotValidBefore = rawScalarText(decoded.NotValidBefore)
+	c.NotValidAfter = rawScalarText(decoded.NotValidAfter)
 	var serial string
 	if stdjson.Unmarshal(uniqueField(raw, "serialNumber"), &serial) == nil && validSerial(serial) {
 		c.schemaSerial = serial
