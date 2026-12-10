@@ -186,6 +186,7 @@ func TestExtractIgnoresAmbiguousReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(assets[0].UsedByRefs) != 0 || !reflect.DeepEqual(assets[1].UsedByRefs, []string{"source"}) {
 		t.Fatalf("ambiguous or duplicate references retained: %+v", assets)
 	}
@@ -194,5 +195,29 @@ func TestExtractIgnoresAmbiguousReferences(t *testing.T) {
 	}
 	if assets[2].SignatureAlgorithm != "" {
 		t.Fatalf("ambiguous signature reference resolved: %+v", assets[2])
+	}
+}
+
+func TestExtractNestedEscapedAssetsAndDependencyDeduplication(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","components":[
+	  {"type":"library","bom-ref":"lib","name":"library","components":[
+	    {"type":"cryptographic\u002dasset","bom-ref":"alg","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+	    {"type":"cryptographic-asset","bom-ref":"key","cryptoProperties":{"relatedCryptoMaterialProperties":{"algorithmRef":"alg","value":"secret"}}}]},
+	  {"type":"library","bom-ref":"dup"},{"type":"library","bom-ref":"dup"}],
+	  "dependencies":[{"ref":"lib","dependsOn":["alg","alg"]},{"ref":"lib","dependsOn":["alg"]},
+	  {"ref":"dup","dependsOn":["alg"]},{"ref":"missing","dependsOn":["alg"]},{"ref":"key","dependsOn":["alg"]}]}`
+	assets, evidence, err := ExtractDocument(strings.NewReader(input))
+	if err != nil || len(assets) != 2 || len(evidence.Endpoints) != 0 {
+		t.Fatalf("assets %+v evidence %+v err %v", assets, evidence, err)
+	}
+	if got, want := assets[0].UsedByRefs, []string{"lib", "missing", "key"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("used by %v, want %v", got, want)
+	}
+	if got, want := assets[0].UsedByComponents, []ComponentRef{{Ref: "lib", Name: "library"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("resolved sources %v, want %v", got, want)
+	}
+	raw, err := json.Marshal(assets)
+	if err != nil || strings.Contains(string(raw), "secret") {
+		t.Fatalf("unsafe material: %s (%v)", raw, err)
 	}
 }

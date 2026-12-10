@@ -102,7 +102,7 @@ func classifyProbeName(name string, group bool) QuantumClass {
 }
 
 // extractEvidence copies only known scanner properties, never arbitrary properties.
-func extractEvidence(doc document, counts map[string]int) Evidence {
+func extractEvidence(doc document, counts map[string]int, endpointRefs map[string]bool) Evidence {
 	evidence := Evidence{Endpoints: []Endpoint{}}
 	evidenceBytes := 0
 	source := &EvidenceSource{Timestamp: sanitize.LogParamLimit(doc.Metadata.Timestamp, 128), Tools: []string{}}
@@ -137,7 +137,7 @@ func extractEvidence(doc document, counts map[string]int) Evidence {
 	reportedDeps := make(map[string]bool)
 	incompleteDeps := make(map[string]bool)
 	for _, dep := range doc.Dependencies {
-		if dep.Ref != "" && counts[dep.Ref] == 1 {
+		if endpointRefs[dep.Ref] && counts[dep.Ref] == 1 {
 			reportedDeps[dep.Ref] = true
 			if dep.DependsOn == nil {
 				incompleteDeps[dep.Ref] = true
@@ -147,7 +147,7 @@ func extractEvidence(doc document, counts map[string]int) Evidence {
 	}
 	var visit func(component)
 	visit = func(c component) {
-		if c.Type == "application" {
+		if c.Type == "application" && len(c.TLSProperties) != 0 {
 			endpoint := Endpoint{
 				Ref: c.Ref, Name: sanitize.LogParamLimit(c.Name, 1024),
 				TLS13AcceptedGroups: []string{}, TLS12AcceptedGroups: []string{},

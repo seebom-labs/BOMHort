@@ -242,46 +242,8 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 		return nil, Evidence{}, fmt.Errorf("not a CycloneDX document (bomFormat=%q)", doc.BomFormat)
 	}
 
-	refCounts := make(map[string]int)
-	refNames := make(map[string]string)
-	var countRefs func(component)
-	countRefs = func(c component) {
-		if c.Ref != "" {
-			refCounts[c.Ref]++
-			refNames[c.Ref] = c.Name
-		}
-		for _, child := range c.Components {
-			countRefs(child)
-		}
-	}
-	if doc.Metadata.Component != nil {
-		countRefs(*doc.Metadata.Component)
-	}
-	for _, c := range doc.Components {
-		countRefs(c)
-	}
-
-	usedBy := make(map[string][]string)
-	usedBySeen := make(map[string]map[string]bool)
-	for _, dep := range doc.Dependencies {
-		if dep.Ref == "" || refCounts[dep.Ref] > 1 {
-			continue
-		}
-		for _, ref := range dep.DependsOn {
-			if ref != "" && refCounts[ref] <= 1 {
-				if usedBySeen[ref] == nil {
-					usedBySeen[ref] = make(map[string]bool)
-				}
-				if usedBySeen[ref][dep.Ref] {
-					continue
-				}
-				usedBySeen[ref][dep.Ref] = true
-				usedBy[ref] = append(usedBy[ref], dep.Ref)
-			}
-		}
-	}
-
 	var assets []Asset
+	var endpointRefs map[string]bool
 	var visit func(component)
 	visit = func(c component) {
 		if c.Type == "cryptographic-asset" {
@@ -292,10 +254,12 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 			if asset.Properties.AssetType == "certificate" {
 				asset.CertificateEvidence = extractCertificateEvidence(c.TLSProperties, asset.Properties.Certificate)
 			}
-			if c.Ref != "" {
-				asset.UsedByRefs = usedBy[c.Ref]
-			}
 			assets = append(assets, asset)
+		} else if c.Type == "application" && len(c.TLSProperties) != 0 && c.Ref != "" {
+			if endpointRefs == nil {
+				endpointRefs = make(map[string]bool)
+			}
+			endpointRefs[c.Ref] = true
 		}
 		for _, child := range c.Components {
 			visit(child)
@@ -307,6 +271,26 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 	for _, c := range doc.Components {
 		visit(c)
 	}
+	refCounts := make(map[string]int)
+	refNames := make(map[string]string)
+	if len(assets) != 0 || len(endpointRefs) != 0 {
+		var countRefs func(component)
+		countRefs = func(c component) {
+			if c.Ref != "" {
+				refCounts[c.Ref]++
+				refNames[c.Ref] = c.Name
+			}
+			for _, child := range c.Components {
+				countRefs(child)
+			}
+		}
+		if doc.Metadata.Component != nil {
+			countRefs(*doc.Metadata.Component)
+		}
+		for _, c := range doc.Components {
+			countRefs(c)
+		}
+	}
 	byRef := make(map[string][]int)
 	type reference struct {
 		index  int
@@ -317,8 +301,22 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 		if asset.Ref != "" {
 			byRef[asset.Ref] = append(byRef[asset.Ref], i)
 		}
-		for _, source := range asset.UsedByRefs {
-			seen[reference{i, source}] = true
+	}
+	for _, dep := range doc.Dependencies {
+		if dep.Ref == "" || refCounts[dep.Ref] > 1 {
+			continue
+		}
+		for _, ref := range dep.DependsOn {
+			if ref == "" || refCounts[ref] > 1 {
+				continue
+			}
+			for _, i := range byRef[ref] {
+				key := reference{i, dep.Ref}
+				if !seen[key] {
+					assets[i].UsedByRefs = append(assets[i].UsedByRefs, dep.Ref)
+					seen[key] = true
+				}
+			}
 		}
 	}
 	// Crypto properties can refer to algorithms without a dependency edge.
@@ -399,7 +397,7 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 			}
 		}
 	}
-	return assets, extractEvidence(doc, refCounts), nil
+	return assets, extractEvidence(doc, refCounts, endpointRefs), nil
 }
 
 func appendRelatedCryptographicAssetRefs(refs []string, related []RelatedCryptographicAsset) []string {

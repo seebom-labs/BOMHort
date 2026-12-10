@@ -94,9 +94,35 @@ func TestEndpointDependencyStatuses(t *testing.T) {
 	if err != nil || len(evidence.Endpoints) != 5 {
 		t.Fatalf("evidence: %+v %v", evidence, err)
 	}
+
 	for i, want := range []string{"unreported", "complete", "complete", "incomplete", "incomplete"} {
 		if got := evidence.Endpoints[i].DependencyRefsStatus; got != want {
 			t.Errorf("endpoint %d status %q, want %q", i, got, want)
 		}
+	}
+}
+
+func TestNestedEndpointEvidenceWithoutCrypto(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","metadata":{"timestamp":"2026-01-02T03:04:05Z",
+	  "component":{"type":"application","components":[
+	    {"type":"application","bom-ref":"endpoint","properties":[{"name":"tls:default:gr\u006fup","value":"X25519"},{"name":"private","value":"secret"}]},
+	    {"type":"application","properties":[{"name":"tls:default:group","value":"P-256"}]}]}},
+	  "components":[{"type":"library","bom-ref":"valid"},{"type":"library","bom-ref":"dup"},{"type":"library","bom-ref":"dup"}],
+	  "dependencies":[{"ref":"endpoint","dependsOn":["valid","dup","missing"]},{"ref":"endpoint"}]}`
+	assets, evidence, err := ExtractDocument(strings.NewReader(input))
+	if err != nil || len(assets) != 0 || evidence.Source == nil || len(evidence.Endpoints) != 2 {
+		t.Fatalf("assets %+v evidence %+v err %v", assets, evidence, err)
+	}
+	e := evidence.Endpoints[0]
+	if e.DefaultProbe.Group != "X25519" || e.DependencyRefsStatus != "incomplete" ||
+		len(e.DependencyRefs) != 1 || e.DependencyRefs[0] != "valid" {
+		t.Fatalf("endpoint %+v", e)
+	}
+	if e = evidence.Endpoints[1]; !e.AmbiguousRef || e.DependencyRefsStatus != "incomplete" || e.DefaultProbe.Group != "P-256" {
+		t.Fatalf("endpoint without ref %+v", e)
+	}
+	raw, err := json.Marshal(evidence)
+	if err != nil || strings.Contains(string(raw), "secret") {
+		t.Fatalf("unsafe evidence: %s (%v)", raw, err)
 	}
 }
