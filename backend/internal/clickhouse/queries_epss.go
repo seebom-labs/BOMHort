@@ -16,7 +16,7 @@ import (
 // Only the newest stored day is current. A day is written as one INSERT,
 // so readers never see half a day as the newest one.
 const currentEPSSScores = `(
-	SELECT cve_id, epss_score, epss_percentile, score_date
+	SELECT cve_id, epss_score, epss_percentile, score_date, model_version
 	FROM epss_scores FINAL
 	WHERE score_date = (SELECT max(score_date) FROM epss_scores)
 )`
@@ -78,11 +78,109 @@ func (c *Client) PruneEPSSScores(ctx context.Context, keepFrom time.Time) error 
 	return nil
 }
 
+// RecordEPSSSync stores the outcome of one sync. epss_sync_status keeps the
+// newest attempt per outcome.
+func (c *Client) RecordEPSSSync(ctx context.Context, a epss.Attempt) error {
+	batch, err := c.Conn.PrepareBatch(ctx,
+		`INSERT INTO epss_sync_status (source, status, last_attempt_at, last_error)`)
+	if err != nil {
+		return fmt.Errorf("failed to prepare epss_sync_status batch: %w", err)
+	}
+	if err := batch.Append(epss.Source, a.Status, a.At.UTC().Truncate(time.Second), a.Error); err != nil {
+		return fmt.Errorf("failed to append EPSS sync status: %w", err)
+	}
+	return batch.Send()
+}
+
+// storedEPSSDay describes the day served on findings.
+type storedEPSSDay struct {
+	Date         time.Time
+	ModelVersion string
+	Count        uint64
+}
+
+// QueryEPSSStatus reports whether EPSS scores are loaded, for
+// GET /api/v1/epss/status.
+func (c *Client) QueryEPSSStatus(ctx context.Context) (*dto.EPSSStatusResponse, error) {
+	rows, err := c.Conn.Query(ctx, `
+		SELECT status, last_attempt_at, last_error
+		FROM epss_sync_status FINAL
+		WHERE source = ?
+	`, epss.Source)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query EPSS sync status: %w", err)
+	}
+	defer rows.Close()
+	var attempts []epss.Attempt
+	for rows.Next() {
+		var a epss.Attempt
+		if err := rows.Scan(&a.Status, &a.At, &a.Error); err != nil {
+			return nil, fmt.Errorf("failed to scan EPSS sync status: %w", err)
+		}
+		attempts = append(attempts, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("EPSS sync status rows: %w", err)
+	}
+
+	var day storedEPSSDay
+	if err := c.Conn.QueryRow(ctx, `
+		SELECT count(), any(score_date), any(model_version)
+		FROM `+currentEPSSScores+`
+	`).Scan(&day.Count, &day.Date, &day.ModelVersion); err != nil {
+		return nil, fmt.Errorf("failed to query stored EPSS day: %w", err)
+	}
+	status := epssStatus(attempts, day)
+	return &status, nil
+}
+
+// epssStatus builds the status response from the newest attempt per
+// outcome and the stored day.
+func epssStatus(attempts []epss.Attempt, day storedEPSSDay) dto.EPSSStatusResponse {
+	var out dto.EPSSStatusResponse
+	if day.Count > 0 {
+		out.ScoreDate = day.Date.UTC().Format(time.DateOnly)
+		out.ModelVersion = day.ModelVersion
+		out.ScoreCount = day.Count
+	}
+	var last, success *epss.Attempt
+	for i := range attempts {
+		a := &attempts[i]
+		if last == nil || a.At.After(last.At) {
+			last = a
+		}
+		if (a.Status == epss.StatusLoaded || a.Status == epss.StatusUnchanged) &&
+			(success == nil || a.At.After(success.At)) {
+			success = a
+		}
+	}
+	if last != nil {
+		out.LastResult = last.Status
+		out.LastAttemptAt = last.At.UTC().Format(time.RFC3339)
+		out.LastError = last.Error // only a failure has one
+	}
+	if success != nil {
+		out.LastSuccessAt = success.At.UTC().Format(time.RFC3339)
+	}
+	switch {
+	case last != nil && last.Status == epss.StatusSkipped:
+		out.State = "disabled"
+	case last != nil && last.Status == epss.StatusFailed:
+		out.State = "sync_failed"
+	case day.Count == 0:
+		out.State = "missing"
+	default:
+		out.State = "ok"
+	}
+	return out
+}
+
 // epssScore is the current EPSS score of one CVE.
 type epssScore struct {
-	Score      float32
-	Percentile float32
-	Date       string
+	Score        float32
+	Percentile   float32
+	Date         string
+	ModelVersion string
 }
 
 // QueryEPSSScores returns the current EPSS score of each of ids (CVE ids;
@@ -93,7 +191,7 @@ func (c *Client) QueryEPSSScores(ctx context.Context, ids []string) (map[string]
 		return out, nil
 	}
 	rows, err := c.Conn.Query(ctx, `
-		SELECT cve_id, epss_score, epss_percentile, score_date
+		SELECT cve_id, epss_score, epss_percentile, score_date, model_version
 		FROM `+currentEPSSScores+`
 		WHERE cve_id IN (?)
 	`, ids)
@@ -105,7 +203,7 @@ func (c *Client) QueryEPSSScores(ctx context.Context, ids []string) (map[string]
 		var cve string
 		var s epssScore
 		var d time.Time
-		if err := rows.Scan(&cve, &s.Score, &s.Percentile, &d); err != nil {
+		if err := rows.Scan(&cve, &s.Score, &s.Percentile, &d, &s.ModelVersion); err != nil {
 			return nil, fmt.Errorf("failed to scan EPSS score: %w", err)
 		}
 		s.Date = d.UTC().Format(time.DateOnly)
@@ -121,7 +219,7 @@ func (c *Client) QueryEPSSScores(ctx context.Context, ids []string) (map[string]
 func attachEPSS(items []dto.VulnerabilityListItem, scores map[string]epssScore) {
 	for i := range items {
 		it := &items[i]
-		it.EPSSScore, it.EPSSPercentile, it.EPSSDate = nil, nil, ""
+		it.EPSSScore, it.EPSSPercentile, it.EPSSDate, it.EPSSModelVersion = nil, nil, "", ""
 		var best *epssScore
 		for _, id := range append([]string{it.VulnID}, it.Aliases...) {
 			cve, ok := exploit.NormalizeCVE(id)
@@ -136,7 +234,7 @@ func attachEPSS(items []dto.VulnerabilityListItem, scores map[string]epssScore) 
 			continue
 		}
 		score, pct := best.Score, best.Percentile
-		it.EPSSScore, it.EPSSPercentile, it.EPSSDate = &score, &pct, best.Date
+		it.EPSSScore, it.EPSSPercentile, it.EPSSDate, it.EPSSModelVersion = &score, &pct, best.Date, best.ModelVersion
 	}
 }
 

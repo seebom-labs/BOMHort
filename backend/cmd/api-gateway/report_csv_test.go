@@ -75,6 +75,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			KEVListed: true, KEVDateAdded: "2024-12-18", KEVDueDate: "2025-01-08",
 			KEVRansomware: true, KEVSources: []string{"cisa"},
 			EPSSScore: f32(0.00042), EPSSPercentile: f32(0.11), EPSSDate: "2026-12-09",
+			EPSSModelVersion: "v2026.06.15",
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
 		{
@@ -122,7 +123,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"Example Org Security Team",
 		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1",
 		"overdue", "2026-05-29", "-3",
-		"0.00042", "0.11", "2026-12-09",
+		"0.00042", "0.11", "2026-12-09", "v2026.06.15",
 		"true", "2024-12-18", "2025-01-08", "true", "cisa"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)
@@ -133,7 +134,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 	}
 	// No EPSS score: empty cells, not "0", so "unscored" stays apart from 0.
 	epss := slices.Index(vulnerabilityCSVHeader, "epss_score")
-	if cells := records[2][epss : epss+3]; strings.Join(cells, "") != "" {
+	if cells := records[2][epss : epss+4]; strings.Join(cells, "") != "" {
 		t.Errorf("row 2 EPSS cells = %v", cells)
 	}
 	// Unknown numeric score with vector/version present: score cell is empty, not "0.0".
