@@ -51,8 +51,16 @@ spec:
                     name: {{ .Release.Name }}-config
                 - secretRef:
                     name: {{ .Release.Name }}-secret
-              {{- if .Values.s3.credentialsSecret.enabled }}
+              {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled }}
               env:
+                {{- if .Values.clickhouse.userPasswordSecret.enabled }}
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.clickhouse.userPasswordSecret.secretName }}
+                      key: {{ .Values.clickhouse.userPasswordSecret.key }}
+                {{- end }}
+                {{- if .Values.s3.credentialsSecret.enabled }}
                 - name: S3_ACCESS_KEY
                   valueFrom:
                     secretKeyRef:
@@ -63,6 +71,7 @@ spec:
                     secretKeyRef:
                       name: {{ .Values.s3.credentialsSecret.secretName }}
                       key: {{ .Values.s3.credentialsSecret.secretKeyKey }}
+                {{- end }}
               {{- end }}
               resources:
                 {{- toYaml .Values.ingestionWatcher.resources | nindent 16 }}

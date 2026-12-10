@@ -65,7 +65,14 @@ spec:
                   fieldPath: metadata.namespace
           {{- $exceptionsEnv := include "bomhort.licenseExceptions.env" . }}
           {{- $privateVulnsEnv := include "bomhort.privateVulnerabilities.env" . }}
-          {{- if or .Values.s3.credentialsSecret.enabled $exceptionsEnv $privateVulnsEnv }}
+          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled $exceptionsEnv $privateVulnsEnv }}
+          {{- if .Values.clickhouse.userPasswordSecret.enabled }}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.clickhouse.userPasswordSecret.secretName }}
+                  key: {{ .Values.clickhouse.userPasswordSecret.key }}
+          {{- end }}
           {{- if .Values.s3.credentialsSecret.enabled }}
             - name: S3_ACCESS_KEY
               valueFrom:
