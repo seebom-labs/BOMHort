@@ -13,6 +13,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
 	"github.com/seebom-labs/bomhort/backend/internal/apikey"
+	"github.com/seebom-labs/bomhort/backend/internal/epss"
 	"github.com/seebom-labs/bomhort/backend/internal/exploit"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
 	"github.com/seebom-labs/bomhort/backend/internal/kev"
@@ -138,6 +139,12 @@ type Config struct {
 	// or file:// for air-gapped mirrors).
 	SkipKEV    bool
 	KEVFeedURL string
+
+	// EPSS scores (cve-refresher, #64). SkipEPSS turns the daily download
+	// off; EPSSFeedURL is the gzip-compressed CSV (EPSS_FEED_URL, default
+	// the newest upstream day; https:// or file://).
+	SkipEPSS    bool
+	EPSSFeedURL string
 
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
@@ -411,6 +418,14 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.KEVFeedURL = kevURL
+
+	cfg.SkipEPSS = getEnvBool("SKIP_EPSS", false)
+	cfg.EPSSFeedURL = strings.TrimSpace(getEnv("EPSS_FEED_URL", epss.DefaultURL))
+	if !strings.HasPrefix(cfg.EPSSFeedURL, "https://") && !strings.HasPrefix(cfg.EPSSFeedURL, "file://") {
+		// Plain http:// is refused: a feed rewritten in transit would
+		// reorder every finding listing sorted by EPSS.
+		return nil, fmt.Errorf("invalid EPSS_FEED_URL (want an https:// or file:// URL)")
+	}
 
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:
