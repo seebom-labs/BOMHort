@@ -132,13 +132,9 @@ func decodeTEIValue(p *ParsedTEI) error {
 			return nil
 		}
 
-		// If value already starts with pkg: (or percent-encoded pkg%3A), accept directly
-		val := p.RawValue
-		if unescaped, uErr := url.QueryUnescape(val); uErr == nil && strings.HasPrefix(unescaped, "pkg:") {
-			val = unescaped
-		}
-		if strings.HasPrefix(val, "pkg:") {
-			p.PURL = val
+		// Accept raw "pkg:..." or percent-encoded "pkg%3A..." PURLs directly.
+		if cleaned := CleanPURL(p.RawValue); strings.HasPrefix(cleaned, "pkg:") {
+			p.PURL = cleaned
 			return nil
 		}
 
@@ -158,10 +154,16 @@ func decodeTEIValue(p *ParsedTEI) error {
 	}
 }
 
-// CleanPURL trims whitespace and optional percent-encoding from a PURL string.
+// CleanPURL trims whitespace and decodes a percent-encoded PURL string (such as
+// "pkg%3A...") without treating '+' as a space. Strings that already start
+// with "pkg:" are returned trimmed as-is so internal encodings like "%40" are
+// not double-unescaped.
 func CleanPURL(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if unescaped, err := url.QueryUnescape(raw); err == nil && strings.HasPrefix(unescaped, "pkg:") {
+	if strings.HasPrefix(raw, "pkg:") {
+		return raw
+	}
+	if unescaped, err := url.PathUnescape(raw); err == nil && strings.HasPrefix(unescaped, "pkg:") {
 		return unescaped
 	}
 	return raw
