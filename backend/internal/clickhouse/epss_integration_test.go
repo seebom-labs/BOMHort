@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/epss"
+	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
 func TestEPSSScoresSeeded(t *testing.T) {
@@ -46,14 +47,15 @@ func TestEPSSScoresSeeded(t *testing.T) {
 		t.Fatalf("latest day = %v, want %v", latest, base)
 	}
 
-	check := func(where string, score, pct *float32, date string) {
+	check := func(where string, it dto.VulnerabilityListItem) {
 		t.Helper()
-		if score == nil || pct == nil {
+		if it.EPSSScore == nil || it.EPSSPercentile == nil {
 			t.Errorf("%s: no EPSS score, want the newest day's 0.25 / 0.75", where)
 			return
 		}
-		if *score != 0.25 || *pct != 0.75 || date != base.Format(time.DateOnly) {
-			t.Errorf("%s: epss %v / %v on %q, want the newest day's 0.25 / 0.75", where, *score, *pct, date)
+		if *it.EPSSScore != 0.25 || *it.EPSSPercentile != 0.75 || it.EPSSDate != base.Format(time.DateOnly) || it.EPSSModelVersion != "fx-new" {
+			t.Errorf("%s: epss %v / %v on %q by %q, want the newest day's 0.25 / 0.75 by fx-new",
+				where, *it.EPSSScore, *it.EPSSPercentile, it.EPSSDate, it.EPSSModelVersion)
 		}
 	}
 	vulns, err := c.QuerySBOMVulnerabilitiesWithOptions(ctx, f.sbomID, "", "", "", VulnListOptions{Sort: "epss_score"})
@@ -63,7 +65,7 @@ func TestEPSSScoresSeeded(t *testing.T) {
 	if len(vulns) != 1 {
 		t.Fatalf("sbom listing: %+v", vulns)
 	}
-	check("sbom listing", vulns[0].EPSSScore, vulns[0].EPSSPercentile, vulns[0].EPSSDate)
+	check("sbom listing", vulns[0])
 
 	project, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, f.project, "", VulnListOptions{Sort: "epss_score"})
 	if err != nil {
@@ -72,7 +74,7 @@ func TestEPSSScoresSeeded(t *testing.T) {
 	if len(project) != 1 {
 		t.Fatalf("project listing: %+v", project)
 	}
-	check("project listing", project[0].EPSSScore, project[0].EPSSPercentile, project[0].EPSSDate)
+	check("project listing", project[0])
 
 	page, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, Sort: "epss_score"})
 	if err != nil {
@@ -81,7 +83,7 @@ func TestEPSSScoresSeeded(t *testing.T) {
 	if page.Total != 1 || len(page.Data) != 1 {
 		t.Fatalf("listing sorted by epss: total %d, %+v", page.Total, page.Data)
 	}
-	check("instance listing", page.Data[0].EPSSScore, page.Data[0].EPSSPercentile, page.Data[0].EPSSDate)
+	check("instance listing", page.Data[0])
 
 	cur, err := c.StreamVulnerabilities(ctx, "", VulnFilter{Projects: []string{f.project}, Sort: "epss_score"})
 	if err != nil {
@@ -91,8 +93,7 @@ func TestEPSSScoresSeeded(t *testing.T) {
 	if !cur.Next() {
 		t.Fatalf("stream empty: %v", cur.Err())
 	}
-	it := cur.Item()
-	check("export stream", it.EPSSScore, it.EPSSPercentile, it.EPSSDate)
+	check("export stream", cur.Item())
 
 	// 30 days kept counted from the newest day: the 35-day-old one goes.
 	if err := c.PruneEPSSScores(ctx, base.AddDate(0, 0, -(epss.KeepDays-1))); err != nil {
@@ -104,5 +105,46 @@ func TestEPSSScoresSeeded(t *testing.T) {
 	}
 	if left != 1 {
 		t.Errorf("%d rows left for %s after pruning, want only the newest day", left, f.cveID)
+	}
+}
+
+// Sync outcomes recorded in epss_sync_status come back from
+// QueryEPSSStatus, the newest attempt deciding the state.
+func TestEPSSSyncStatusSeeded(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+
+	// Attempts far in the future so they are the newest ones even next to
+	// real refresher runs, and are removed again afterwards.
+	base := time.Date(2090, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(rand.Intn(1_000_000)) * time.Minute)
+	t.Cleanup(func() {
+		_ = c.Conn.Exec(ctx, "ALTER TABLE epss_sync_status DELETE WHERE last_attempt_at >= ? SETTINGS mutations_sync = 1", base)
+	})
+
+	if err := c.RecordEPSSSync(ctx, epss.Attempt{Status: epss.StatusLoaded, At: base}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RecordEPSSSync(ctx, epss.Attempt{Status: epss.StatusFailed, At: base.Add(time.Hour), Error: "fetch: index download: HTTP 503"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := c.QueryEPSSStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != "sync_failed" || st.LastResult != epss.StatusFailed || st.LastError != "fetch: index download: HTTP 503" ||
+		st.LastAttemptAt != base.Add(time.Hour).Format(time.RFC3339) || st.LastSuccessAt != base.Format(time.RFC3339) {
+		t.Errorf("status after a failure = %+v", st)
+	}
+
+	// The next success clears the error; the older failure stays history.
+	if err := c.RecordEPSSSync(ctx, epss.Attempt{Status: epss.StatusUnchanged, At: base.Add(2 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	st, err = c.QueryEPSSStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastResult != epss.StatusUnchanged || st.LastError != "" || st.LastSuccessAt != base.Add(2*time.Hour).Format(time.RFC3339) {
+		t.Errorf("status after recovering = %+v", st)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,27 @@ type fakeStore struct {
 	insertErr error
 	inserted  []*Snapshot
 	prunedTo  []time.Time
+	recordErr error
+	attempts  []Attempt
+}
+
+var now = time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC)
+
+func (f *fakeStore) RecordEPSSSync(_ context.Context, a Attempt) error {
+	f.attempts = append(f.attempts, a)
+	return f.recordErr
+}
+
+// lastAttempt is the single recorded outcome of a sync.
+func (f *fakeStore) lastAttempt(t *testing.T) Attempt {
+	t.Helper()
+	if len(f.attempts) != 1 {
+		t.Fatalf("recorded %d attempts, want 1: %+v", len(f.attempts), f.attempts)
+	}
+	if !f.attempts[0].At.Equal(now) {
+		t.Errorf("attempt at %v, want %v", f.attempts[0].At, now)
+	}
+	return f.attempts[0]
 }
 
 func (f *fakeStore) LatestEPSSDate(context.Context) (time.Time, error) {
@@ -48,7 +71,7 @@ func day(s string) time.Time {
 
 func TestSyncStoresANewDayAndPrunesOldOnes(t *testing.T) {
 	store := &fakeStore{latest: day("2026-12-08")}
-	res, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x")
+	res, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,11 +85,14 @@ func TestSyncStoresANewDayAndPrunesOldOnes(t *testing.T) {
 	if len(store.prunedTo) != 1 || !store.prunedTo[0].Equal(day("2026-11-10")) {
 		t.Errorf("pruned before %v, want 2026-11-10", store.prunedTo)
 	}
+	if a := store.lastAttempt(t); a.Status != StatusLoaded || a.Error != "" {
+		t.Errorf("attempt = %+v, want loaded", a)
+	}
 }
 
 func TestSyncFirstRun(t *testing.T) {
 	store := &fakeStore{}
-	if _, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x"); err != nil {
+	if _, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x", now); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.inserted) != 1 {
@@ -79,12 +105,15 @@ func TestSyncFirstRun(t *testing.T) {
 func TestSyncSkipsADayThatIsNotNewer(t *testing.T) {
 	for _, latest := range []string{"2026-12-09", "2026-12-10"} {
 		store := &fakeStore{latest: day(latest)}
-		res, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x")
+		res, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x", now)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !res.Skipped || len(store.inserted) != 0 || len(store.prunedTo) != 0 {
 			t.Errorf("stored %s: result %+v, inserted %d, pruned %d", latest, res, len(store.inserted), len(store.prunedTo))
+		}
+		if a := store.lastAttempt(t); a.Status != StatusUnchanged {
+			t.Errorf("stored %s: attempt = %+v, want unchanged", latest, a)
 		}
 	}
 }
@@ -101,11 +130,57 @@ func TestSyncFailuresKeepTheStoredDays(t *testing.T) {
 		"insert":   {&fakeStore{insertErr: boom}, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n")},
 	}
 	for name, c := range cases {
-		if _, err := Sync(context.Background(), c.store, c.fetch, "https://x"); err == nil {
+		if _, err := Sync(context.Background(), c.store, c.fetch, "https://x", now); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 		if len(c.store.inserted) != 0 || len(c.store.prunedTo) != 0 {
 			t.Errorf("%s: store changed (inserted %d, pruned %d)", name, len(c.store.inserted), len(c.store.prunedTo))
 		}
+		if a := c.store.lastAttempt(t); a.Status != StatusFailed || a.Error == "" {
+			t.Errorf("%s: attempt = %+v, want failed with an error", name, a)
+		}
+	}
+}
+
+// A failed download is recorded without the feed URL, which may carry a
+// mirror's credentials.
+func TestSyncRecordsAFailureWithoutTheURL(t *testing.T) {
+	const feed = "https://user:secret@mirror.example/epss.csv.gz?token=secret"
+	store := &fakeStore{}
+	fetch := func(context.Context, string) (io.ReadCloser, error) {
+		return nil, &url.Error{Op: "Get", URL: feed, Err: errors.New("dial tcp: connection refused")}
+	}
+	if _, err := Sync(context.Background(), store, fetch, feed, now); err == nil {
+		t.Fatal("no error")
+	}
+	a := store.lastAttempt(t)
+	if strings.Contains(a.Error, "secret") || a.Error != "fetch: Get: dial tcp: connection refused" {
+		t.Errorf("error = %q", a.Error)
+	}
+	if long := SafeError(errors.New(strings.Repeat("x", 2*maxErrorRunes))); len([]rune(long)) != maxErrorRunes {
+		t.Errorf("error of %d runes not capped", len([]rune(long)))
+	}
+}
+
+// A sync whose outcome cannot be recorded reports that, along with its own
+// error.
+func TestSyncReportsARecordFailure(t *testing.T) {
+	store := &fakeStore{recordErr: errors.New("clickhouse down")}
+	_, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x", now)
+	if err == nil || !strings.Contains(err.Error(), "record sync: clickhouse down") {
+		t.Errorf("err = %v", err)
+	}
+	if len(store.inserted) != 1 {
+		t.Errorf("day not stored")
+	}
+}
+
+func TestRecordSkipped(t *testing.T) {
+	store := &fakeStore{}
+	if err := RecordSkipped(context.Background(), store, now); err != nil {
+		t.Fatal(err)
+	}
+	if a := store.lastAttempt(t); a.Status != StatusSkipped {
+		t.Errorf("attempt = %+v, want skipped", a)
 	}
 }

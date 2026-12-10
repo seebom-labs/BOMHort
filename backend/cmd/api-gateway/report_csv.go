@@ -54,7 +54,7 @@ var vulnerabilityCSVHeader = []string{
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
 	"sla_status", "due_date", "days_remaining",
-	"epss_score", "epss_percentile", "epss_date",
+	"epss_score", "epss_percentile", "epss_date", "epss_model_version",
 }
 
 // daysRemainingColumn is exempt from csvSafe: a negative number of days
@@ -88,7 +88,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
 		v.SLAStatus, v.DueDate, daysRemaining,
-		epssScore, epssPercentile, v.EPSSDate,
+		epssScore, epssPercentile, v.EPSSDate, v.EPSSModelVersion,
 	}
 	for i := range rec {
 		if i == daysRemainingColumn {
