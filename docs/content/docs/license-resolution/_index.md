@@ -250,8 +250,9 @@ it off, and which test pins it.
   `X-RateLimit-Remaining: 0` / `Retry-After`, the resolver returns an error
   instead of a result. The worker stops processing that SBOM before any
   registry resolver runs and parks the job (`ingestion_queue.retry_after`,
-  `error_message = github rate limit …`) until the reset time GitHub reports
-  (`X-RateLimit-Reset`, else `Retry-After`, else one hour). Nothing is cached
+  `error_message = github rate limit …`) until the time GitHub reports:
+  `Retry-After`, or `X-RateLimit-Reset` when there is no `Retry-After` or the
+  quota is exhausted and resets later, else one hour. Nothing is cached
   for the package, the worker does not sleep, and the remaining jobs in the
   queue keep flowing. Only a rate limit is treated this way — a plain `403`
   or `404` is still a negative answer (D13).
