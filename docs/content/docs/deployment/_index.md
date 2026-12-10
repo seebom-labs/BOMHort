@@ -48,6 +48,274 @@ Leave `image.tag` unset: the chart then uses its own `appVersion`, so chart and 
 
 BOMHort supports multiple SBOM ingestion methods. **S3 bucket ingestion** is the default and recommended approach — it requires no PVCs, no volume scheduling, and scales to any number of SBOMs.
 
+CycloneDX JSON files can include CBOM cryptographic assets alongside software
+components. Newly ingested documents expose those assets through the
+[crypto document endpoint](/docs/api-reference/#get-apiv1sbomsidcrypto).
+Existing documents are not automatically reprocessed: an uninspected document
+is not evidence that cryptography is absent. Original document storage preserves
+the input bytes, including any key material the producer included; protect that
+storage accordingly.
+
+### Cryptographic library catalogue
+
+The API gateway includes an explicit catalogue of known PURL identities; it
+matches SBOM packages without needing a CBOM. To replace it, set
+`CRYPTO_LIBRARIES_FILE` to a JSON file or set Helm
+`cryptoLibraries.existingConfigMap` to a ConfigMap with a
+`crypto-libraries.json` key. The gateway loads this file at startup; restart
+the gateway after changing it. An explicitly configured missing or invalid
+file prevents startup rather than silently reverting to defaults.
+Docker Compose does not pass this variable or mount a catalogue by default;
+use the override below to provide both.
+The default catalogue includes `pkg:golang/stdlib`, but a Go standard-library
+version alone does not establish post-quantum capability, configuration or
+runtime use, so it remains `unknown` without separate evidence.
+
+The file is an array of entries, for example:
+
+```json
+[
+  {"match":"pkg:cargo/example", "name":"Example library",
+   "provides":["cryptography"], "pqc_from":"2.0.0",
+   "pqc_source":"operator-reviewed vendor documentation"}
+]
+```
+
+`match` is an exact, lowercase, versionless PURL identity, not a wildcard or
+substring. Add separate entries for distribution-specific package names and
+namespaces. A PQC threshold must have a reviewed source. The shipped
+`pkg:conan/openssl` entry uses 3.5.0 because the
+[OpenSSL 3.5 release](https://mirror.openssl-library.org/post/2025-04-08-openssl-35-final-release/)
+announces ML-KEM, ML-DSA and SLH-DSA support. The Bouncy Castle
+`bcprov-jdk18on` and `bcprov-jdk15to18` entries use version 1.79; see the
+[catalogue details](/docs/api-reference/#get-apiv1cryptolibraries). Other entries
+have no threshold.
+Thresholds are compared conservatively against
+matching package and PURL versions; missing, different or unparseable versions,
+and distribution packages with possible backports, remain unknown. A threshold
+is evidence about upstream release features, not that a specific build has
+enabled them or that an application actually uses PQC. Results and scoped VEX-aware vulnerability counts are available via
+the library endpoint and project/fleet UI.
+
+### Crypto policy
+
+Two **review-only examples**, not complete compliance profiles, are available
+under `examples/crypto-policy/`. They are not enabled automatically:
+
+- `nist-131a-review.json` warns on an asset named exactly `RSA` with a numeric
+  parameter-set identifier below 2048. [NIST SP 800-131A Rev. 2](https://nvlpubs.nist.gov/nistpubs/specialpublications/nist.sp.800-131ar2.pdf)
+  specifies a 2048-bit RSA modulus minimum for signature generation, while
+  legacy verification has different treatment. A CBOM parameter identifier
+  is not necessarily a modulus size and the rule does not establish usage.
+- `bsi-tls-review.json` warns on declarations of TLS 1.0 or 1.1. The
+  [BSI TR-02102-2 guideline](https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Publikationen/TechnischeRichtlinien/TR02102/BSI-TR-02102-2.pdf?__blob=publicationFile&v=8)
+  does not recommend those protocol versions.
+
+These are narrow illustrations, not NIST or BSI compliance assessments.
+Names and versions are matched exactly, missing metadata remains unknown,
+and declarations alone do not prove configuration or runtime use. Review
+the current standards and your own requirements before deploying a policy.
+
+The API gateway can evaluate operator-owned rules against declared assets.
+There is no default approval policy. Supply a JSON document at
+`CRYPTO_POLICY_FILE` (default `/data/config/crypto-policy.json`) or set
+`CRYPTO_POLICY_SOURCE` to an HTTPS URL or an `s3://bucket/key` object. HTTPS
+bearer credentials can be supplied through `CRYPTO_POLICY_SOURCE_TOKEN`;
+the S3 bucket must be configured in `S3_BUCKETS`. The gateway re-reads the
+document every `CRYPTO_POLICY_REFRESH_INTERVAL` (default `60s`, `0` disables
+polling). A transient source error keeps the last good policy; an invalid
+update is reported rather than silently evaluated as the old policy.
+Missing local policy means no policy, not approval.
+HTTPS rule sources cannot redirect to HTTP, and bearer credentials are
+stripped from cross-origin redirects.
+
+Docker Compose forwards the `CRYPTO_POLICY_*` and `CRYPTO_LIBRARIES_FILE`
+variables from `.env` and mounts `./crypto-config` read-only at `/data/crypto`.
+Place optional `crypto-policy.json` there; `CRYPTO_LIBRARIES_FILE` is empty by default,
+which uses the built-in catalogue, and can point to `/data/crypto/crypto-libraries.json`.
+For a remote policy, set `CRYPTO_POLICY_SOURCE` and, if needed,
+`CRYPTO_POLICY_SOURCE_TOKEN` and `CRYPTO_POLICY_REFRESH_INTERVAL` in `.env`.
+Avoid committing bearer tokens; use Compose environment interpolation or a
+secret-management mechanism.
+Mounting the directory lets local policy updates be observed; catalogue changes
+still require a gateway restart.
+
+With Helm, enable `cryptoPolicy` and specify exactly one of
+`existingConfigMap` (whose `crypto-policy.json` key is mounted as a directory
+for live updates) or `source`. For HTTPS authentication set
+`tokenSecretName` and optionally `tokenSecretKey`. Do not put bearer tokens in
+the policy or source URL. Policy and exception reasons appear in the public
+read-only API, so they must not contain secrets.
+
+Example format only, **not a recommended cryptographic profile**:
+
+```json
+{
+  "rules": [
+    {"id": "retire-rsa", "asset_type": "algorithm", "name": "RSA-2048", "action": "allow", "sunset": "2030-01-01T00:00:00Z"},
+    {"id": "block-example-mode", "asset_type": "algorithm", "mode": "example-mode", "action": "deny"},
+    {"id": "old-protocol", "asset_type": "protocol", "protocol_type": "tls", "version": "1.0", "action": "deny"}
+  ],
+  "exceptions": [
+    {"rule_id": "retire-rsa", "project": "example", "cluster": "", "namespace": "", "sbom_id": "example-document-id",
+     "reason": "planned migration", "expires": "2030-03-01T00:00:00Z"}
+  ]
+}
+```
+
+Each rule requires a unique `id`, `asset_type`, `action` (`allow`, `deny`,
+`warning` or `deprecated`)
+and at least one exact, case-sensitive selector. The selectors are `name`,
+`primitive`, `parameter_set`, `curve`, `mode`, `protocol_type`, `version`,
+`parameter_set_below`, `version_below`, `material_type`, `min_size`, `max_size` and
+`expires_within_days`, `signature_algorithm`; algorithm, protocol, certificate and material
+selectors apply only to their corresponding types. Size bounds are inclusive
+and apply to declared material size in bits; missing size does not match.
+`parameter_set_below` compares a positive decimal numeric identifier strictly
+below the given threshold; it does not interpret named parameter sets or infer
+key sizes. `expires_within_days` matches certificates expiring at or before
+that many days from evaluation (including expired ones); invalid or absent
+expiry cannot match and is reported as unknown separately.
+`signature_algorithm` matches the exact name of the uniquely referenced
+algorithm asset in the same document, not a parsed or verified certificate.
+Missing or ambiguous references cannot match; older snapshots need reinspection
+before this selector can use resolved names.
+`version_below` compares dot-separated numeric protocol versions, treating
+trailing zero components as equal; missing, named or otherwise nonnumeric
+versions do not match.
+The optional RFC 3339 `sunset` makes an `allow` or `deprecated` rule a violation
+from that instant; deprecation without a sunset remains deprecated. Exceptions
+can apply to violations, warnings and deprecated findings. An exception requires
+a rule ID, exact project, non-empty reason and
+RFC 3339 expiry, and exact `cluster` and `namespace` fields (use `""` to match
+an empty dimension); optional `sbom_id` narrows it to a document. It applies only
+to that rule and stops at expiry. Multiple matching rules remain separate;
+an exception or allow does not erase another rule's violation. Certificate
+expiry is evaluated separately and cannot be exempted by these rules. An
+unmatched asset is unknown, not compliant.
+
+### Backfilling crypto assets
+
+After applying the crypto migration, stop all parsing workers and run exactly
+one worker with `parsing-worker -crypto-backfill` and the same ClickHouse,
+source and original-store configuration and mounts. In Docker Compose, use
+`docker compose stop parsing-worker` followed by
+`docker compose run --rm --no-deps parsing-worker -crypto-backfill`; restart
+the workers afterwards. Do not run multiple backfills or workers concurrently.
+
+The command scans previously uninspected CycloneDX documents in batches. It
+verifies captured originals by SHA-256; if necessary, it reads the source only
+when its saved SHA-256 matches or its S3 ETag still matches a conditional read.
+It logs progress and failed document IDs, continues after individual failures,
+and exits unsuccessfully if any failed. Fix the source access or integrity
+problem and rerun: completed documents are skipped. It does not modify
+vulnerabilities, licenses, or existing package rows. Consequently, older package
+rows may still contain assets that an older parser incorrectly counted as
+software. For each document with assets, the command compares asset references
+with current package identifiers and logs candidate matches and missing asset
+references, or reports a missing package row. Matches are not proof: duplicate
+or ambiguous references can identify software too, and assets without references
+cannot be checked this way. Even zero matches does not prove the row is clean.
+For matching references, it also compares the current package snapshot with a
+fresh parse of the verified source, checks affected license aggregates against
+stored decisions, and reports inconsistencies. A preliminary match does not
+repair findings or establish that a database mutation would be safe.
+The audit neither corrects package counts nor changes license or CVE findings.
+
+To re-extract previously inspected documents after an extractor update, run the
+same command with `-crypto-backfill -crypto-reinspect` while workers remain
+stopped. This checks every CycloneDX document again and writes a new snapshot
+only after source verification and successful extraction; a failed document
+keeps its previous snapshot. A retry in this mode scans all documents again.
+It still does not repair historical package, vulnerability or license rows.
+Run reinspection to populate newly added per-suite algorithm indicators on
+older crypto snapshots. Indicators show only references that resolve uniquely
+within that document; they do not prove negotiated runtime algorithms.
+Suite indicators are stored at extraction time and can be stale after an
+algorithm classification change; reinspection recomputes them. TLS probe
+classes, in contrast, are computed on read. Reinspection also populates the
+endpoint dependency completeness status; older snapshots without it are
+unknown, not evidence that no dependencies were reported.
+Reinspection also captures valid, uniquely reported X.509 serial numbers and
+SHA-256 fingerprints on certificate assets; older snapshots cannot recover
+these claims without the original source.
+Reinspection also populates newly supported TLS endpoint probe properties and
+document provenance. Existing snapshots without this metadata remain readable;
+absence of endpoint evidence is not a negative TLS finding. Apply pending
+database migrations before deploying the updated API and workers. Original
+scan JSON and PDF reports can disclose internal endpoint names; restrict
+access to their storage and to the API accordingly.
+
+### Repairing historical crypto assets counted as packages
+
+The separate `-crypto-repair` maintenance command repairs documents only when
+their source can be verified and their saved package identities, license
+decisions and dependency graph can be reconciled unambiguously. It preserves
+stored license decisions rather than applying today's policy, removes only
+findings for PURLs no longer belonging to software, updates dependency depths
+for retained software PURLs, and recalculates document quality from the source.
+Duplicate references, changed referenced software identities, ambiguous
+unreferenced package identities, ambiguous license decisions and unavailable
+originals are reported for manual review. Software components without a
+`bom-ref` are repairable when their name, version and PURL uniquely reconcile
+with the stored package row. Dangling dependency edges are ignored by the
+parser, as they are for new ingests; depths remain unknown where the available
+graph cannot establish a path.
+It does not create crypto snapshots; run the crypto backfill separately.
+
+**This is offline maintenance.** First take and verify a restorable ClickHouse
+backup. Stop the API gateway and every process or external client reading or
+writing these tables, including all workers, watchers, refreshers and other
+maintenance jobs; wait for outstanding ClickHouse mutations to finish. Keep them
+stopped for the entire repair and recovery. Start exactly one maintenance
+worker with the same source, original-store and database configuration and a
+private, durable, writable journal directory that survives process/container
+restarts. Use the same directory for all retries, and never run another repair
+against the database with a different journal directory.
+
+```sh
+parsing-worker -crypto-repair \
+  -crypto-repair-journal=/persistent/private/crypto-repair \
+  -crypto-repair-confirm=BACKUP_VERIFIED_AND_SERVICES_STOPPED
+```
+
+The confirmation is an operator assertion, not an automatic check of the
+backup or service state. The journal contains package and finding metadata;
+restrict access to it and retain the same database and directory. Before
+changing a document, the command synchronizes its checksummed recovery record.
+Each database mutation is repeatable and waits for replica completion. Large
+package and license arrays are staged in ClickHouse in batch inserts rather
+than embedded in mutation SQL. Staging rows are cleared after the document
+completes and are replayed from the journal after interruption. If the command
+fails or is interrupted, **do not restart the services**: rerun the
+same command against the same database and journal until the pending record
+has been replayed. A foreign or damaged journal is rejected; restore the
+backup or investigate before proceeding. A nonzero exit also lists documents
+that require investigation; those documents were not repaired. After the
+pending journal is cleared, address those errors and retry, or explicitly
+accept their remaining contamination before bringing services back.
+
+**Kubernetes:** pause GitOps/Helm reconciliation for the release and record the
+desired replica counts and CronJob suspend states. Scale the API gateway and
+parsing-worker deployments to zero, suspend the ingestion-watcher and
+cve-refresher CronJobs, and stop any other client or maintenance job that can
+read or write the affected tables. Wait for pods to terminate and ClickHouse
+mutations to finish. Create a one-off Kubernetes `Job` from the rendered
+parsing-worker pod template so it uses the same image, service account,
+environment, secrets, database and original-store mounts; set its args to the
+repair command above and mount a private persistent volume at the journal
+directory. Do not mount that journal from an ephemeral `emptyDir`. Wait for the
+Job to finish and inspect its logs and exit status; if it fails, leave services
+stopped and rerun the same Job configuration with the same database and
+persistent journal. Once repair and any required investigation are complete,
+remove the maintenance Job, restore the saved Helm values and CronJob states,
+and resume reconciliation.
+
+The legacy `dashboard_stats_mv` is an insert-time aggregate and ClickHouse
+mutations do not update it. It is not used by the BOMHort dashboard queries,
+but external consumers of that materialized view must not treat it as a
+corrected historical package count after repair.
+
 ### Option A: S3 Buckets (default, recommended)
 
 Ingest SBOMs directly from S3-compatible buckets (AWS S3, MinIO, GCS). The Ingestion Watcher streams object listings with pagination and the Parsing Workers fetch objects on-demand.

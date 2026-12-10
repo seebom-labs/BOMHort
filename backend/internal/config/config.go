@@ -148,7 +148,12 @@ type Config struct {
 	// ExceptionsRefreshInterval is how often the exceptions are re-read, so
 	// a ConfigMap edit or a new remote version takes effect without a
 	// restart. 0 disables polling.
-	ExceptionsRefreshInterval time.Duration
+	ExceptionsRefreshInterval   time.Duration
+	CryptoPolicyFile            string
+	CryptoPolicySource          string
+	CryptoPolicySourceToken     string
+	CryptoPolicyRefreshInterval string
+	CryptoLibrariesFile         string
 	// PrivateVulnerabilitiesFile is the path to private-vulnerabilities.json.
 	PrivateVulnerabilitiesFile string
 	// PrivateVulnerabilitiesSource replaces PrivateVulnerabilitiesFile with
@@ -308,6 +313,8 @@ func Load() (*Config, error) {
 		SBOMLimit:                  getEnvInt("SBOM_LIMIT", 0),
 		IgnorePrefix:               getEnv("SBOM_IGNORE_PREFIX", "_"),
 		ExceptionsFile:             getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
+		CryptoPolicyFile:           getEnv("CRYPTO_POLICY_FILE", "/data/config/crypto-policy.json"),
+		CryptoLibrariesFile:        getEnv("CRYPTO_LIBRARIES_FILE", ""),
 		PrivateVulnerabilitiesFile: getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
 		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
 		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
@@ -392,6 +399,10 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid EXCEPTIONS_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("EXCEPTIONS_REFRESH_INTERVAL"))
 	}
 	cfg.ExceptionsRefreshInterval = interval
+
+	cfg.CryptoPolicySource = strings.TrimSpace(getEnv("CRYPTO_POLICY_SOURCE", ""))
+	cfg.CryptoPolicySourceToken = getEnv("CRYPTO_POLICY_SOURCE_TOKEN", "")
+	cfg.CryptoPolicyRefreshInterval = getEnv("CRYPTO_POLICY_REFRESH_INTERVAL", "60s")
 
 	cfg.PrivateVulnerabilitiesSource = strings.TrimSpace(getEnv("PRIVATE_VULNERABILITIES_SOURCE", ""))
 	cfg.PrivateVulnerabilitiesSourceToken = getEnv("PRIVATE_VULNERABILITIES_SOURCE_TOKEN", "")

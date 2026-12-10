@@ -1,10 +1,11 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, SecurityContext } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, SecurityContext } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../../core/api.service';
 import { DashboardStats } from '../../core/api.models';
+import { CryptoSummary } from '../../core/crypto.models';
 import { SiteConfigService } from '../../core/site-config.service';
 import { DonutChartComponent, DonutSegment } from '../../shared/charts/donut-chart.component';
 import { HorizontalBarChartComponent, BarItem } from '../../shared/charts/horizontal-bar-chart.component';
@@ -72,6 +73,12 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
             <span class="kpi-value">{{ (stats.average_quality_score ?? 0) | number:'1.0-0' }}%</span>
             <span class="kpi-label">Avg Quality</span>
           </div>
+          <div class="kpi-card">
+            <span class="kpi-value">{{ certificateCount === null ? '—' : (certificateCount | number) }}</span>
+            <span class="kpi-label">Declared certificates expiring within 90 days (fleet-wide, includes expired)</span>
+            <small>Incomplete CBOMs and missing dates are not counted. <a routerLink="/cryptography">View details</a></small>
+            <small *ngIf="certificateError" role="alert">Certificate count unavailable.</small>
+          </div>
           @if ((stats.low_quality_sboms ?? 0) > 0) {
             <div class="kpi-card warn">
               <span class="kpi-value">{{ stats.low_quality_sboms | number }}</span>
@@ -79,6 +86,39 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
             </div>
           }
         </div>
+
+        <section class="crypto-overview" aria-labelledby="crypto-overview-title">
+          <div class="crypto-heading">
+            <div>
+              <h2 id="crypto-overview-title">Declared cryptography</h2>
+              <p>Assets in the latest product versions{{ cluster ? ' in the selected cluster' : ' across all clusters' }}. Counts describe declarations, not projects.</p>
+            </div>
+            <a routerLink="/cryptography">View inventory and coverage →</a>
+          </div>
+          @if (cryptoSummary) {
+            <div class="crypto-metrics">
+              <div class="crypto-metric vulnerable"><strong>{{ cryptoSummary.quantum_vulnerable | number }}</strong><span>Quantum-vulnerable public-key</span></div>
+              <div class="crypto-metric"><strong>{{ cryptoSummary.quantum_reduced | number }}</strong><span>Reduced quantum margin</span></div>
+              <div class="crypto-metric"><strong>{{ cryptoSummary.pqc | number }}</strong><span>Post-quantum</span></div>
+              <div class="crypto-metric"><strong>{{ cryptoSummary.hybrid | number }}</strong><span>Hybrid</span></div>
+              <div class="crypto-metric"><strong>{{ cryptoSummary.unknown | number }}</strong><span>Unknown or other</span></div>
+            </div>
+            <div class="crypto-primitives">
+              <h3>Declared algorithm primitives</h3>
+              <p>Top 10 primitive names, including unspecified values; other asset types are excluded.</p>
+              @if (primitiveBars.length) {
+                <app-horizontal-bar-chart [bars]="primitiveBars" />
+              } @else {
+                <p>No algorithm primitives declared in this selection.</p>
+              }
+            </div>
+          } @else if (cryptoSummaryError) {
+            <p class="crypto-state" role="alert">Cryptography indicators unavailable.</p>
+          } @else {
+            <p class="crypto-state">Loading cryptography indicators…</p>
+          }
+          <p class="crypto-note">Incomplete or uninspected documents do not establish safety, runtime use or post-quantum readiness.</p>
+        </section>
 
         <div class="charts-row">
           <div class="chart-card">
@@ -184,6 +224,28 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .description-text a { color: var(--accent); text-decoration: none; font-weight: 500; }
     .description-text a:hover { text-decoration: underline; }
 
+    .crypto-overview {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 4px;
+      padding: 20px; margin-bottom: 24px;
+    }
+    .crypto-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .crypto-heading h2 { margin: 0 0 6px; color: var(--text); font-size: 1rem; }
+    .crypto-heading p, .crypto-primitives p, .crypto-note, .crypto-state {
+      margin: 0; color: var(--text-secondary); font-size: 0.78rem; line-height: 1.5;
+    }
+    .crypto-heading a { color: var(--accent); font-size: 0.78rem; text-decoration: none; font-weight: 600; }
+    .crypto-heading a:hover { text-decoration: underline; }
+    .crypto-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 18px 0; }
+    .crypto-metric { display: flex; flex-direction: column; gap: 4px; padding: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; }
+    .crypto-metric strong { font-size: 1.3rem; line-height: 1.2; color: var(--text); }
+    .crypto-metric.vulnerable strong { color: var(--severity-critical); }
+    .crypto-metric span { color: var(--text-secondary); font-size: 0.72rem; line-height: 1.35; }
+    .crypto-primitives { max-width: 720px; margin-top: 20px; }
+    .crypto-primitives h3 { margin: 0 0 4px; font-size: 0.82rem; color: var(--text); }
+    .crypto-primitives p { margin-bottom: 12px; }
+    .crypto-note { margin-top: 18px; color: var(--text-muted); }
+    .crypto-state { margin-top: 16px; }
+
     .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 24px; }
     .kpi-card {
       display: flex; flex-direction: column; gap: 2px;
@@ -270,8 +332,17 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .retry-btn:hover { opacity: 0.85; }
   `],
 })
-export class DashboardComponent implements OnInit {
+export class DashboardComponent implements OnInit, OnDestroy {
   stats: DashboardStats | null = null;
+  certificateCount: number | null = null;
+  certificateError = false;
+  cryptoSummary: CryptoSummary | null = null;
+  get primitiveBars(): BarItem[] {
+    return (this.cryptoSummary?.primitives ?? []).map(item => ({
+      label: item.primitive, value: item.count, color: 'var(--accent)',
+    }));
+  }
+  cryptoSummaryError = false;
   error = false;
   severitySegments: DonutSegment[] = [];
   licenseSegments: DonutSegment[] = [];
@@ -283,6 +354,8 @@ export class DashboardComponent implements OnInit {
   clusters: string[] = [];
   cluster = '';
   private request: Subscription | null = null;
+  private certificateRequest: Subscription | null = null;
+  private cryptoSummaryRequest: Subscription | null = null;
 
   dashTitle = '';
   dashSubtitle = '';
@@ -315,7 +388,23 @@ export class DashboardComponent implements OnInit {
       },
       error: () => {}, // the selector is optional; the stats still load
     });
+    this.certificateRequest = this.api.getCryptoCertificates('', false).subscribe({
+      next: (result) => {
+        this.certificateCount = result.total;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.certificateError = true;
+        this.cdr.markForCheck();
+      },
+    });
     this.loadData();
+  }
+
+  ngOnDestroy(): void {
+    this.request?.unsubscribe();
+    this.certificateRequest?.unsubscribe();
+    this.cryptoSummaryRequest?.unsubscribe();
   }
 
   setCluster(cluster: string): void {
@@ -327,10 +416,17 @@ export class DashboardComponent implements OnInit {
   loadData(): void {
     this.error = false;
     this.stats = null;
+    this.cryptoSummary = null;
+    this.cryptoSummaryError = false;
     this.cdr.markForCheck();
 
     // A slow unfiltered answer must not overwrite the selected cluster's.
     this.request?.unsubscribe();
+    this.cryptoSummaryRequest?.unsubscribe();
+    this.cryptoSummaryRequest = this.api.getCryptoSummary({ cluster: this.cluster }).subscribe({
+      next: (summary) => { this.cryptoSummary = summary; this.cdr.markForCheck(); },
+      error: () => { this.cryptoSummaryError = true; this.cdr.markForCheck(); },
+    });
     this.request = this.api.getDashboardStats({ cluster: this.cluster }).subscribe({
       next: (data) => {
         this.stats = data;
@@ -371,4 +467,3 @@ export class DashboardComponent implements OnInit {
       : [];
   }
 }
-

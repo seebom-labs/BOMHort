@@ -214,6 +214,13 @@ func (c *Client) QueryClusterSBOMs(ctx context.Context, cluster string, page, pa
 		items = []dto.SBOMListItem{}
 	}
 
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close cluster sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
+	}
+
 	return &dto.PaginatedResponse[dto.SBOMListItem]{
 		Data:     items,
 		Total:    total,

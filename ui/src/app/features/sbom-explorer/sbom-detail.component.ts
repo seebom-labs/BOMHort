@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { ScrollingModule } from '@angular/cdk/scrolling';
@@ -12,8 +12,10 @@ import {
   ArchivedPackageInfo,
   VEXStatementItem,
 } from '../../core/api.models';
-import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { forkJoin, of, Subject, Subscription } from 'rxjs';
+import { catchError, finalize, takeUntil } from 'rxjs/operators';
+import { CryptoDocument } from '../../core/crypto.models';
+import { DocumentCryptoComponent } from './document-crypto.component';
 import { licenseSourceTooltip } from '../../shared/license-source';
 import { scopeOf } from '../../shared/dependency-scope';
 import { ScopeBadgeComponent } from '../../shared/scope-badge/scope-badge.component';
@@ -24,12 +26,12 @@ import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
 
-type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
+type Tab = 'vulns' | 'licenses' | 'deps' | 'vex' | 'crypto';
 
 @Component({
   selector: 'app-sbom-detail',
   standalone: true,
-  imports: [CommonModule, ScrollingModule, RouterModule, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent],
+  imports: [CommonModule, ScrollingModule, RouterModule, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, DocumentCryptoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sbom-detail" *ngIf="detail">
@@ -39,7 +41,8 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
         <span class="product-version" *ngIf="detail.document_version" [title]="'Product version: ' + detail.document_version">{{ detail.document_version }}</span>
         <span class="badge">{{ detail.spdx_version }}</span>
         <span class="badge origin-badge" *ngIf="detail.origin" [title]="'Origin: ' + detail.origin">{{ detail.origin }}</span>
-        <button class="download-btn" title="Download original SBOM" (click)="downloadSbom()">⬇ Download</button>
+        <span class="badge" *ngIf="crypto">{{ crypto.inspected ? 'Crypto inspected: ' + (crypto.total | number) + ' assets' : 'Crypto not inspected' }}</span>
+        <button class="download-btn" title="Download original document" (click)="downloadSbom()">⬇ Download</button>
         <a class="download-btn" title="Download attribution NOTICE file" [href]="getNoticeUrl()" download>📄 NOTICE</a>
       </div>
 
@@ -82,22 +85,37 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
       </div>
 
       <div class="tabs">
-        <button [class.active]="activeTab === 'vulns'" (click)="activeTab = 'vulns'">
+        <button *ngIf="crypto?.inspected" [class.active]="activeTab === 'crypto'" (click)="selectTab('crypto')">
+          Cryptography ({{ crypto!.total | number }})
+        </button>
+        <button [class.active]="activeTab === 'vulns'" (click)="selectTab('vulns')">
           Vulnerabilities ({{ vulns.length | number }})
         </button>
-        <button [class.active]="activeTab === 'licenses'" (click)="activeTab = 'licenses'">
+        <button [class.active]="activeTab === 'licenses'" (click)="selectTab('licenses')">
           Licenses ({{ licenses.length | number }})
         </button>
-        <button [class.active]="activeTab === 'deps'" (click)="activeTab = 'deps'">
+        <button [class.active]="activeTab === 'deps'" (click)="selectTab('deps')">
           Dependencies ({{ flatDeps.length | number }})
         </button>
-        <button [class.active]="activeTab === 'vex'" (click)="activeTab = 'vex'">
+        <button [class.active]="activeTab === 'vex'" (click)="selectTab('vex')">
           VEX ({{ vexStatements.length | number }})
         </button>
       </div>
 
+      <div *ngIf="cryptoError" role="alert" class="crypto-error">Could not load this document's cryptography information. <button (click)="loadCrypto(cryptoRequestedPage, !crypto)">Retry</button></div>
+      <div *ngIf="activeTab === 'crypto' && crypto" class="tab-content crypto-content">
+        <p *ngIf="cryptoLoading" role="status">Loading cryptography…</p>
+        <app-document-crypto [document]="crypto" />
+        <div class="crypto-pages" *ngIf="crypto.total > crypto.page_size">
+          <button type="button" (click)="loadCrypto(crypto.page - 1)" [disabled]="cryptoLoading || crypto.page <= 1">Previous</button>
+          <span>Page {{ crypto.page | number }}</span>
+          <button type="button" (click)="loadCrypto(crypto.page + 1)" [disabled]="cryptoLoading || crypto.page * crypto.page_size >= crypto.total">Next</button>
+        </div>
+      </div>
+
       <!-- Vulnerabilities Tab -->
       <div *ngIf="activeTab === 'vulns'" class="tab-content">
+        <p *ngIf="!vulns.length">No vulnerability findings are available for this document.</p>
         <cdk-virtual-scroll-viewport itemSize="56" class="viewport">
           <div *cdkVirtualFor="let vuln of vulns; trackBy: trackByVuln" class="vuln-row">
             <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()" [title]="cvssTooltip(vuln)">{{ formatSeverityBadge(vuln) }}</span>
@@ -285,7 +303,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
   `,
   styles: [`
     .sbom-detail { padding: 24px; height: 100%; display: flex; flex-direction: column; }
-    .header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 16px; }
     .back { color: var(--accent); text-decoration: none; font-size: 0.8rem; font-weight: 500; }
     h1 { margin: 0; flex: 1; font-size: 1.1rem; font-weight: 700; letter-spacing: -0.02em; }
     .badge { background: var(--bg); color: var(--text-secondary); padding: 3px 8px; border-radius: 2px; font-size: 0.7rem; font-weight: 500; }
@@ -344,12 +362,12 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
     .low { color: var(--text-secondary); }
     .scope-section { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; margin-bottom: 16px; }
     .scope-section h3 { margin: 0 0 10px; font-size: 0.9rem; font-weight: 600; }
-    .tabs { display: flex; gap: 2px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+    .tabs { display: flex; gap: 2px; margin-bottom: 16px; border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
     .tabs button {
       padding: 8px 18px; border: none; background: transparent; cursor: pointer;
       font-size: 0.8rem; border-radius: 0; transition: all 0.15s;
       font-family: inherit; color: var(--text-secondary); font-weight: 500;
-      border-bottom: 2px solid transparent; margin-bottom: -1px;
+      border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
     }
     .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
     .tab-content { flex: 1; min-height: 0; }
@@ -513,6 +531,9 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
       background: var(--status-success-bg); padding: 0 3px; border-radius: 2px;
     }
     .vex-content { overflow-y: auto; }
+    .crypto-content { overflow-y: auto; gap: 12px; }
+    .crypto-pages { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+    .crypto-error { padding: 12px; color: var(--severity-critical); background: var(--severity-critical-bg); }
     .vex-empty { font-size: 0.8rem; color: var(--text-muted); }
     .vex-empty code { font-size: 0.72rem; background: var(--bg); padding: 1px 5px; border-radius: 2px; }
     .vex-list { display: flex; flex-direction: column; gap: 6px; }
@@ -542,7 +563,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
     .loading { padding: 24px; color: var(--text-muted); }
   `],
 })
-export class SbomDetailComponent implements OnInit {
+export class SbomDetailComponent implements OnInit, OnDestroy {
   readonly vulnLabel = primaryVulnId;
   readonly formatSeverityBadge = formatSeverityBadge;
   readonly cvssTooltip = cvssTooltip;
@@ -552,6 +573,13 @@ export class SbomDetailComponent implements OnInit {
   licenses: SBOMLicenseBreakdownItem[] = [];
   flatDeps: FlatDep[] = [];
   activeTab: Tab = 'vulns';
+  crypto: CryptoDocument | null = null;
+  cryptoError = false;
+  cryptoLoading = false;
+  cryptoRequestedPage = 1;
+  private tabSelected = false;
+  private cryptoRequest?: Subscription;
+  private readonly destroy$ = new Subject<void>();
   expandedLicense: string | null = null;
   private archivedRepos = new Set<string>();
 
@@ -572,7 +600,7 @@ export class SbomDetailComponent implements OnInit {
       deps: this.api.getSbomDependencies(sbomId),
       vex: this.api.getSbomVex(sbomId).pipe(catchError(() => of([] as VEXStatementItem[]))),
       archived: this.api.getArchivedPackages(sbomId).pipe(catchError(() => of([] as ArchivedPackageInfo[]))),
-    }).subscribe(({ detail, vulns, licenses, deps, vex, archived }) => {
+    }).pipe(takeUntil(this.destroy$)).subscribe(({ detail, vulns, licenses, deps, vex, archived }) => {
       this.detail = detail;
       this.vulns = vulns;
       this.vexStatements = vex;
@@ -582,6 +610,37 @@ export class SbomDetailComponent implements OnInit {
       this.flatDeps = this.flattenTree(deps);
       this.cdr.markForCheck();
     });
+    this.loadCrypto(1, true);
+  }
+
+  selectTab(tab: Tab): void {
+    this.tabSelected = true;
+    this.activeTab = tab;
+  }
+
+  loadCrypto(page: number, selectDefault = false): void {
+    const id = this.route.snapshot.paramMap.get('id');
+    if (!id) return;
+    this.cryptoRequest?.unsubscribe();
+    this.cryptoRequestedPage = page;
+    this.cryptoError = false;
+    this.cryptoLoading = true;
+    this.cryptoRequest = this.api.getDocumentCrypto(id, page).pipe(
+      takeUntil(this.destroy$),
+      finalize(() => { this.cryptoLoading = false; this.cdr.markForCheck(); }),
+    ).subscribe({
+      next: crypto => {
+        this.crypto = crypto;
+        if (selectDefault && crypto.inspected && crypto.total > 0 && !this.tabSelected) this.activeTab = 'crypto';
+        this.cdr.markForCheck();
+      },
+      error: () => { this.cryptoError = true; this.cdr.markForCheck(); },
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
   }
 
   trackByVuln(_i: number, v: VulnerabilityListItem): string { return v.vuln_id + v.purl; }
@@ -726,4 +785,3 @@ interface FlatDep {
   scope: DependencyScope;
   depth?: number;
 }
-

@@ -98,6 +98,17 @@ describe('SbomListComponent', () => {
     expect(compiled.querySelector('.view-toggle')).toBeTruthy();
   });
 
+  it('labels the count as documents and explains the grouping limitation', () => {
+    const fixture = TestBed.createComponent(SbomListComponent);
+    initFlat(fixture);
+    fixture.componentInstance.total = 8;
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent!;
+    expect(text).toContain('Document Explorer');
+    expect(text).toContain('of 8 documents');
+    expect(text).toContain('do not prove the same artifact');
+  });
+
   it('hands the project page to the grouped list when grouped', () => {
     const fixture = TestBed.createComponent(SbomListComponent);
     const component = fixture.componentInstance;
@@ -205,4 +216,3 @@ function singleGroup(name: string): ProjectGroupItem {
     members: [{ project_name: name, sbom_count: 11, package_count: 420, vuln_count: 7, latest_ingested: '', latest_sbom_id: '', tags: [] }],
   };
 }
-

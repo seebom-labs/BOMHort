@@ -77,6 +77,11 @@ services:
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       PROJECT_GROUPS_FILE: /data/config/project-groups.json
       LICENSE_POLICY_FILE: /data/config/license-policy.json
+      CRYPTO_POLICY_FILE: ${CRYPTO_POLICY_FILE:-/data/crypto/crypto-policy.json}
+      CRYPTO_POLICY_SOURCE: ${CRYPTO_POLICY_SOURCE:-}
+      CRYPTO_POLICY_SOURCE_TOKEN: ${CRYPTO_POLICY_SOURCE_TOKEN:-}
+      CRYPTO_POLICY_REFRESH_INTERVAL: ${CRYPTO_POLICY_REFRESH_INTERVAL:-60s}
+      CRYPTO_LIBRARIES_FILE: ${CRYPTO_LIBRARIES_FILE:-}
       PRIVATE_PACKAGE_PREFIXES: ${PRIVATE_PACKAGE_PREFIXES:-}
       # strict (default) | permissive-wins | off — how compound SPDX expressions
       # ("Apache-2.0 AND MIT") are classified. Overrides the policy file.
@@ -112,6 +117,7 @@ services:
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ./sboms/project-groups.json:/data/config/project-groups.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
+      - ./crypto-config:/data/crypto:ro
       - originals_data:/data/originals
     depends_on:
       clickhouse:

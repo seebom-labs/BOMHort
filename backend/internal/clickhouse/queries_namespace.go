@@ -258,6 +258,13 @@ func (c *Client) QueryNamespaceSBOMs(ctx context.Context, namespace, clusterFilt
 		items = []dto.SBOMListItem{}
 	}
 
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close namespace sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
+	}
+
 	return &dto.PaginatedResponse[dto.SBOMListItem]{
 		Data:     items,
 		Total:    total,

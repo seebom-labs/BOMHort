@@ -3,10 +3,18 @@ import { Router, RouterModule } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { vi } from 'vitest';
-import { App } from './app';
+import { App, shouldRetryChunkNavigation } from './app';
 import { LoadingService } from './core/loading.service';
 
 describe('App', () => {
+  it('retries a stale lazy chunk once per destination, not unrelated failures', () => {
+    sessionStorage.clear();
+    expect(shouldRetryChunkNavigation(new Error('Failed to fetch dynamically imported module: /chunk-old.js'), '/sboms/123', sessionStorage)).toBe(true);
+    expect(shouldRetryChunkNavigation(new Error('Failed to fetch dynamically imported module: /chunk-old.js'), '/sboms/123', sessionStorage)).toBe(false);
+    expect(shouldRetryChunkNavigation(new Error('unrelated error'), '/projects', sessionStorage)).toBe(false);
+    expect(shouldRetryChunkNavigation(new Error('Importing a module script failed.'), '/projects', sessionStorage)).toBe(true);
+    sessionStorage.clear();
+  });
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
@@ -81,7 +89,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     const links = navLinks(fixture);
-    expect(links.length).toBe(10);
+    expect(links.length).toBe(11);
     expect(Array.from(links).map((a) => a.textContent)).not.toContain('Fleet');
     expect(links[0].textContent).toContain('Dashboard');
     expect(links[1].textContent).toContain('Projects');
@@ -99,7 +107,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     const links = navLinks(fixture);
-    expect(links.length).toBe(11);
+    expect(links.length).toBe(12);
     expect(links[1].textContent).toContain('Fleet');
   });
 
@@ -113,7 +121,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.hasFleet).toBe(false);
-    expect(navLinks(fixture).length).toBe(10);
+    expect(navLinks(fixture).length).toBe(11);
   });
 
   it('should have navigation links', async () => {
@@ -124,18 +132,19 @@ describe('App', () => {
     fixture.detectChanges();
 
     const links = navLinks(fixture);
-    expect(links.length).toBe(11);
+    expect(links.length).toBe(12);
     expect(links[0].textContent).toContain('Dashboard');
     expect(links[1].textContent).toContain('Fleet');
     expect(links[2].textContent).toContain('Projects');
-    expect(links[3].textContent).toContain('SBOMs');
-    expect(links[4].textContent).toContain('Vulnerabilities');
-    expect(links[5].textContent).toContain('CVE Impact');
-    expect(links[6].textContent).toContain('Licenses');
-    expect(links[7].textContent).toContain('Compliance');
-    expect(links[8].textContent).toContain('Dependencies');
-    expect(links[9].textContent).toContain('Pkg Search');
-    expect(links[10].textContent).toContain('Version Skew');
+    expect(links[3].textContent).toContain('Cryptography');
+    expect(links[4].textContent).toContain('SBOMs');
+    expect(links[5].textContent).toContain('Vulnerabilities');
+    expect(links[6].textContent).toContain('CVE Impact');
+    expect(links[7].textContent).toContain('Licenses');
+    expect(links[8].textContent).toContain('Compliance');
+    expect(links[9].textContent).toContain('Dependencies');
+    expect(links[10].textContent).toContain('Pkg Search');
+    expect(links[11].textContent).toContain('Version Skew');
   });
 
   it('renders the global loading bar', () => {
@@ -163,9 +172,12 @@ describe('App', () => {
 
     // An unknown route ends in NavigationError and must not leak the count.
     await TestBed.inject(Router).navigateByUrl('/does-not-exist').catch(() => undefined);
+    fixture.detectChanges();
     expect(begin).toHaveBeenCalledTimes(2);
     expect(end).toHaveBeenCalledTimes(2);
     expect(loading.pending()).toBe(0);
+    const alert = (fixture.nativeElement as HTMLElement).querySelector('.navigation-error[role=alert]');
+    expect(alert?.textContent).toContain('Could not open this page');
+    expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/does-not-exist');
   });
 });
-

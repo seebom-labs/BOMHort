@@ -90,22 +90,26 @@ jobs:
         env:
           CLICKHOUSE_IMAGE: ${{ matrix.clickhouse.image }}
         run: |
-          for f in db/migrations/*.up.sql; do
-            echo "── $f"
-            if [[ "$(basename "$f")" == "028_ingestion_queue_created_at_datetime64.up.sql" ]]; then
-              applied="$(docker run --rm --network host "$CLICKHOUSE_IMAGE" clickhouse-client \
-                --host 127.0.0.1 --database bomhort \
-                --query "SELECT count() FROM data_migrations FINAL WHERE name = 'ingestion_queue_created_at_datetime64'")"
-              if [[ "$applied" != "0" ]]; then
-                echo "   ↪ already applied"
-                continue
+          for db in bomhort bomhort_crypto_test bomhort_cbom_worker_test bomhort_repair_worker_test; do
+            docker run --rm --network host "$CLICKHOUSE_IMAGE" clickhouse-client \
+              --host 127.0.0.1 --query "CREATE DATABASE IF NOT EXISTS $db"
+            for f in db/migrations/*.up.sql; do
+              echo "── $db: $f"
+              if [[ "$(basename "$f")" == "028_ingestion_queue_created_at_datetime64.up.sql" ]]; then
+                applied="$(docker run --rm --network host "$CLICKHOUSE_IMAGE" clickhouse-client \
+                  --host 127.0.0.1 --database "$db" \
+                  --query "SELECT count() FROM data_migrations FINAL WHERE name = 'ingestion_queue_created_at_datetime64'")"
+                if [[ "$applied" != "0" ]]; then
+                  echo "   ↪ already applied"
+                  continue
+                fi
               fi
-            fi
-            docker run --rm --network host \
-              -v "$PWD/$f:/m.sql:ro" \
-              "$CLICKHOUSE_IMAGE" \
-              clickhouse-client --host 127.0.0.1 --database bomhort \
-                --multiquery --queries-file /m.sql
+              docker run --rm --network host \
+                -v "$PWD/$f:/m.sql:ro" \
+                "$CLICKHOUSE_IMAGE" \
+                clickhouse-client --host 127.0.0.1 --database "$db" \
+                  --multiquery --queries-file /m.sql
+            done
           done
 
       # Tests whose name contains "Seeded" insert their own fixtures; they
@@ -116,6 +120,23 @@ jobs:
           CLICKHOUSE_PORT: "9000"
           CLICKHOUSE_DATABASE: bomhort
         run: go test ./internal/clickhouse/ -count=1 -run 'TestQueriesExecute|TestSBOMDetailProjectionMatchesScan|TestSBOMVulnerabilitiesVEXJoin|TestClusterSBOMsQuery|TestProjectRowsUsePrimaryKey|TestQueryLimitsReachTheServer|TestFindingsCarryCVEAndAliases|TestAffectedProjectsByAnyAlias|TestVEXStatementsAndSearchCarryAliases|TestStreamVulnerabilitiesMatchesPagedListing|TestVulnerabilityOwnershipFilter|TestAffectedProjectsAndDashboardOwnership|TestLicenseRecheckQueries|TestConcurrentClaimJobs|TestTransitionsOutrankPreviousRow|TestClaimJobsReleasesOwnAbandonedClaims|TestProjectBadgeStatsSeeded|Seeded' -v
+
+      - name: Run CBOM ClickHouse integration tests
+        env:
+          CLICKHOUSE_HOST: 127.0.0.1
+          CLICKHOUSE_PORT: "9000"
+          CLICKHOUSE_DATABASE: bomhort_crypto_test
+          CLICKHOUSE_CRYPTO_REPAIR_DISPOSABLE: "1"
+        run: go test ./internal/clickhouse/ -count=1 -run '^TestCrypto.*Integration$' -v
+
+      # Repair scans all documents, so it must not share the ingest fixture's database.
+      - name: Run CBOM worker integration tests
+        env:
+          CLICKHOUSE_HOST: 127.0.0.1
+          CLICKHOUSE_PORT: "9000"
+        run: |
+          CLICKHOUSE_DATABASE=bomhort_cbom_worker_test go test ./cmd/parsing-worker/ -count=1 -run '^TestProcessCBOMIntegration$' -v
+          CLICKHOUSE_DATABASE=bomhort_repair_worker_test go test ./cmd/parsing-worker/ -count=1 -run '^TestCryptoRepairVerifiedSourceIntegration$' -v
 
   frontend:
     name: Frontend (Angular)
@@ -160,7 +181,7 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
 
       - name: Bundle size against baseline
-        run: npx ng build --configuration=production && npm run e2e:bundle-size && npm run build:elements
+        run: npx ng build --configuration=production --stats-json && node --test e2e/bundle-size.test.mjs && npm run e2e:bundle-size && npm run build:elements
 
       # Same manifests the release job publishes; a broken `files`/`main` fails here, not on release day.
       - name: npm publish dry-run

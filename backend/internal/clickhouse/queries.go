@@ -322,6 +322,13 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 		items = []dto.SBOMListItem{}
 	}
 
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
+	}
+
 	return &dto.PaginatedResponse[dto.SBOMListItem]{
 		Data:     items,
 		Total:    total,

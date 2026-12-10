@@ -146,8 +146,70 @@ result, err := sbom.Parse(reader, "file.cdx.json", "sha256hash")
 ```
 
 {{% alert title="Note" color="info" %}}
-When `USE_PROTOBOM=true`, **all** SBOM parsing is routed through protobom — including SPDX files. The built-in parsers are bypassed entirely.
+When `USE_PROTOBOM=true`, SBOM parsing normally uses protobom, including SPDX
+files. CycloneDX JSON documents containing cryptographic assets use the built-in
+CycloneDX parser instead: protobom does not preserve the CBOM asset information.
+This keeps crypto assets out of the software-package arrays and retains their
+document-local dependencies. The built-in CycloneDX parser also traverses
+nested components, including children of `metadata.component`; nested software
+components remain packages and declared dependencies are indexed after crypto
+assets are excluded. Both `dependencies[].dependsOn` and
+`dependencies[].provides` are represented as `DEPENDS_ON` and `PROVIDES` edges;
+both contribute to software dependency depths. Software dependency depths still follow the full declared
+graph, including paths through declared services and crypto assets; neither
+appears in stored software relationships. Ambiguous duplicate references are
+excluded from those relationships and paths; without a usable root,
+duplicate references or undeclared dependency sources prevent root inference.
+Undeclared targets are ignored. A product repeated once as a software
+component is treated as the same root. Existing stored depths change only when
+the document is reprocessed or an eligible legacy crypto repair rewrites it;
+the repair does not revisit documents with no crypto packages to remove.
+
+On upgrade, CycloneDX nested components (including nested children of
+`metadata.component`) are now included in the software package list. Earlier
+versions could omit these nested packages; re-ingest affected documents to
+populate them and their dependency depths. The offline crypto repair is only
+for historical crypto assets that were stored as packages and does not
+backfill otherwise-missing nested components. The new `PROVIDES` relationships
+and their dependency depths also appear after re-ingesting affected documents;
+the crypto repair does not rebuild ordinary SBOM graphs.
+
+CycloneDX JSON documents are also inspected for cryptographic assets. The
+extractor retains selected algorithm, protocol, certificate and material
+metadata but never copies the material's `value`. Asset classifications are
+conservative hints, not proof of runtime usage or complete inventory. Existing
+documents are not automatically reprocessed; the crypto endpoint reports
+those without an extraction record as uninspected.
+
+The built-in parser detects nested crypto assets and application properties
+while parsing the document. If neither is present, it records source metadata
+without decoding the whole document a second time. Documents with application
+properties still receive full TLS evidence inspection, even without crypto
+assets. The opt-in protobom path retains its separate crypto inspection.
+Compare the built-in paths with `cd backend && go test ./internal/sbom -run '^$'
+-bench '^BenchmarkCycloneDXParse' -benchmem`; the synthetic fixtures contain
+11,000 components, with and without 1,000 crypto assets.
 {{% /alert %}}
+
+### Bounded CNCF CBOM sample
+
+A read-only sample on 2026-12-07 examined one CBOM-named JSON object per
+selected prefix, from at most the first 1,000 objects in each prefix. These
+are examples, **not necessarily the latest versions or a census**:
+
+| Bucket / prefix | Document product version | Observed shape |
+|---|---|---|
+| projects / argo | v3.6.4 | CycloneDX 1.6, CBOMkit/cdxgen, 1,206 software components and nine algorithm assets, including RSA and ECDSA on secp224r1, secp256r1, secp384r1 and secp521r1 |
+| projects / agones | v1.62.0 | CycloneDX 1.6, Dosai/CBOMkit/cdxgen/Rusi, 192 software components and no crypto assets in this document |
+| projects / prometheus | v3.16.0 | CycloneDX 1.6, CBOMkit/cdxgen, mixed software and SHA-256/MD5 assets |
+| subprojects / argo | v2.0.1 | CycloneDX 1.6, CBOMkit, no software or crypto assets in this document |
+| subprojects / cert-manager | v0.2.1 | CycloneDX 1.6, CBOMkit, one SHA-256 asset |
+| subprojects / prometheus | v0.31.0 | CycloneDX 1.6, CBOMkit, no software or crypto assets in this document |
+
+The Argo ECDSA assets name their curves both in the algorithm name and the
+structured `curve` field. The sample demonstrates mixed and crypto-only/empty
+document shapes; it does not establish actual runtime use, the safety of an
+empty document, the absence of other algorithms, or post-quantum readiness.
 
 ## Architecture
 
@@ -209,4 +271,3 @@ To add support for a new SBOM format:
 {{% alert title="Note" color="info" %}}
 No file extension changes are needed — the scanner accepts all `.json` files and format is detected at parse time by the dispatch layer.
 {{% /alert %}}
-
