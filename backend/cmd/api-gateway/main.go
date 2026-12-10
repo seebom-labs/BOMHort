@@ -1825,7 +1825,7 @@ type uploadStore interface {
 	FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin string) (*models.IngestionJob, error)
 	FindSBOMByHash(ctx context.Context, hash string) (*clickhouse.ImageSBOMRef, error)
 	FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error)
-	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin string, tags []string) (string, error)
+	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string) (string, error)
 	EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error
 }
 
@@ -2287,7 +2287,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					}
 				}
 				if existingImage != nil {
-					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadTags)
+					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags)
 					if err != nil {
 						log.Printf("ERROR: clone image SBOM: %v", err)
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing image SBOM")

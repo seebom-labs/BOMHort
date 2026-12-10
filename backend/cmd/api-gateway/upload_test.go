@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/seebom-labs/bomhort/backend/internal/apikey"
 	"github.com/seebom-labs/bomhort/backend/internal/claimlock"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
@@ -31,6 +32,7 @@ type fakeUploadStore struct {
 	imageOwner    *clickhouse.ImageSBOMRef
 	pendingJob    *models.IngestionJob
 	targetSBOMs   map[string]*clickhouse.ImageSBOMRef
+	clonedBy      string
 }
 
 func (f *fakeUploadStore) FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error) {
@@ -59,7 +61,8 @@ func (f *fakeUploadStore) FindPendingImageJob(ctx context.Context, digest, image
 	return f.pendingJob, nil
 }
 
-func (f *fakeUploadStore) CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin string, tags []string) (string, error) {
+func (f *fakeUploadStore) CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string) (string, error) {
+	f.clonedBy = uploadedBy
 	return "cloned-sbom-id", nil
 }
 
@@ -268,6 +271,23 @@ func TestUploadHandler_ImageDigestDedup(t *testing.T) {
 			}
 			assertNoFilesInPushedDir(t, cfg)
 		})
+	}
+}
+
+func TestUploadHandler_ImageDigestReuseKeepsUploadedBy(t *testing.T) {
+	cfg := testUploadConfig(t)
+	cfg.DedupByImageDigest = true
+	store := &fakeUploadStore{imageOwner: &clickhouse.ImageSBOMRef{ImageRef: "ghcr.io/acme/api", Cluster: "other-cluster"}}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?image=ghcr.io%2Facme%2Fapi%40sha256%3A"+strings.Repeat("a", 64), strings.NewReader(`{}`))
+	req.Header.Set("X-Filename", "api.spdx.json")
+	req = req.WithContext(apikey.WithKey(req.Context(), &apikey.Key{Name: "ci-key"}))
+	rec := httptest.NewRecorder()
+	localUploadHandler(cfg, store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"reused"`) {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if store.clonedBy != "ci-key" {
+		t.Errorf("cloned uploaded_by = %q, want ci-key", store.clonedBy)
 	}
 }
 
