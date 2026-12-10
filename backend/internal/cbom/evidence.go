@@ -107,7 +107,7 @@ func extractEvidence(doc document, counts map[string]int, endpointRefs map[strin
 	evidenceBytes := 0
 	description := ""
 	if doc.Metadata.Component != nil {
-		description = doc.Metadata.Component.Description
+		_ = json.Unmarshal(doc.Metadata.Component.Description, &description)
 	}
 	var tools struct {
 		Components []struct {

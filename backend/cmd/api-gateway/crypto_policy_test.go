@@ -10,11 +10,34 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 )
+
+func TestParseCryptoPolicyRefreshInterval(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+		valid bool
+	}{
+		{"60s", time.Minute, true},
+		{"0s", 0, true},
+		{"0", 0, false},
+		{"-1s", 0, false},
+		{"invalid", 0, false},
+	} {
+		got, err := parseCryptoPolicyRefreshInterval(tc.value)
+		if tc.valid && (err != nil || got != tc.want) {
+			t.Errorf("%q: got %s, err %v; want %s", tc.value, got, err, tc.want)
+		}
+		if !tc.valid && err == nil {
+			t.Errorf("%q accepted: %s", tc.value, got)
+		}
+	}
+}
 
 type policyInventoryReader struct {
 	item clickhouse.CryptoInventoryItem

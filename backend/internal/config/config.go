@@ -152,7 +152,7 @@ type Config struct {
 	CryptoPolicyFile            string
 	CryptoPolicySource          string
 	CryptoPolicySourceToken     string
-	CryptoPolicyRefreshInterval time.Duration
+	CryptoPolicyRefreshInterval string
 	CryptoLibrariesFile         string
 	// PrivateVulnerabilitiesFile is the path to private-vulnerabilities.json.
 	PrivateVulnerabilitiesFile string
@@ -402,11 +402,7 @@ func Load() (*Config, error) {
 
 	cfg.CryptoPolicySource = strings.TrimSpace(getEnv("CRYPTO_POLICY_SOURCE", ""))
 	cfg.CryptoPolicySourceToken = getEnv("CRYPTO_POLICY_SOURCE_TOKEN", "")
-	cryptoInterval, err := time.ParseDuration(getEnv("CRYPTO_POLICY_REFRESH_INTERVAL", "60s"))
-	if err != nil || cryptoInterval < 0 {
-		return nil, fmt.Errorf("invalid CRYPTO_POLICY_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("CRYPTO_POLICY_REFRESH_INTERVAL"))
-	}
-	cfg.CryptoPolicyRefreshInterval = cryptoInterval
+	cfg.CryptoPolicyRefreshInterval = getEnv("CRYPTO_POLICY_REFRESH_INTERVAL", "60s")
 
 	cfg.PrivateVulnerabilitiesSource = strings.TrimSpace(getEnv("PRIVATE_VULNERABILITIES_SOURCE", ""))
 	cfg.PrivateVulnerabilitiesSourceToken = getEnv("PRIVATE_VULNERABILITIES_SOURCE_TOKEN", "")

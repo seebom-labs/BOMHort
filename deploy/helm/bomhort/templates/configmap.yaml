@@ -77,7 +77,14 @@ data:
   {{- end }}
   CRYPTO_POLICY_FILE: "/data/config/crypto-policy/crypto-policy.json"
   CRYPTO_POLICY_SOURCE: {{ $cp.source | default "" | quote }}
-  CRYPTO_POLICY_REFRESH_INTERVAL: {{ $cp.refreshInterval | default "60s" | quote }}
+  {{- $cryptoPolicyInterval := "60s" }}
+  {{- if hasKey $cp "refreshInterval" }}
+  {{- $cryptoPolicyInterval = toString $cp.refreshInterval }}
+  {{- if eq $cryptoPolicyInterval "0" }}
+  {{- $cryptoPolicyInterval = "0s" }}
+  {{- end }}
+  {{- end }}
+  CRYPTO_POLICY_REFRESH_INTERVAL: {{ $cryptoPolicyInterval | quote }}
   {{- end }}
   PRIVATE_VULNERABILITIES_FILE: {{ include "bomhort.privateVulnerabilities.file" . | quote }}
   PRIVATE_VULNERABILITIES_SOURCE: {{ include "bomhort.privateVulnerabilities.source" . | quote }}

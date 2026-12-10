@@ -559,7 +559,11 @@ stored snapshots at read time.
 `used_by_components`, when available, resolves direct references to names in
 the same document only when the reference uniquely identifies a named component.
 Older snapshots may lack names until reinspection; unresolved references remain
-visible in `used_by_refs`.
+visible in `used_by_refs`. Extraction retains up to 128 references per asset
+and 4,096 per document, and limits each reference to 1,024 bytes and each
+resolved component name to 512 bytes. `used_by_truncated: true` means one or
+more references or names were omitted or shortened; the visible list is
+incomplete and must not be interpreted as the complete set of users.
 For certificates, `signature_algorithm` is the name of the uniquely
 referenced algorithm asset, when resolvable within the same document. It is
 declared metadata, not cryptographic verification of a certificate.
@@ -651,7 +655,11 @@ The recognized ECDSA curve names include secp224r1, secp256r1, secp384r1 and
 secp521r1, including the `ECDSA-secp…` names observed in CBOMkit output.
 Recognized aliases also include the classical signature names
 `SHA256withECDSA`, `SHA384withECDSA`, `SHA256withRSA` and
-`RSASSA-PSS with SHA-256`, and classical `ffdhe2048`/`ffdhe3072` groups.
+`RSASSA-PSS with SHA-256`, `RSA-PSS` and `SHA512withRSA`, and classical
+`ffdhe2048`/`ffdhe3072` groups. Recognized PQC aliases include `Kyber512`,
+`Kyber768` and `Kyber1024`; the explicit hybrid names
+`X25519Kyber768Draft00` and `X25519Kyber768` remain hybrid even when a
+classical curve is also declared.
 TLS probe signatures additionally recognize the exact standard RSA-PSS-RSAE,
 RSA-PSS-PSS (SHA-256/384/512), and RSA-PKCS1 (SHA-1/256/384/512)
 signature-scheme names as quantum-vulnerable, never as groups.

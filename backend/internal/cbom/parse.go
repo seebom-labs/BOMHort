@@ -4,6 +4,8 @@ package cbom
 import (
 	"fmt"
 	"io"
+	"strconv"
+	"unicode/utf8"
 
 	json "github.com/goccy/go-json"
 )
@@ -15,6 +17,7 @@ type Asset struct {
 	Properties          CryptoProperties     `json:"properties"`
 	UsedByRefs          []string             `json:"used_by_refs"`
 	UsedByComponents    []ComponentRef       `json:"used_by_components,omitempty"`
+	UsedByTruncated     bool                 `json:"used_by_truncated,omitempty"`
 	SignatureAlgorithm  string               `json:"signature_algorithm,omitempty"`
 	SuiteIndicators     []SuiteIndicator     `json:"suite_indicators,omitempty"`
 	CertificateEvidence *CertificateEvidence `json:"certificate_evidence,omitempty"`
@@ -54,6 +57,46 @@ type AlgorithmProperties struct {
 	CryptoFunctions          []string `json:"cryptoFunctions"`
 	ClassicalSecurityLevel   *int     `json:"classicalSecurityLevel"`
 	NISTQuantumSecurityLevel *int     `json:"nistQuantumSecurityLevel"`
+}
+
+func (a *AlgorithmProperties) UnmarshalJSON(data []byte) error {
+	type plain AlgorithmProperties
+	var wire struct {
+		*plain
+		CertificationLevel     json.RawMessage `json:"certificationLevel"`
+		ClassicalSecurityLevel json.RawMessage `json:"classicalSecurityLevel"`
+	}
+	wire.plain = (*plain)(a)
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	a.CertificationLevel = nil
+	if len(wire.CertificationLevel) != 0 && string(wire.CertificationLevel) != "null" {
+		var values []string
+		if json.Unmarshal(wire.CertificationLevel, &values) == nil {
+			a.CertificationLevel = values
+		} else {
+			var value string
+			if json.Unmarshal(wire.CertificationLevel, &value) == nil {
+				a.CertificationLevel = []string{value}
+			}
+		}
+	}
+	a.ClassicalSecurityLevel = nil
+	if len(wire.ClassicalSecurityLevel) != 0 && string(wire.ClassicalSecurityLevel) != "null" {
+		var value int
+		if json.Unmarshal(wire.ClassicalSecurityLevel, &value) == nil {
+			a.ClassicalSecurityLevel = &value
+		} else {
+			var text string
+			if json.Unmarshal(wire.ClassicalSecurityLevel, &text) == nil {
+				if value, err := strconv.Atoi(text); err == nil {
+					a.ClassicalSecurityLevel = &value
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type CertificateProperties struct {
@@ -197,7 +240,7 @@ type component struct {
 	Type          string            `json:"type"`
 	Ref           string            `json:"bom-ref"`
 	Name          string            `json:"name"`
-	Description   string            `json:"description"`
+	Description   json.RawMessage   `json:"description"`
 	Properties    *CryptoProperties `json:"cryptoProperties"`
 	TLSProperties json.RawMessage   `json:"properties"`
 	Components    []component       `json:"components"`
@@ -214,6 +257,7 @@ type document struct {
 	Dependencies []struct {
 		Ref       string   `json:"ref"`
 		DependsOn []string `json:"dependsOn"`
+		Provides  []string `json:"provides"`
 	} `json:"dependencies"`
 }
 
@@ -297,6 +341,20 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 		source string
 	}
 	seen := make(map[reference]bool)
+	const maxUsedByPerAsset = 128
+	const maxUsedByDocument = 4096
+	const maxUsedByRefBytes = 1024
+	const maxUsedByNameBytes = 512
+	totalUsedBy := 0
+	addUsedBy := func(index int, ref string) bool {
+		if len(ref) > maxUsedByRefBytes || len(assets[index].UsedByRefs) >= maxUsedByPerAsset || totalUsedBy >= maxUsedByDocument {
+			assets[index].UsedByTruncated = true
+			return false
+		}
+		assets[index].UsedByRefs = append(assets[index].UsedByRefs, ref)
+		totalUsedBy++
+		return true
+	}
 	for i, asset := range assets {
 		if asset.Ref != "" {
 			byRef[asset.Ref] = append(byRef[asset.Ref], i)
@@ -306,15 +364,16 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 		if dep.Ref == "" || refCounts[dep.Ref] > 1 {
 			continue
 		}
-		for _, ref := range dep.DependsOn {
-			if ref == "" || refCounts[ref] > 1 {
-				continue
-			}
-			for _, i := range byRef[ref] {
-				key := reference{i, dep.Ref}
-				if !seen[key] {
-					assets[i].UsedByRefs = append(assets[i].UsedByRefs, dep.Ref)
-					seen[key] = true
+		for _, refs := range [][]string{dep.DependsOn, dep.Provides} {
+			for _, ref := range refs {
+				if ref == "" || refCounts[ref] > 1 {
+					continue
+				}
+				for _, i := range byRef[ref] {
+					key := reference{i, dep.Ref}
+					if !seen[key] && addUsedBy(i, dep.Ref) {
+						seen[key] = true
+					}
 				}
 			}
 		}
@@ -352,8 +411,7 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 			}
 			for _, i := range byRef[ref] {
 				key := reference{i, source.Ref}
-				if !seen[key] {
-					assets[i].UsedByRefs = append(assets[i].UsedByRefs, source.Ref)
+				if !seen[key] && addUsedBy(i, source.Ref) {
 					seen[key] = true
 				}
 			}
@@ -393,9 +451,19 @@ func ExtractDocument(r io.Reader) ([]Asset, Evidence, error) {
 		}
 		for _, ref := range assets[i].UsedByRefs {
 			if refCounts[ref] == 1 && refNames[ref] != "" {
-				assets[i].UsedByComponents = append(assets[i].UsedByComponents, ComponentRef{Ref: ref, Name: refNames[ref]})
+				name := refNames[ref]
+				if len(name) > maxUsedByNameBytes {
+					end := maxUsedByNameBytes
+					for end > 0 && !utf8.RuneStart(name[end]) {
+						end--
+					}
+					name = name[:end]
+					assets[i].UsedByTruncated = true
+				}
+				assets[i].UsedByComponents = append(assets[i].UsedByComponents, ComponentRef{Ref: ref, Name: name})
 			}
 		}
+
 	}
 	return assets, extractEvidence(doc, refCounts, endpointRefs), nil
 }

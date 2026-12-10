@@ -25,9 +25,11 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 		return models.SBOMPackages{}, nil, fmt.Errorf("corrected parse has inconsistent arrays")
 	}
 	assetRefs := make(map[string]string, len(assets))
+	unreferencedAssets := make(map[string]int)
 	for _, asset := range assets {
 		if asset.Ref == "" {
-			return models.SBOMPackages{}, nil, fmt.Errorf("crypto asset has no reference")
+			unreferencedAssets[asset.Name]++
+			continue
 		}
 		if _, exists := assetRefs[asset.Ref]; exists {
 			return models.SBOMPackages{}, nil, fmt.Errorf("duplicate crypto asset reference %q", asset.Ref)
@@ -35,10 +37,12 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 		assetRefs[asset.Ref] = asset.Name
 	}
 	storedIndices := make(map[string]int, n)
+	unreferencedStored := make(map[string][]int)
 	var removed []int
 	for i, ref := range stored.PackageSPDXIDs {
 		if ref == "" {
-			return models.SBOMPackages{}, nil, fmt.Errorf("stored package has no reference")
+			unreferencedStored[stored.PackageNames[i]] = append(unreferencedStored[stored.PackageNames[i]], i)
+			continue
 		}
 		if _, exists := storedIndices[ref]; exists {
 			return models.SBOMPackages{}, nil, fmt.Errorf("duplicate stored package reference %q", ref)
@@ -50,6 +54,12 @@ func planCryptoPackageRepair(stored, parsed models.SBOMPackages, assets []cbom.A
 			}
 			removed = append(removed, i)
 		}
+	}
+	for name, indices := range unreferencedStored {
+		if len(indices) != unreferencedAssets[name] {
+			return models.SBOMPackages{}, nil, fmt.Errorf("unreferenced package %q cannot be reconciled with crypto assets", name)
+		}
+		removed = append(removed, indices...)
 	}
 	if n-len(removed) != m {
 		return models.SBOMPackages{}, nil, fmt.Errorf("stored software package count differs from corrected parse")

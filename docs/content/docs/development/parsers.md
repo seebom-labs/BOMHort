@@ -163,6 +163,13 @@ component is treated as the same root. Existing stored depths change only when
 the document is reprocessed or an eligible legacy crypto repair rewrites it;
 the repair does not revisit documents with no crypto packages to remove.
 
+On upgrade, CycloneDX nested components (including nested children of
+`metadata.component`) are now included in the software package list. Earlier
+versions could omit these nested packages; re-ingest affected documents to
+populate them and their dependency depths. The offline crypto repair is only
+for historical crypto assets that were stored as packages and does not
+backfill otherwise-missing nested components.
+
 CycloneDX JSON documents are also inspected for cryptographic assets. The
 extractor retains selected algorithm, protocol, certificate and material
 metadata but never copies the material's `value`. Asset classifications are

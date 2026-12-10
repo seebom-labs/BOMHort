@@ -45,7 +45,8 @@ func TestCryptoReport(t *testing.T) {
 	rec := httptest.NewRecorder()
 	cryptoReportHandler(stream).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/crypto-inventory?project=example&class=pqc&historical=true&cluster=prod&namespace=ns&tag=cncf&primitive=signature&parameter_set=768&protocol_version=1.3&cert_issuer=example&suite_class=pqc&sort=references", nil))
 	rows, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
-	if err != nil || rec.Code != http.StatusOK || len(rows) != 2 || rows[1][7] != "'=formula" || rows[1][9] != "pqc" {
+	if err != nil || rec.Code != http.StatusOK || len(rows) != 2 || rows[1][7] != "'=formula" || rows[1][9] != "pqc" ||
+		rows[0][11] != "used_by_truncated" || rows[1][11] != "false" {
 		t.Fatalf("status %d rows %+v error %v", rec.Code, rows, err)
 	}
 	rec = httptest.NewRecorder()

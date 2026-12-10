@@ -89,10 +89,10 @@ describe('SbomDetailComponent', () => {
       loadSoftware();
       cryptoRequest().flush({ inspected, total: 0, page: 1, page_size: 50, data: [] });
       fixture.detectChanges();
-      expect(fixture.componentInstance.activeTab).toBe(inspected ? 'crypto' : 'vulns');
-      expect(fixture.nativeElement.textContent).toContain(inspected
-        ? 'No cryptographic assets were declared' : 'Crypto not inspected');
-      expect(fixture.nativeElement.querySelector('app-document-crypto') !== null).toBe(inspected);
+      expect(fixture.componentInstance.activeTab).toBe('vulns');
+      expect(fixture.nativeElement.querySelector('.tabs button.active')?.textContent).toContain('Vulnerabilities');
+      expect(fixture.nativeElement.querySelector('app-document-crypto')).toBeNull();
+      expect(fixture.nativeElement.textContent).toContain(inspected ? 'Cryptography (0)' : 'Vulnerabilities');
       fixture.destroy();
     }
   });
@@ -138,7 +138,7 @@ describe('SbomDetailComponent', () => {
     fixture.nativeElement.querySelector('[role=alert] button').click();
     cryptoRequest().flush({ inspected: true, total: 0, page: 1, page_size: 50, data: [] });
     fixture.detectChanges();
-    expect(fixture.componentInstance.activeTab).toBe('crypto');
+    expect(fixture.componentInstance.activeTab).toBe('vulns');
   });
 
   it('should detect copyleft licenses', () => {

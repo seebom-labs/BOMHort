@@ -68,7 +68,7 @@ describe('CryptoPanelComponent', () => {
         dependency_refs: ['lib-ref'], dependency_refs_truncated: false,
       }],
       data: [
-        { name: 'RSA-2048', ref: 'rsa', quantum_class: 'quantum_vulnerable', used_by_refs: ['lib'], used_by_components: [{ ref: 'lib', name: 'example library' }], properties: { assetType: 'algorithm' } },
+        { name: 'RSA-2048', ref: 'rsa', quantum_class: 'quantum_vulnerable', used_by_refs: ['lib'], used_by_components: [{ ref: 'lib', name: 'example library' }], used_by_truncated: true, properties: { assetType: 'algorithm' } },
         { name: 'TLS', ref: 'tls', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'protocol' } },
         { name: 'cert', ref: 'cert', quantum_class: 'unknown', used_by_refs: [], properties: { assetType: 'certificate' },
           certificate_evidence: { serial_number: 'AB', schema_serial_number: 'CD', schema_fingerprint: { alg: 'SHA-256', content: 'ab'.repeat(32) } } },
@@ -84,6 +84,7 @@ describe('CryptoPanelComponent', () => {
     expect(fixture.componentInstance.groups[0].assets[0].used_by_components?.[0].name).toBe('example library');
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Reference list truncated at the safety limit');
     expect(fixture.nativeElement.querySelector('.document-button').getAttribute('aria-pressed')).toBe('true');
     const viewports = fixture.nativeElement.querySelectorAll('cdk-virtual-scroll-viewport');
     expect(fixture.nativeElement.querySelectorAll('.asset-list').length).toBe(5);

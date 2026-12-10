@@ -54,12 +54,7 @@ func (c *Client) QueryCryptoLibrarySummary(ctx context.Context, catalog *cryptol
 			rows.Close()
 			return nil, fmt.Errorf("scan crypto library group: %w", err)
 		}
-		var ok bool
-		item.Assessment, ok = catalog.Match(purl, item.PackageVersion)
-		if !ok {
-			rows.Close()
-			return nil, fmt.Errorf("crypto library group returned unmatched PURL")
-		}
+		item.Assessment = cryptoLibraryAssessment(catalog, purl, item.PackageVersion)
 		if variants > 1 {
 			item.PQCCapability = "unknown"
 			item.Reason = "multiple PURLs in group; inspect individual declarations"

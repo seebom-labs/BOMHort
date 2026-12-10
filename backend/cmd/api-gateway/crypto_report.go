@@ -52,6 +52,7 @@ func cryptoCSVHandler(stream func(context.Context, clickhouse.CryptoInventoryFil
 		if migration {
 			header = append(header, "primitive", "parameter_set", "used_by_count")
 		}
+		header = append(header, "used_by_truncated")
 		if err := writer.Write(header); err != nil {
 			log.Printf("WARNING: crypto inventory report: %v", err)
 			panic(http.ErrAbortHandler)
@@ -82,6 +83,7 @@ func cryptoCSVHandler(stream func(context.Context, clickhouse.CryptoInventoryFil
 				}
 				record = append(record, primitive, parameterSet, strconv.Itoa(len(item.UsedByRefs)))
 			}
+			record = append(record, strconv.FormatBool(item.UsedByTruncated))
 			for i := range record {
 				record[i] = csvSafe(record[i])
 			}

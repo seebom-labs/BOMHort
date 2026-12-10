@@ -111,6 +111,11 @@ that does not appear here, ask its producer which fields the CBOM exports;
 an empty view does not prove that no probe or endpoint exists. The exact
 supported names and limits are listed in the [API reference](/docs/api-reference/#get-apiv1sbomsidcrypto).
 
+Document asset reference lists are deliberately bounded to protect ingestion
+from exceptionally large dependency fan-outs. When `used_by_truncated` is
+true, BOMHort omitted or shortened references; the displayed list is not
+complete and cannot establish that no other component uses the asset.
+
 Keep these three statements separate:
 
 | Evidence | What it establishes | What it does not establish |

@@ -74,6 +74,9 @@ type CryptoDocument struct {
 const cryptoDocumentsLatest = `(SELECT sbom_id, argMax(generation, (ingested_at, generation)) AS generation,
 	toUInt8(1) AS inspected FROM crypto_documents GROUP BY sbom_id)`
 
+const cryptoAssetsLatest = `(SELECT * FROM crypto_assets
+	WHERE (sbom_id, generation) IN (SELECT sbom_id, generation FROM ` + cryptoDocumentsLatest + `))`
+
 func (c *Client) addCryptoListCounts(ctx context.Context, items []dto.SBOMListItem) error {
 	if len(items) == 0 {
 		return nil

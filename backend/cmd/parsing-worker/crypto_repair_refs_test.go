@@ -16,6 +16,7 @@ func TestValidateRepairReferences(t *testing.T) {
 		{"nested duplicate", `{"components":[{"bom-ref":"a","components":[{"bom-ref":"a"}]}]}`, "duplicate"},
 		{"unknown source", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"missing","dependsOn":["a"]}]}`, "source"},
 		{"unknown target", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"a","dependsOn":["missing"]}]}`, "target"},
+		{"unknown provided component", `{"components":[{"bom-ref":"a"}],"dependencies":[{"ref":"a","provides":["missing"]}]}`, "target"},
 		{"invalid ref", `{"components":[{"bom-ref":42}]}`, "non-string"},
 	}
 	for _, tt := range tests {

@@ -39,6 +39,16 @@ class CryptoPolicyTemplatesTest(unittest.TestCase):
         self.assertIn("name: crypto-token", result.stdout)
         self.assertNotIn("mountPath: /data/config/crypto-policy", result.stdout)
 
+    def test_refresh_interval_preserves_zero(self):
+        result = self.render({"enabled": True, "source": "https://example.test/policy", "refreshInterval": 0})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('CRYPTO_POLICY_REFRESH_INTERVAL: "0s"', result.stdout)
+
+    def test_invalid_refresh_interval_is_not_silently_defaulted(self):
+        result = self.render({"enabled": True, "source": "https://example.test/policy", "refreshInterval": "not-a-duration"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('CRYPTO_POLICY_REFRESH_INTERVAL: "not-a-duration"', result.stdout)
+
     def test_exactly_one_source_required(self):
         for policy in (
             {"enabled": True},

@@ -57,7 +57,13 @@ func runCryptoRepair(ctx context.Context, db cryptoRepairDB, cfg *config.Config,
 			cursor = candidate.ID
 			record, err := makeCryptoRepairRecord(ctx, db, cfg, s3c, originals, candidate)
 			if err != nil {
-				log.Printf("ERROR: crypto repair %s: %s", candidate.ID, sanitize.LogParam(err.Error()))
+				source := sanitize.LogParam(filepath.Base(candidate.Source))
+				hash := candidate.Hash
+				if len(hash) > 12 {
+					hash = hash[:12]
+				}
+				log.Printf("ERROR: crypto repair sbom_id=%s source=%q sha256=%s: %s",
+					candidate.ID, source, hash, sanitize.LogParam(err.Error()))
 				failed++
 				continue
 			}

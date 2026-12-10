@@ -162,6 +162,7 @@ import { CryptoLabelPipe } from '../crypto/crypto-label.pipe';
             <span *ngFor="let component of asset.used_by_components">{{ component.name }} ({{ component.ref }}) </span>
           </div>
           <div *ngIf="asset.used_by_refs?.length">Referenced by: {{ asset.used_by_refs!.join(', ') }}</div>
+          <div *ngIf="asset.used_by_truncated" role="status">Reference list truncated at the safety limit.</div>
           <div *ngFor="let suite of asset.suite_indicators">
             Suite {{ suite.name || '(unnamed)' }}:
             <span *ngFor="let class of suite.classes" class="badge" [attr.data-class]="class">{{ class | cryptoLabel }}</span>

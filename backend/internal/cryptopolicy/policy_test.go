@@ -12,7 +12,7 @@ import (
 
 func TestParseRejectsInvalidPolicy(t *testing.T) {
 	for _, input := range []string{
-		`null`, `{}`, `{"rules":[],"typo":1}`, `{"rules":[]} true`,
+		`null`, `{}`, `{"rules":[],"typo":1}`, `{"rules":[]} true`, `{"ruleſ":[]}`,
 		`{"rules":[{"id":"x","asset_type":"algorithm","action":"allow"}]}`,
 		`{"rules":[{"id":"x","asset_type":"algorithm","name":"RSA","action":"allow"},{"id":"x","asset_type":"algorithm","name":"RSA","action":"deny"}]}`,
 		`{"rules":[{"id":"x","asset_type":"certificate","curve":"P-256","action":"allow"}]}`,
@@ -157,6 +157,12 @@ func TestEvaluateAtQueryTime(t *testing.T) {
 	}
 	if got := p.Evaluate(asset, "p", "prod", "other", "doc", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)); got[0].Status != "violation" {
 		t.Fatalf("exception crossed ownership boundary: %+v", got)
+	}
+	for _, scope := range [][2]string{{"dev", "ns"}, {"prod", "other"}} {
+		got := p.Evaluate(asset, "p", scope[0], scope[1], "doc", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
+		if got[0].Status != "violation" {
+			t.Errorf("exception crossed cluster/namespace boundary %v: %+v", scope, got)
+		}
 	}
 	if got := p.Evaluate(cbom.Asset{Name: "other"}, "p", "prod", "ns", "doc", time.Now()); len(got) != 1 || got[0].Status != "unknown" {
 		t.Fatalf("unmatched: %+v", got)

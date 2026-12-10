@@ -238,7 +238,7 @@ func ExtractTools(data []byte) []string {
 // CDXComponent represents a single component in the BOM.
 type CDXComponent struct {
 	Type               string                 `json:"type"`
-	Description        string                 `json:"description"`
+	Description        json.RawMessage        `json:"description"`
 	CryptoProperties   *cbom.CryptoProperties `json:"cryptoProperties"`
 	Properties         json.RawMessage        `json:"properties"`
 	Components         []CDXComponent         `json:"components"`
@@ -292,6 +292,7 @@ type CDXLicenseID struct {
 type CDXDependency struct {
 	Ref       string   `json:"ref"`
 	DependsOn []string `json:"dependsOn"`
+	Provides  []string `json:"provides"`
 }
 
 // Parse decodes a CycloneDX JSON document and extracts models for ClickHouse.
@@ -469,9 +470,11 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		}
 		if rootRef != "" && dep.Ref == rootRef {
 			if _, inArray := bomRefToIndex[rootRef]; !inArray {
-				for _, target := range dep.DependsOn {
-					if tgtIdx, ok := bomRefToIndex[target]; ok {
-						directIndices = append(directIndices, tgtIdx)
+				for _, targets := range [][]string{dep.DependsOn, dep.Provides} {
+					for _, target := range targets {
+						if tgtIdx, ok := bomRefToIndex[target]; ok {
+							directIndices = append(directIndices, tgtIdx)
+						}
 					}
 				}
 				continue
@@ -481,12 +484,17 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		if !srcOK {
 			continue
 		}
-		for _, target := range dep.DependsOn {
-			tgtIdx, tgtOK := bomRefToIndex[target]
-			if tgtOK {
-				relSources = append(relSources, srcIdx)
-				relTargets = append(relTargets, tgtIdx)
-				relTypes = append(relTypes, "DEPENDS_ON")
+		for _, relationship := range []struct {
+			targets []string
+			kind    string
+		}{{dep.DependsOn, "DEPENDS_ON"}, {dep.Provides, "PROVIDES"}} {
+			for _, target := range relationship.targets {
+				tgtIdx, tgtOK := bomRefToIndex[target]
+				if tgtOK {
+					relSources = append(relSources, srcIdx)
+					relTargets = append(relTargets, tgtIdx)
+					relTypes = append(relTypes, relationship.kind)
+				}
 			}
 		}
 	}
@@ -520,7 +528,14 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 			n++
 		}
 		var roots []uint32
-		if rootRef != "" && refCounts[rootRef] <= 1 {
+		rootHasDependency := false
+		for _, dep := range doc.Dependencies {
+			if dep.Ref == rootRef && rootRef != "" {
+				rootHasDependency = true
+				break
+			}
+		}
+		if rootRef != "" && rootHasDependency && refCounts[rootRef] <= 1 {
 			root, ok := fullRefs[rootRef]
 			if !ok {
 				root = uint32(n)
@@ -538,15 +553,20 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 				unresolvedSource = true
 				continue
 			}
-			for _, ref := range dep.DependsOn {
-				if tgt, ok := fullRefs[ref]; ok {
-					sources = append(sources, src)
-					targets = append(targets, tgt)
-					types = append(types, "DEPENDS_ON")
+			for _, relationship := range []struct {
+				targets []string
+				kind    string
+			}{{dep.DependsOn, "DEPENDS_ON"}, {dep.Provides, "PROVIDES"}} {
+				for _, ref := range relationship.targets {
+					if tgt, ok := fullRefs[ref]; ok {
+						sources = append(sources, src)
+						targets = append(targets, tgt)
+						types = append(types, relationship.kind)
+					}
 				}
 			}
 		}
-		if len(roots) == 0 && (rootRef != "" || unresolvedSource || hasDuplicateRefs(refCounts)) {
+		if len(roots) == 0 && (unresolvedSource || hasDuplicateRefs(refCounts)) {
 			// Suppress the inferred-root fallback when identities are ambiguous.
 			roots = append(roots, uint32(n))
 			n++
@@ -556,7 +576,7 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 
 	var description string
 	if doc.Metadata.Component != nil {
-		description = doc.Metadata.Component.Description
+		_ = json.Unmarshal(doc.Metadata.Component.Description, &description)
 	}
 	var evidenceTools []string
 	for _, tool := range doc.Metadata.Tools {

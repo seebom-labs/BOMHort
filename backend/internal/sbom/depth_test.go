@@ -133,12 +133,12 @@ func TestParse_CryptoGraphDepths(t *testing.T) {
 			want:         []uint16{0, 2},
 		},
 		{
-			name:     "explicit root without graph does not infer a disconnected root",
+			name:     "explicit root without a dependency entry infers the declared software graph",
 			metadata: `"component":{"type":"application","bom-ref":"root","name":"app"}`,
 			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
 					{"type":"library","bom-ref":"lib","name":"lib"},{"type":"library","bom-ref":"nested","name":"nested"}`,
 			dependencies: `{"ref":"lib","dependsOn":["nested"]}`,
-			want:         []uint16{depgraph.Unknown, depgraph.Unknown}, sources: []uint32{0}, targets: []uint32{1},
+			want:         []uint16{0, 1}, sources: []uint32{0}, targets: []uint32{1},
 		},
 		{
 			name: "missing root uses full graph fallback",

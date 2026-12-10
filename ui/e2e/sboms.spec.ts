@@ -53,6 +53,47 @@ test.describe('SBOM Explorer', () => {
     await page.getByRole('button', { name: /Download/ }).click();
     expect((await download).suggestedFilename()).toMatch(/\.json$/);
   });
+
+  test('an inspected document with no crypto assets does not select the Cryptography tab', async ({ page }) => {
+    const sbom = await first<Sbom>(page, '/sboms?page_size=1');
+    await page.route(`**/api/v1/sboms/${sbom.sbom_id}/crypto**`, route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ inspected: true, data: [], total: 0, page: 1, page_size: 50 }),
+      }),
+    );
+
+    await page.goto(`/sboms/${sbom.sbom_id}`);
+    await expect(page.locator('.tabs button', { hasText: 'Cryptography' })).toContainText('(0)');
+    await expect(page.locator('.tabs button.active')).toContainText('Vulnerabilities');
+  });
+
+  test('a document with crypto assets defaults to the Cryptography tab', async ({ page }) => {
+    const sbom = await first<Sbom>(page, '/sboms?page_size=1');
+    await page.route(`**/api/v1/sboms/${sbom.sbom_id}/crypto**`, route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          inspected: true,
+          data: [{
+            ref: 'rsa-ref',
+            name: 'RSA-2048',
+            properties: { assetType: 'algorithm' },
+            used_by_refs: [],
+            quantum_class: 'quantum_vulnerable',
+          }],
+          total: 1,
+          page: 1,
+          page_size: 50,
+        }),
+      }),
+    );
+
+    await page.goto(`/sboms/${sbom.sbom_id}`);
+    await expect(page.locator('.tabs button.active')).toContainText('Cryptography (1)');
+  });
 });
 
 test.describe('not found', () => {

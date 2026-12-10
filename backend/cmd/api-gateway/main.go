@@ -62,12 +62,24 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 // vulnIDPattern validates vulnerability IDs (e.g., CVE-2024-12345, GHSA-xxxx-xxxx-xxxx).
 var vulnIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
+func parseCryptoPolicyRefreshInterval(value string) (time.Duration, error) {
+	interval, err := time.ParseDuration(value)
+	if err != nil || interval < 0 || value == "0" {
+		return 0, fmt.Errorf("invalid CRYPTO_POLICY_REFRESH_INTERVAL %q (want a duration such as 60s, or 0s to disable)", value)
+	}
+	return interval, nil
+}
+
 func main() {
 	log.Println("BOMHort API Gateway starting...")
 
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
+	}
+	cryptoPolicyRefreshInterval, err := parseCryptoPolicyRefreshInterval(cfg.CryptoPolicyRefreshInterval)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	// Warn if CORS credentials are enabled alongside wildcard origins,
@@ -172,7 +184,7 @@ func main() {
 		Paths:  []string{cfg.CryptoPolicyFile},
 		Token:  cfg.CryptoPolicySourceToken,
 		S3:     rulesourceS3,
-	}, cfg.CryptoPolicyRefreshInterval)
+	}, cryptoPolicyRefreshInterval)
 	if err != nil {
 		log.Fatalf("Invalid crypto policy source: %v", err)
 	}

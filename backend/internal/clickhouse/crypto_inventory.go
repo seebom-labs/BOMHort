@@ -41,7 +41,7 @@ func cryptoInventoryFrom(filters CryptoInventoryFilters) (string, []any, error) 
 	)`
 	from := ` FROM ` + documents + ` AS d
 		INNER JOIN ` + cryptoDocumentsLatest + ` AS cd ON d.sbom_id = cd.sbom_id
-		INNER JOIN crypto_assets AS a ON a.sbom_id = cd.sbom_id AND a.generation = cd.generation
+		INNER JOIN ` + cryptoAssetsLatest + ` AS a ON a.sbom_id = cd.sbom_id AND a.generation = cd.generation
 		WHERE (? = '' OR d.project_name = ?)
 		AND (? = '' OR d.cluster = ?)
 		AND (? = '' OR d.namespace = ?)

@@ -53,6 +53,7 @@ func validateRepairReferences(data []byte) error {
 	var deps []struct {
 		Ref       string   `json:"ref"`
 		DependsOn []string `json:"dependsOn"`
+		Provides  []string `json:"provides"`
 	}
 	if raw := doc["dependencies"]; len(raw) != 0 {
 		if err := json.Unmarshal(raw, &deps); err != nil {
@@ -63,9 +64,11 @@ func validateRepairReferences(data []byte) error {
 		if dep.Ref == "" || !refs[dep.Ref] {
 			return fmt.Errorf("dependency has missing source reference %q", dep.Ref)
 		}
-		for _, ref := range dep.DependsOn {
-			if ref == "" || !refs[ref] {
-				return fmt.Errorf("dependency has missing target reference %q", ref)
+		for _, targets := range [][]string{dep.DependsOn, dep.Provides} {
+			for _, ref := range targets {
+				if ref == "" || !refs[ref] {
+					return fmt.Errorf("dependency has missing target reference %q", ref)
+				}
 			}
 		}
 	}

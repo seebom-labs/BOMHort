@@ -39,6 +39,7 @@ export interface CryptoAsset {
   quantum_class: 'quantum_vulnerable' | 'quantum_reduced' | 'pqc' | 'hybrid' | 'unknown';
   used_by_refs: string[] | null;
   used_by_components?: { ref: string; name: string }[];
+  used_by_truncated?: boolean;
   signature_algorithm?: string;
   certificate_evidence?: {
     serial_number?: string;

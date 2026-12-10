@@ -149,6 +149,14 @@ func TestParse_CryptoAmbiguousReferences(t *testing.T) {
 			depths: []uint16{1, 2}, sources: []uint32{0}, targets: []uint32{1},
 		},
 		{
+			name:     "missing root dependency infers the software graph root",
+			metadata: `"component":{"type":"application","bom-ref":"root","name":"app"}`,
+			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA"},
+				{"type":"library","bom-ref":"a","name":"a"},{"type":"library","bom-ref":"b","name":"b"}`,
+			dependencies: `{"ref":"a","dependsOn":["b"]}`,
+			depths:       []uint16{0, 1}, sources: []uint32{0}, targets: []uint32{1},
+		},
+		{
 			name: "duplicate target still suppresses fallback",
 			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA"},
 				{"type":"library","bom-ref":"good","name":"good"},{"type":"library","bom-ref":"tail","name":"tail"},
@@ -174,6 +182,28 @@ func TestParse_CryptoAmbiguousReferences(t *testing.T) {
 					tt.depths, tt.sources, tt.targets, tt.direct)
 			}
 		})
+	}
+}
+
+func TestParse_ProvidesRelationships(t *testing.T) {
+	raw := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"metadata":{"component":{"type":"application","bom-ref":"root","name":"app"}},
+		"components":[{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA"},
+			{"type":"library","bom-ref":"provider","name":"provider"},
+			{"type":"library","bom-ref":"provided","name":"provided"}],
+		"dependencies":[{"ref":"root","provides":["provider"]},{"ref":"provider","provides":["provided"]}]}`)
+	result, err := Parse(raw, "app.json", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Packages.DirectIndices, []uint32{0}) ||
+		!reflect.DeepEqual(result.Packages.PackageDepths, []uint16{1, 2}) {
+		t.Fatalf("direct indices/depths = %v/%v", result.Packages.DirectIndices, result.Packages.PackageDepths)
+	}
+	if !reflect.DeepEqual(result.Packages.RelTypes, []string{"PROVIDES"}) ||
+		!reflect.DeepEqual(result.Packages.RelSourceIndices, []uint32{0}) ||
+		!reflect.DeepEqual(result.Packages.RelTargetIndices, []uint32{1}) {
+		t.Fatalf("relationships = %v %v -> %v", result.Packages.RelTypes, result.Packages.RelSourceIndices, result.Packages.RelTargetIndices)
 	}
 }
 

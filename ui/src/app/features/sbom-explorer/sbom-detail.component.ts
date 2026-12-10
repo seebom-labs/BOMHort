@@ -631,7 +631,7 @@ export class SbomDetailComponent implements OnInit, OnDestroy {
     ).subscribe({
       next: crypto => {
         this.crypto = crypto;
-        if (selectDefault && crypto.inspected && !this.tabSelected) this.activeTab = 'crypto';
+        if (selectDefault && crypto.inspected && crypto.total > 0 && !this.tabSelected) this.activeTab = 'crypto';
         this.cdr.markForCheck();
       },
       error: () => { this.cryptoError = true; this.cdr.markForCheck(); },

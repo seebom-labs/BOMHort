@@ -36,3 +36,14 @@ func TestCryptoInventoryAssetFilters(t *testing.T) {
 		t.Fatal("reference sort missing")
 	}
 }
+
+func TestCryptoInventoryRestrictsAssetsToLatestInspectionGeneration(t *testing.T) {
+	query, _, err := cryptoInventoryFrom(CryptoInventoryFilters{Historical: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, cryptoAssetsLatest) ||
+		!strings.Contains(cryptoAssetsLatest, "(sbom_id, generation) IN") {
+		t.Fatalf("inventory does not prune superseded inspection generations: %s", query)
+	}
+}

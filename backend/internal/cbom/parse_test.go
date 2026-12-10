@@ -2,6 +2,7 @@ package cbom
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -59,12 +60,87 @@ func TestExtractMixedAndNestedAssets(t *testing.T) {
 }
 
 func TestExtractRejectsInvalidDocuments(t *testing.T) {
-	for _, input := range []string{`{"bomFormat":"SPDX"}`, `{"bomFormat":"CycloneDX",`, `{"bomFormat":"CycloneDX"} true`, `{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","cryptoProperties":{"algorithmProperties":{"classicalSecurityLevel":"bad"}}}]}`} {
+	for _, input := range []string{`{"bomFormat":"SPDX"}`, `{"bomFormat":"CycloneDX",`, `{"bomFormat":"CycloneDX"} true`} {
 		if _, err := Extract(strings.NewReader(input)); err == nil {
 			t.Errorf("expected error for %s", input)
 		}
 	}
+}
 
+func TestExtractToleratesNonconformingCryptoMetadata(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","metadata":{"component":{"description":{"text":"ignored"}}},
+		"components":[{"type":"cryptographic-asset","name":"RSA-PSS","cryptoProperties":{"assetType":"algorithm",
+		"algorithmProperties":{"certificationLevel":"FIPS 140-3","classicalSecurityLevel":"112"}}}]}`
+	assets, err := Extract(strings.NewReader(input))
+	if err != nil || len(assets) != 1 {
+		t.Fatalf("extract: assets=%+v err=%v", assets, err)
+	}
+	properties := assets[0].Properties.Algorithm
+	if properties == nil || !reflect.DeepEqual(properties.CertificationLevel, []string{"FIPS 140-3"}) ||
+		properties.ClassicalSecurityLevel == nil || *properties.ClassicalSecurityLevel != 112 {
+		t.Fatalf("metadata was not normalized: %+v", properties)
+	}
+}
+
+func TestExtractBoundsUsedByReferences(t *testing.T) {
+	var input strings.Builder
+	input.WriteString(`{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","bom-ref":"alg","name":"RSA"},{"type":"library","bom-ref":"source","name":"`)
+	input.WriteString(strings.Repeat("x", 2048))
+	input.WriteString(`"}],"dependencies":[{"ref":"source","dependsOn":["alg"]}]}`)
+	assets, err := Extract(strings.NewReader(input.String()))
+	if err != nil || len(assets) != 1 {
+		t.Fatalf("extract: assets=%+v err=%v", assets, err)
+	}
+	if len(assets[0].UsedByRefs) != 1 || len(assets[0].UsedByComponents) != 1 ||
+		len(assets[0].UsedByComponents[0].Name) > 512 || !assets[0].UsedByTruncated {
+		t.Fatalf("reference data not bounded: %+v", assets[0])
+	}
+}
+
+func TestExtractCapsReferenceCountPerAsset(t *testing.T) {
+	var input strings.Builder
+	input.WriteString(`{"bomFormat":"CycloneDX","components":[{"type":"cryptographic-asset","bom-ref":"alg","name":"RSA"}`)
+	var dependencies []string
+	for i := 0; i < 130; i++ {
+		ref := fmt.Sprintf("source-%03d", i)
+		fmt.Fprintf(&input, `,{"type":"library","bom-ref":%q,"name":"library"}`, ref)
+		dependencies = append(dependencies, fmt.Sprintf(`{"ref":%q,"dependsOn":["alg"]}`, ref))
+	}
+	input.WriteString(`],"dependencies":[`)
+	input.WriteString(strings.Join(dependencies, ","))
+	input.WriteString(`]}`)
+	assets, err := Extract(strings.NewReader(input.String()))
+	if err != nil || len(assets) != 1 {
+		t.Fatalf("extract: assets=%+v err=%v", assets, err)
+	}
+	if len(assets[0].UsedByRefs) != 128 || !assets[0].UsedByTruncated {
+		t.Fatalf("reference cap not applied: count=%d truncated=%v", len(assets[0].UsedByRefs), assets[0].UsedByTruncated)
+	}
+}
+
+func TestExtractCapsReferenceCountPerDocument(t *testing.T) {
+	var input, targets strings.Builder
+	input.WriteString(`{"bomFormat":"CycloneDX","components":[`)
+	for i := 0; i < 4097; i++ {
+		if i > 0 {
+			input.WriteByte(',')
+			targets.WriteByte(',')
+		}
+		ref := fmt.Sprintf("asset-%04d", i)
+		fmt.Fprintf(&input, `{"type":"cryptographic-asset","bom-ref":%q,"name":"RSA"}`, ref)
+		fmt.Fprintf(&targets, "%q", ref)
+	}
+	input.WriteString(`],"dependencies":[{"ref":"source","dependsOn":[`)
+	input.WriteString(targets.String())
+	input.WriteString(`]}],"metadata":{"component":{"type":"application","bom-ref":"source","name":"app"}}}`)
+	assets, err := Extract(strings.NewReader(input.String()))
+	if err != nil || len(assets) != 4097 {
+		t.Fatalf("extract: count=%d err=%v", len(assets), err)
+	}
+	if len(assets[0].UsedByRefs) != 1 || assets[0].UsedByTruncated ||
+		len(assets[len(assets)-1].UsedByRefs) != 0 || !assets[len(assets)-1].UsedByTruncated {
+		t.Fatalf("document cap not applied at expected assets: first=%+v last=%+v", assets[0], assets[len(assets)-1])
+	}
 }
 
 func TestExtractCryptoPropertyReferences(t *testing.T) {
@@ -195,6 +271,17 @@ func TestExtractIgnoresAmbiguousReferences(t *testing.T) {
 	}
 	if assets[2].SignatureAlgorithm != "" {
 		t.Fatalf("ambiguous signature reference resolved: %+v", assets[2])
+	}
+}
+
+func TestExtractDependenciesProvidesReferences(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","components":[
+	  {"type":"cryptographic-asset","bom-ref":"alg","name":"RSA"},
+	  {"type":"library","bom-ref":"provider","name":"provider"}],
+	  "dependencies":[{"ref":"provider","provides":["alg"]}]}`
+	assets, err := Extract(strings.NewReader(input))
+	if err != nil || len(assets) != 1 || !reflect.DeepEqual(assets[0].UsedByRefs, []string{"provider"}) {
+		t.Fatalf("provides reference: assets=%+v err=%v", assets, err)
 	}
 }
 

@@ -51,12 +51,16 @@ func TestCycloneDXFastPathMatchesCryptoExtraction(t *testing.T) {
 	}
 }
 
-func TestCycloneDXFastPathRejectsInvalidCryptoProperties(t *testing.T) {
-	input := `{"bomFormat":"CycloneDX","components":[{"type":"library","cryptoProperties":{"algorithmProperties":{"classicalSecurityLevel":"invalid"}}}]}`
-	if _, _, err := cbom.ExtractDocument(strings.NewReader(input)); err == nil {
-		t.Fatal("expected crypto extraction to reject invalid properties")
+func TestCycloneDXFastPathToleratesNonconformingCryptoProperties(t *testing.T) {
+	input := `{"bomFormat":"CycloneDX","metadata":{"component":{"type":"application","description":{"text":"source"}}},
+		"components":[{"type":"cryptographic-asset","bom-ref":"rsa","name":"RSA-PSS",
+			"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{"classicalSecurityLevel":"invalid"}}}]}`
+	assets, _, err := cbom.ExtractDocument(strings.NewReader(input))
+	if err != nil || len(assets) != 1 {
+		t.Fatalf("crypto extraction rejected optional nonconforming metadata: assets=%+v err=%v", assets, err)
 	}
-	if _, err := Parse(strings.NewReader(input), "test.json", "hash"); err == nil {
-		t.Fatal("fast path accepted invalid crypto properties")
+	result, err := Parse(strings.NewReader(input), "test.json", "hash")
+	if err != nil || !result.CryptoInspected || len(result.CryptoAssets) != 1 {
+		t.Fatalf("fast path rejected optional nonconforming metadata: result=%+v err=%v", result, err)
 	}
 }

@@ -36,6 +36,13 @@ type CryptoLibraryFilters struct {
 
 const cryptoLibraryIdentity = `lowerUTF8(decodeURLComponent(replaceRegexpAll(pkg.4, '[@?#].*$', '')))`
 
+func cryptoLibraryAssessment(catalog *cryptolibrary.Catalog, purl, version string) cryptolibrary.Assessment {
+	if assessment, ok := catalog.Match(purl, version); ok {
+		return assessment
+	}
+	return cryptolibrary.Assessment{PQCCapability: "unknown", Reason: "PURL did not match a catalogue entry after parsing"}
+}
+
 func cryptoLibraryFrom(catalog *cryptolibrary.Catalog, filters CryptoLibraryFilters) (string, []any) {
 	documents := `(
 		SELECT s.sbom_id, s.source_file, s.document_version, s.cluster, s.namespace, s.tags,
@@ -96,11 +103,7 @@ func (c *Client) QueryCryptoLibraries(ctx context.Context, catalog *cryptolibrar
 		if err := rows.Scan(&item.Project, &item.Version, &item.SBOMID, &item.SourceFile, &item.Cluster, &item.Namespace, &item.PackageName, &item.PackageVersion, &item.PURL, &item.ProjectCount); err != nil {
 			return nil, fmt.Errorf("scan crypto library: %w", err)
 		}
-		var ok bool
-		item.Assessment, ok = catalog.Match(item.PURL, item.PackageVersion)
-		if !ok {
-			return nil, fmt.Errorf("crypto library query returned unmatched PURL")
-		}
+		item.Assessment = cryptoLibraryAssessment(catalog, item.PURL, item.PackageVersion)
 		result.Data = append(result.Data, item)
 	}
 	if err := rows.Err(); err != nil {

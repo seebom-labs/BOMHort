@@ -101,6 +101,7 @@ import { CryptoAgilityComponent } from './crypto-agility.component';
         <div><a [routerLink]="['/sboms', item.sbom_id]">Document {{ item.sbom_id }}</a>
           <span *ngIf="item.ref"> · reference: {{ item.ref }}</span></div>
         <div>{{ item.used_by_refs?.length || 0 }} declared references</div>
+        <div *ngIf="item.used_by_truncated" role="status">Reference list truncated at the safety limit.</div>
         <div *ngFor="let suite of item.suite_indicators">
           Suite {{ suite.name || '(unnamed)' }}:
           <span *ngFor="let class of suite.classes" class="badge" [attr.data-class]="class">{{ class | cryptoLabel }}</span>

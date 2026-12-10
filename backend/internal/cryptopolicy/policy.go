@@ -150,6 +150,11 @@ func rejectDuplicateKeys(dec *json.Decoder, depth int) error {
 			if !ok {
 				return fmt.Errorf("invalid object key")
 			}
+			for i := 0; i < len(name); i++ {
+				if name[i] >= 0x80 {
+					return fmt.Errorf("non-ASCII object key %q", name)
+				}
+			}
 			name = strings.ToLower(name)
 			if seen[name] {
 				return fmt.Errorf("duplicate field %q", name)

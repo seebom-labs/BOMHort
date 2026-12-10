@@ -302,6 +302,22 @@ that require investigation; those documents were not repaired. After the
 pending journal is cleared, address those errors and retry, or explicitly
 accept their remaining contamination before bringing services back.
 
+**Kubernetes:** pause GitOps/Helm reconciliation for the release and record the
+desired replica counts and CronJob suspend states. Scale the API gateway and
+parsing-worker deployments to zero, suspend the ingestion-watcher and
+cve-refresher CronJobs, and stop any other client or maintenance job that can
+read or write the affected tables. Wait for pods to terminate and ClickHouse
+mutations to finish. Create a one-off Kubernetes `Job` from the rendered
+parsing-worker pod template so it uses the same image, service account,
+environment, secrets, database and original-store mounts; set its args to the
+repair command above and mount a private persistent volume at the journal
+directory. Do not mount that journal from an ephemeral `emptyDir`. Wait for the
+Job to finish and inspect its logs and exit status; if it fails, leave services
+stopped and rerun the same Job configuration with the same database and
+persistent journal. Once repair and any required investigation are complete,
+remove the maintenance Job, restore the saved Helm values and CronJob states,
+and resume reconciliation.
+
 The legacy `dashboard_stats_mv` is an insert-time aggregate and ClickHouse
 mutations do not update it. It is not used by the BOMHort dashboard queries,
 but external consumers of that materialized view must not treat it as a
