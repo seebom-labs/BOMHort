@@ -11,7 +11,7 @@ import (
 
 // "Latest" is the highest version, not the last ingest (#494): a backfill
 // ingests versions in arbitrary order.
-func TestProjectLatestIsHighestVersion(t *testing.T) {
+func TestProjectLatestIsHighestVersionSeeded(t *testing.T) {
 	c := testClient(t)
 	ctx := context.Background()
 	suffix := uuid.New().String()[:8]
@@ -40,6 +40,19 @@ func TestProjectLatestIsHighestVersion(t *testing.T) {
 			{uuid.NewString(), "abc", now.Add(-2 * time.Hour)},
 			{uuid.NewString(), "", now.Add(-1 * time.Hour)},
 		}, 1, ""},
+		// #686: the older digest has the bigger digits.
+		{"image digests fall back to ingest time", []sb{
+			{uuid.NewString(), "sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d", now.Add(-2 * time.Hour)},
+			{uuid.NewString(), "sha256:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b", now.Add(-1 * time.Hour)},
+		}, 1, ""},
+		{"digest after a repository name", []sb{
+			{uuid.NewString(), "ghcr.io/acme/app@sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d", now.Add(-2 * time.Hour)},
+			{uuid.NewString(), "ghcr.io/acme/app@sha256:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b", now.Add(-1 * time.Hour)},
+		}, 1, ""},
+		{"version before a digest still counts", []sb{
+			{uuid.NewString(), "1.10.0@sha256:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b", now.Add(-2 * time.Hour)},
+			{uuid.NewString(), "1.9.0@sha256:9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d", now.Add(-1 * time.Hour)},
+		}, 0, ""},
 	}
 
 	var ids []string
