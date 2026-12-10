@@ -61,14 +61,16 @@ type SBOMListItem struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	DocumentVersion  string `json:"document_version,omitempty"`
+	PackageCount     uint64 `json:"package_count"`
+	VulnCount        uint64 `json:"vuln_count"`
+	CryptoInspected  bool   `json:"crypto_inspected"`
+	CryptoAssetCount uint64 `json:"crypto_asset_count"`
+	IngestedAt       string `json:"ingested_at"`
+	SourceRepo       string `json:"source_repo,omitempty"`
+	SourceRef        string `json:"source_ref,omitempty"`
+	ImageRef         string `json:"image_ref,omitempty"`
+	ImageDigest      string `json:"image_digest,omitempty"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
