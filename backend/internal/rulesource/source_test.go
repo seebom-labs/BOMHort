@@ -147,7 +147,9 @@ func TestHTTPFetcherRedirectSecurity(t *testing.T) {
 	}{
 		{"same origin", []string{"https://example.com/next"}, []bool{true, true}, false},
 		{"default port", []string{"https://EXAMPLE.com:443/next"}, []bool{true, true}, false},
+		{"default port chain", []string{"https://EXAMPLE.com:443/next", "https://example.com/end"}, []bool{true, true, true}, false},
 		{"different port", []string{"https://example.com:8443/next"}, []bool{true, false}, false},
+		{"different port and back", []string{"https://example.com:8443/next", "https://example.com/end"}, []bool{true, false, false}, false},
 		{"subdomain", []string{"https://sub.example.com/next"}, []bool{true, false}, false},
 		{"other host", []string{"https://other.example/next"}, []bool{true, false}, false},
 		{"other host userinfo", []string{"https://user:pass@other.example/next"}, []bool{true, false}, false},

@@ -102,6 +102,19 @@ func New(opts Options) (Fetcher, error) {
 			if req.URL.Scheme != "https" {
 				return errors.New("rules source redirect must use https")
 			}
+			sameChain := true
+			for _, previous := range via {
+				if !sameOrigin(u, previous.URL) {
+					sameChain = false
+					break
+				}
+			}
+			// Go 1.26 can strip auth for equivalent hosts with different casing.
+			if sameChain && sameOrigin(u, req.URL) && req.Header.Get("Authorization") == "" && len(via) > 0 {
+				if auth := via[len(via)-1].Header.Get("Authorization"); auth != "" {
+					req.Header.Set("Authorization", auth)
+				}
+			}
 			if client.CheckRedirect != nil {
 				if err := client.CheckRedirect(req, via); err != nil {
 					return err
@@ -116,6 +129,8 @@ func New(opts Options) (Fetcher, error) {
 				req.Header.Del("Authorization")
 				req.Header.Del("Referer")
 				req.URL.User = nil
+			} else if !sameChain {
+				req.Header.Del("Authorization")
 			}
 			return nil
 		}
