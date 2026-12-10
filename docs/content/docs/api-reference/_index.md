@@ -176,6 +176,26 @@ Every finding says whether public exploit code exists for its CVE — the signal
 
 The fields appear on `/api/v1/vulnerabilities` (and its cluster/namespace variants), `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities` and the CSV report. Each of these accepts `?exploit=available` to keep only findings with public exploit code; any other value is a `400`. The signal is looked up at query time, so a template published today shows on findings ingested months ago without a re-scan, and an entry removed upstream disappears with the next refresh.
 
+
+### EPSS scores {#epss}
+
+Every finding whose CVE has an [EPSS](https://www.first.org/epss/) score carries it (#64): FIRST's estimate of the probability that the CVE is exploited in the wild within the next 30 days. CVSS says how bad a flaw would be; EPSS says how likely it is to be used. The `cve-refresher` downloads the daily feed (see [Deployment](/docs/deployment/#epss-scores)); a finding is matched by its `vuln_id` **or** any alias, so a finding stored as `GO-…` or `GHSA-…` gets the score of its CVE. Only the newest stored day is used.
+
+| Field | Description |
+|-------|-------------|
+| `epss_score` | Probability of exploitation in the next 30 days, `0`–`1`. When the finding's ids name several scored CVEs, the highest. |
+| `epss_percentile` | Rank of that score among all scored CVEs, `0`–`1` (`0.95`: higher than 95 % of CVEs). |
+| `epss_date` | The day the score was published (`YYYY-MM-DD`). |
+
+All three are omitted when the finding has no score (no CVE, a CVE EPSS does not cover yet, or no feed downloaded), so "unscored" is never confused with a score of `0`.
+
+```json
+"epss_score": 0.01072,
+"epss_percentile": 0.66308,
+"epss_date": "2026-12-09"
+```
+
+`?sort=epss_score` on the finding listings orders by score, highest first; unscored findings come last, in the default order.
 ### Error Responses
 
 All errors return:
@@ -1054,7 +1074,7 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or an advisory feed name |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
-| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
 
 **Response:** `200 OK`
 ```json
@@ -1276,7 +1296,7 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
-| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
 | `status` | string | all | Filter by derived SLA status: `open`, `in_progress`, `mitigated`, `fixed`, `not_affected`, or `overdue` (#411). `mitigated` is accepted but never produced yet. |
 
 The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
@@ -1395,7 +1415,7 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
-| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
 | `status` | string | all | Filter by derived SLA status: `open`, `in_progress`, `mitigated`, `fixed`, `not_affected`, or `overdue` (#411). `mitigated` is accepted but never produced yet. |
 
 The ownership filters work as on the JSON listing.
@@ -1405,8 +1425,8 @@ A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 **Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
-cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version,sla_status,due_date,days_remaining
-CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1,not_affected,,
+cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version,sla_status,due_date,days_remaining,epss_score,epss_percentile,epss_date
+CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1,not_affected,,,0.01072,0.66308,2026-12-09
 ```
 
 - `cve_id` comes first because that is the id audit questionnaires ask for. It is empty when the flaw has no CVE (see [Vulnerability ids and aliases](#vulnerability-ids)). `aliases` are `;`-joined.
@@ -1415,6 +1435,7 @@ CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/g
 - `remediation_status`, `action_statement`, `action_statement_timestamp` and `vex_author` carry the winning VEX statement's remediation record (#413) — what is being done, decided when, by whom. `action_statement_timestamp` is empty for statements ingested before migration `036` or produced without the OpenVEX timestamp.
 - `cvss_score`, `cvss_vector` and `cvss_version` carry the highest-version CVSS rating from OSV (#408) and are empty when unknown.
 - `sla_status`, `due_date`, and `days_remaining` carry the policy-derived remediation SLA status and target deadline (#411). `due_date` and `days_remaining` are empty when the clock is paused or `discovered_at` is missing.
+- `epss_score`, `epss_percentile` and `epss_date` carry the finding's [EPSS score](#epss) and are empty when it has none.
 - Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them as formulas (CSV injection). Summaries come from OSV, and PURLs and file names come from uploaded SBOMs, so the export cannot trust them.
 - The status line goes out before the first row. If the database fails mid-export, the file is cut short and the gateway logs `vulnerability report truncated`. A query that fails up front returns `500` with a JSON error and no file.
 
@@ -1715,7 +1736,7 @@ One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
 among all statements scoped to any of the project's SBOMs that cover the pair,
 the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), `?min_cvss=`, and `?sort=cvss_score` like `GET /api/v1/vulnerabilities`.
+project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), `?min_cvss=`, and `?sort=cvss_score` or `?sort=epss_score` like `GET /api/v1/vulnerabilities`.
 
 ### `GET /api/v1/projects/{name}/packages`
 

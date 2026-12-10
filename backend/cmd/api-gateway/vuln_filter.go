@@ -342,7 +342,7 @@ func parseSource(raw string) (string, bool) {
 
 const (
 	invalidMinCVSSMsg = "Invalid min_cvss (expected a number between 0 and 10)"
-	invalidSortMsg    = "Invalid sort (expected severity or cvss_score)"
+	invalidSortMsg    = "Invalid sort (expected severity, cvss_score or epss_score)"
 )
 
 func parseMinCVSS(raw string) (*float32, bool) {
@@ -363,8 +363,8 @@ func parseVulnSort(raw string) (string, bool) {
 	switch raw {
 	case "", "severity":
 		return "", true
-	case "cvss_score":
-		return "cvss_score", true
+	case "cvss_score", "epss_score":
+		return raw, true
 	default:
 		return "", false
 	}

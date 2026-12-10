@@ -398,6 +398,16 @@ export interface VulnerabilityListItem {
   exploit_available?: boolean;
   exploit_sources?: ExploitSource[];
   exploits?: ExploitRef[];
+  /**
+   * FIRST EPSS score of the finding's CVE (#64): the probability (0-1) that
+   * it is exploited in the wild within the next 30 days, matched by vuln_id
+   * or any alias (the highest wins). `epss_percentile` ranks it among all
+   * scored CVEs (0-1), `epss_date` is the score day (YYYY-MM-DD). All three
+   * are absent for a finding without a score, never 0.
+   */
+  epss_score?: number;
+  epss_percentile?: number;
+  epss_date?: string;
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
   /** Remediation SLA fields derived at query time (#411). */
@@ -1018,7 +1028,7 @@ export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
   min_cvss?: number;
-  sort?: 'severity' | 'cvss_score' | '';
+  sort?: 'severity' | 'cvss_score' | 'epss_score' | '';
   status?: RemediationStatus | '';
 }
 

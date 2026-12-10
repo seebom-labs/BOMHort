@@ -739,6 +739,25 @@ For air-gapped installs, mirror the three files and point `urls` at an internal 
 
 The data lives in `exploit_refs` (migration `033`). Findings are matched against it at query time, by `vuln_id` or any alias, so nothing has to be re-scanned when a new exploit appears.
 
+### EPSS scores
+
+`cve-refresher` also downloads, on every run, FIRST's daily [EPSS](https://www.first.org/epss/) feed (#64): for every published CVE, the probability that it is exploited in the next 30 days and that score's percentile. Findings carry `epss_score`, `epss_percentile` and `epss_date`, and the listings and the CSV report take `?sort=epss_score` ([API reference](content/docs/api-reference/_index.md#epss)).
+
+The feed is one gzip-compressed CSV of about 3 MB (about 420,000 CVEs, a few seconds to store), from `https://epss.empiricalsecurity.com/epss_scores-current.csv.gz`; the older `epss.cyentia.com` address redirects there. The bulk file is used rather than FIRST's REST API, which is meant for single lookups. A day that is not newer than the stored one is skipped, so running the refresher twice a day costs one download.
+
+Thirty days are kept. After storing a new day the refresher deletes every day outside the 30-day window that ends at that day, counted from the newest stored day rather than by TTL: a feed that stops updating never empties the table. A download or parse failure keeps the stored days and is logged as a `WARNING`; a malformed line fails the whole day rather than storing part of it. The CVE refresh runs either way.
+
+```yaml
+cveRefresher:
+  epss:
+    enabled: true   # false: skip the download
+    url: ""         # empty = the newest upstream day
+```
+
+For air-gapped installs, mirror the file and point `url` at an internal `https://` location, or at `file:///path` on a volume you mount into the CronJob. Outside Helm the variables are `SKIP_EPSS` and `EPSS_FEED_URL`. Plain `http://` is refused, in the URL and as a redirect target; any other scheme stops the refresher at startup.
+
+The data lives in `epss_scores` (migration `039`), one row per CVE and day with the EPSS `model_version`, since scores of different models are not comparable. Findings are matched against the newest day at query time, by `vuln_id` or any alias.
+
 ## 8. Verifying the Deployment
 
 ```bash

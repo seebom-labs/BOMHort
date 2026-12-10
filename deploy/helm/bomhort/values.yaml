@@ -745,6 +745,15 @@ cveRefresher:
       nuclei: ""
       metasploit: ""
       exploitdb: ""
+  # EPSS scores (#64): FIRST's daily probability that a CVE is exploited in
+  # the next 30 days (one ~3 MB gzip CSV per run, 30 days kept). Findings
+  # carry epss_score / epss_percentile and the listings accept
+  # ?sort=epss_score.
+  epss:
+    enabled: true
+    # Override the feed, e.g. an internal https:// mirror or file:// on a
+    # mounted volume. Empty = the newest upstream day.
+    url: ""
   resources:
     requests:
       cpu: 100m

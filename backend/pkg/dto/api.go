@@ -238,6 +238,14 @@ type VulnerabilityListItem struct {
 	SLAStatus     string `json:"sla_status,omitempty"`
 	DueDate       string `json:"due_date,omitempty"`
 	DaysRemaining *int   `json:"days_remaining,omitempty"`
+	// EPSSScore is FIRST's probability (0-1) that the finding's CVE is
+	// exploited in the wild within the next 30 days, EPSSPercentile ranks it
+	// among all scored CVEs, EPSSDate is the score day (#64). Matched by
+	// vuln_id or any alias; the highest score wins. All three are omitted
+	// for a finding without a score, so "unscored" stays apart from 0.
+	EPSSScore      *float32 `json:"epss_score,omitempty"`
+	EPSSPercentile *float32 `json:"epss_percentile,omitempty"`
+	EPSSDate       string   `json:"epss_date,omitempty"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).

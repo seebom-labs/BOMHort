@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,7 +54,12 @@ var vulnerabilityCSVHeader = []string{
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
 	"sla_status", "due_date", "days_remaining",
+	"epss_score", "epss_percentile", "epss_date",
 }
+
+// daysRemainingColumn is exempt from csvSafe: a negative number of days
+// must stay numeric.
+var daysRemainingColumn = slices.Index(vulnerabilityCSVHeader, "days_remaining")
 
 func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	depth := ""
@@ -68,6 +74,11 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	if v.DaysRemaining != nil {
 		daysRemaining = strconv.Itoa(*v.DaysRemaining)
 	}
+	epssScore, epssPercentile := "", ""
+	if v.EPSSScore != nil && v.EPSSPercentile != nil {
+		epssScore = strconv.FormatFloat(float64(*v.EPSSScore), 'f', -1, 32)
+		epssPercentile = strconv.FormatFloat(float64(*v.EPSSPercentile), 'f', -1, 32)
+	}
 	rec := []string{
 		v.CVEID, v.VulnID, strings.Join(v.Aliases, ";"), v.Severity, v.PURL, v.Summary,
 		v.FixedVersion, v.SourceFile, v.DiscoveredAt,
@@ -77,9 +88,10 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
 		v.SLAStatus, v.DueDate, daysRemaining,
+		epssScore, epssPercentile, v.EPSSDate,
 	}
 	for i := range rec {
-		if i == len(rec)-1 {
+		if i == daysRemainingColumn {
 			// days_remaining is a signed integer; negative values must stay numeric.
 			continue
 		}
