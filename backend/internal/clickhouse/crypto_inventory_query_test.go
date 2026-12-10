@@ -59,3 +59,9 @@ func TestCryptoInventoryScopesAssetReadToSelectedProjectDocuments(t *testing.T) 
 		t.Fatalf("asset read is not scoped to selected project SBOMs: %s", query)
 	}
 }
+
+func TestCryptoAssetTotalCountsDistinctIndices(t *testing.T) {
+	if !strings.Contains(cryptoAssetTotalQuery, "uniqExact(asset_index)") || strings.Contains(cryptoAssetTotalQuery, "count()") {
+		t.Fatalf("asset total must count distinct asset indices: %s", cryptoAssetTotalQuery)
+	}
+}

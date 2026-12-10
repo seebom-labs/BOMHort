@@ -421,10 +421,10 @@ func main() {
 	mux.HandleFunc("GET /api/v1/crypto/policy", cryptoPolicyHandler(chClient, cryptoPolicy))
 	mux.HandleFunc("GET /api/v1/crypto/libraries", cryptoLibrariesHandler(chClient, cryptoLibraries))
 	mux.HandleFunc("GET /api/v1/crypto/libraries/summary", cryptoLibrarySummaryHandler(chClient, cryptoLibraries))
-	mux.HandleFunc("GET /api/v1/reports/crypto-migration", cryptoMigrationReportHandler(
+	registerCryptoMigrationReportRoute(mux,
 		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
 			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
-		}))
+		})
 	registerCryptoPolicyReportRoute(mux,
 		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
 			return chClient.StreamCryptoInventoryFiltered(ctx, filters)

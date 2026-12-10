@@ -73,6 +73,11 @@ func TestPlanCryptoPackageRepair(t *testing.T) {
 		{"unreferenced software without stored match", func(_ *models.SBOMPackages, p *models.SBOMPackages, _ *[]cbom.Asset) {
 			p.PackageSPDXIDs[0] = ""
 		}, "differs from verified source or is ambiguous"},
+		{"unreferenced software matched twice", func(s *models.SBOMPackages, p *models.SBOMPackages, _ *[]cbom.Asset) {
+			s.PackageSPDXIDs[0] = ""
+			p.PackageSPDXIDs[0], p.PackageSPDXIDs[1] = "", ""
+			p.PackageNames[0], p.PackageVersions[0], p.PackagePURLs[0] = "alpha", "1", "pkg:a"
+		}, "differs from verified source or is ambiguous"},
 		{"duplicate asset ref", func(_ *models.SBOMPackages, _ *models.SBOMPackages, a *[]cbom.Asset) { *a = append(*a, (*a)[0]) }, "duplicate crypto"},
 		{"duplicate stored ref", func(s *models.SBOMPackages, _ *models.SBOMPackages, _ *[]cbom.Asset) {
 			s.PackageSPDXIDs[2] = s.PackageSPDXIDs[0]

@@ -14,3 +14,12 @@ func TestCryptoPolicyReportRouteRegistered(t *testing.T) {
 		t.Fatalf("route pattern = %q", pattern)
 	}
 }
+
+func TestCryptoMigrationReportRouteRegistered(t *testing.T) {
+	mux := http.NewServeMux()
+	registerCryptoMigrationReportRoute(mux, nil)
+	_, pattern := mux.Handler(httptest.NewRequest(http.MethodGet, "/api/v1/reports/crypto-migration", nil))
+	if pattern != "GET /api/v1/reports/crypto-migration" {
+		t.Fatalf("route pattern = %q", pattern)
+	}
+}
