@@ -70,6 +70,22 @@ describe('SbomDetailComponent', () => {
     expect(flat[2].licenseTitle).toBe('');
   });
 
+  it('should flag a dependency whose hash does not match its registry', () => {
+    const fixture = TestBed.createComponent(SbomDetailComponent);
+    const component = fixture.componentInstance as unknown as {
+      flattenTree(nodes: unknown[]): { integrityMismatch: boolean; integrityTitle: string }[];
+    };
+    const flat = component.flattenTree([
+      { index: 0, spdx_id: 'a', name: 'a', version: '1', purl: '', license: 'MIT', hash: 'sha512:bf69', integrity: 'mismatch', children: [] },
+      { index: 1, spdx_id: 'b', name: 'b', version: '1', purl: '', license: 'MIT', hash: 'sha1:aa', integrity: 'verified', children: [] },
+      { index: 2, spdx_id: 'c', name: 'c', version: '1', purl: '', license: 'MIT', children: [] },
+    ]);
+    expect(flat[0].integrityMismatch).toBe(true);
+    expect(flat[0].integrityTitle).toContain('sha512:bf69');
+    expect(flat[1].integrityMismatch).toBe(false);
+    expect(flat[2].integrityMismatch).toBe(false);
+  });
+
   it('should render every package of an expanded license as a non-shrinking row', () => {
     const fixture = TestBed.createComponent(SbomDetailComponent);
     const component = fixture.componentInstance;
