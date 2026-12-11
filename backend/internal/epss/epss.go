@@ -31,9 +31,16 @@ import (
 // older documentation redirects here.
 const DefaultURL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 
-// MaxUncompressedBytes caps the decompressed feed. It is about 13 MB today
-// (420k CVEs); the download itself is capped by exploit.MaxIndexBytes.
-const MaxUncompressedBytes = 256 << 20
+// The feed is held in memory while it is parsed and stored, so both caps
+// keep the refresher well inside its pod limit (512 MiB in the chart). Today
+// the feed is about 13 MB decompressed with 425,000 CVEs; the download itself
+// is capped by exploit.MaxIndexBytes.
+const (
+	// MaxUncompressedBytes caps the decompressed feed.
+	MaxUncompressedBytes = 32 << 20
+	// MaxScores caps the number of scores in one feed.
+	MaxScores = 750_000
+)
 
 // Score is the EPSS score of one CVE.
 type Score struct {
@@ -55,21 +62,25 @@ type Snapshot struct {
 }
 
 // ErrTooLarge is returned when the decompressed feed exceeds
-// MaxUncompressedBytes.
+// MaxUncompressedBytes or holds more than MaxScores scores.
 var ErrTooLarge = errors.New("EPSS feed exceeds size limit")
 
 // Parse reads a gzip-compressed feed. Any malformed line fails the whole
 // feed: a partial day would replace a complete one.
 func Parse(r io.Reader) (*Snapshot, error) {
+	return parse(r, MaxUncompressedBytes, MaxScores)
+}
+
+func parse(r io.Reader, maxBytes int64, maxScores int) (*Snapshot, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, fmt.Errorf("not a gzip stream: %w", err)
 	}
 	defer zr.Close()
-	return parseCSV(&limitedReader{r: zr, left: MaxUncompressedBytes})
+	return parseCSV(&limitedReader{r: zr, left: maxBytes}, maxScores)
 }
 
-func parseCSV(r io.Reader) (*Snapshot, error) {
+func parseCSV(r io.Reader, maxScores int) (*Snapshot, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 64<<10)
 
@@ -101,6 +112,9 @@ func parseCSV(r io.Reader) (*Snapshot, error) {
 		}
 		if _, dup := seen[s.CVEID]; dup {
 			return nil, fmt.Errorf("line %d: duplicate %s", line, s.CVEID)
+		}
+		if len(snap.Scores) == maxScores {
+			return nil, fmt.Errorf("more than %d scores: %w", maxScores, ErrTooLarge)
 		}
 		seen[s.CVEID] = struct{}{}
 		snap.Scores = append(snap.Scores, s)

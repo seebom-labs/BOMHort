@@ -28,72 +28,124 @@ func TestEPSSScoresSeeded(t *testing.T) {
 			base.AddDate(0, 0, -40).Format(time.DateOnly))
 	})
 
+	// Two findings on one SBOM: the alias fixture's GO id, scored through
+	// its CVE alias, and a CRITICAL finding stored under its CVE with a
+	// lower score. The default order puts the CRITICAL one first; sorted by
+	// EPSS, the alias finding must come first, so a listing that ignores the
+	// sort, or a sort that matches the vuln_id only, fails.
 	f := insertAliasFixture(t, c)
+	direct := "CVE-2098-" + f.cveID[len("CVE-2099-"):]
+	if err := c.Conn.Exec(ctx, `
+		INSERT INTO vulnerabilities (discovered_at, sbom_id, source_file, purl, vuln_id,
+			severity, summary, affected_versions, fixed_version, osv_json, aliases,
+			cluster, namespace, project)
+		SELECT discovered_at, sbom_id, source_file, purl, ?, 'CRITICAL', 'direct fixture',
+			[], '', '{}', [], '', '', ''
+		FROM vulnerabilities FINAL WHERE toString(sbom_id) = ? AND vuln_id = ?`,
+		direct, f.sbomID, f.goID); err != nil {
+		t.Fatal(err)
+	}
 	old := &epss.Snapshot{ModelVersion: "fx-old", Date: base.AddDate(0, 0, -35),
 		Scores: []epss.Score{{CVEID: f.cveID, Score: 0.9, Percentile: 0.99}}}
 	newest := &epss.Snapshot{ModelVersion: "fx-new", Date: base,
-		Scores: []epss.Score{{CVEID: f.cveID, Score: 0.25, Percentile: 0.75}}}
+		Scores: []epss.Score{
+			{CVEID: f.cveID, Score: 0.25, Percentile: 0.75},
+			{CVEID: direct, Score: 0.05, Percentile: 0.4},
+		}}
 	for _, s := range []*epss.Snapshot{old, newest} {
 		if err := c.InsertEPSSScores(ctx, s); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	latest, err := c.LatestEPSSDate(ctx)
+	latest, scores, err := c.LatestEPSSDay(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !latest.Equal(base) {
-		t.Fatalf("latest day = %v, want %v", latest, base)
+	if !latest.Equal(base) || scores != len(newest.Scores) {
+		t.Fatalf("latest day = %v with %d scores, want %v with %d", latest, scores, base, len(newest.Scores))
 	}
 
-	check := func(where string, it dto.VulnerabilityListItem) {
+	// check wants the findings in order: first the vuln ids, then their
+	// scores and percentiles from the newest day.
+	type want struct {
+		id         string
+		score, pct float32
+	}
+	byEPSS := []want{{f.goID, 0.25, 0.75}, {direct, 0.05, 0.4}}
+	byDefault := []want{byEPSS[1], byEPSS[0]}
+	check := func(where string, items []dto.VulnerabilityListItem, wants []want) {
 		t.Helper()
-		if it.EPSSScore == nil || it.EPSSPercentile == nil {
-			t.Errorf("%s: no EPSS score, want the newest day's 0.25 / 0.75", where)
-			return
+		if len(items) != len(wants) {
+			t.Fatalf("%s: %d findings, want %d: %+v", where, len(items), len(wants), items)
 		}
-		if *it.EPSSScore != 0.25 || *it.EPSSPercentile != 0.75 || it.EPSSDate != base.Format(time.DateOnly) || it.EPSSModelVersion != "fx-new" {
-			t.Errorf("%s: epss %v / %v on %q by %q, want the newest day's 0.25 / 0.75 by fx-new",
-				where, *it.EPSSScore, *it.EPSSPercentile, it.EPSSDate, it.EPSSModelVersion)
+		for i, w := range wants {
+			it := items[i]
+			if it.VulnID != w.id {
+				t.Errorf("%s: finding %d is %s, want %s", where, i, it.VulnID, w.id)
+				continue
+			}
+			if it.EPSSScore == nil || it.EPSSPercentile == nil {
+				t.Errorf("%s: %s has no EPSS score, want %v / %v", where, w.id, w.score, w.pct)
+				continue
+			}
+			if *it.EPSSScore != w.score || *it.EPSSPercentile != w.pct || it.EPSSDate != base.Format(time.DateOnly) || it.EPSSModelVersion != "fx-new" {
+				t.Errorf("%s: %s epss %v / %v on %q by %q, want the newest day's %v / %v by fx-new",
+					where, w.id, *it.EPSSScore, *it.EPSSPercentile, it.EPSSDate, it.EPSSModelVersion, w.score, w.pct)
+			}
 		}
 	}
-	vulns, err := c.QuerySBOMVulnerabilitiesWithOptions(ctx, f.sbomID, "", "", "", VulnListOptions{Sort: "epss_score"})
-	if err != nil {
-		t.Fatal(err)
+	page := func(sort string) []dto.VulnerabilityListItem {
+		t.Helper()
+		p, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, Sort: sort})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Total != 2 {
+			t.Errorf("listing sorted by %q: total %d, want 2", sort, p.Total)
+		}
+		return p.Data
 	}
-	if len(vulns) != 1 {
-		t.Fatalf("sbom listing: %+v", vulns)
+	stream := func(sort string) []dto.VulnerabilityListItem {
+		t.Helper()
+		cur, err := c.StreamVulnerabilities(ctx, "", VulnFilter{Projects: []string{f.project}, Sort: sort})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cur.Close()
+		var out []dto.VulnerabilityListItem
+		for cur.Next() {
+			out = append(out, cur.Item())
+		}
+		if err := cur.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
-	check("sbom listing", vulns[0])
-
-	project, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, f.project, "", VulnListOptions{Sort: "epss_score"})
-	if err != nil {
-		t.Fatal(err)
+	listings := map[string]func(sort string) []dto.VulnerabilityListItem{
+		"sbom listing": func(sort string) []dto.VulnerabilityListItem {
+			t.Helper()
+			v, err := c.QuerySBOMVulnerabilitiesWithOptions(ctx, f.sbomID, "", "", "", VulnListOptions{Sort: sort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		},
+		"project listing": func(sort string) []dto.VulnerabilityListItem {
+			t.Helper()
+			v, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, f.project, "", VulnListOptions{Sort: sort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		},
+		"instance listing": page,
+		"export stream":    stream,
 	}
-	if len(project) != 1 {
-		t.Fatalf("project listing: %+v", project)
+	for where, list := range listings {
+		check(where+" (default order)", list(""), byDefault)
+		check(where+" (sorted by epss)", list("epss_score"), byEPSS)
 	}
-	check("project listing", project[0])
-
-	page, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, Sort: "epss_score"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.Total != 1 || len(page.Data) != 1 {
-		t.Fatalf("listing sorted by epss: total %d, %+v", page.Total, page.Data)
-	}
-	check("instance listing", page.Data[0])
-
-	cur, err := c.StreamVulnerabilities(ctx, "", VulnFilter{Projects: []string{f.project}, Sort: "epss_score"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cur.Close()
-	if !cur.Next() {
-		t.Fatalf("stream empty: %v", cur.Err())
-	}
-	check("export stream", cur.Item())
 
 	// 30 days kept counted from the newest day: the 35-day-old one goes.
 	if err := c.PruneEPSSScores(ctx, base.AddDate(0, 0, -(epss.KeepDays-1))); err != nil {
