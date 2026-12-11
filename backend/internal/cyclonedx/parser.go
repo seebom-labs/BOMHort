@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
+	"github.com/seebom-labs/bomhort/backend/internal/integrity"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/sbomname"
 	"github.com/seebom-labs/bomhort/backend/internal/sourcerepo"
@@ -236,10 +237,17 @@ type CDXComponent struct {
 	Version            string                 `json:"version"`
 	PURL               string                 `json:"purl"`
 	Licenses           []CDXLicense           `json:"licenses"`
+	Hashes             []CDXHash              `json:"hashes"`
 	ExternalReferences []CDXExternalReference `json:"externalReferences"`
 	Pedigree           *CDXPedigree           `json:"pedigree"`
 	Supplier           *CDXOrganization       `json:"supplier"`
 	Manufacturer       *CDXOrganization       `json:"manufacturer"`
+}
+
+// CDXHash is one entry of a component's hashes[] (#516).
+type CDXHash struct {
+	Alg     string `json:"alg"`
+	Content string `json:"content"`
 }
 
 // CDXExternalReference is a typed link attached to a component; type "vcs"
@@ -344,6 +352,7 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		versions []string
 		purls    []string
 		licenses []string
+		hashes   []string
 	)
 
 	for i, comp := range doc.Components {
@@ -361,6 +370,7 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		// Extract license.
 		lic := extractLicense(comp.Licenses)
 		licenses = append(licenses, lic)
+		hashes = append(hashes, strongestHash(comp.Hashes))
 	}
 
 	// Build relationship arrays from dependencies.
@@ -413,6 +423,7 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		PackageVersions:  versions,
 		PackagePURLs:     purls,
 		PackageLicenses:  licenses,
+		PackageHashes:    hashes,
 		RelSourceIndices: relSources,
 		RelTargetIndices: relTargets,
 		RelTypes:         relTypes,
@@ -544,4 +555,12 @@ func extractGroupingSignals(doc *CDXDocument) (rootPURL, supplier string) {
 		}
 	}
 	return rootPURL, ""
+}
+
+func strongestHash(cdxHashes []CDXHash) string {
+	hashes := make([]integrity.Hash, 0, len(cdxHashes))
+	for _, h := range cdxHashes {
+		hashes = append(hashes, integrity.Hash{Algorithm: h.Alg, Value: h.Content})
+	}
+	return integrity.Strongest(hashes)
 }

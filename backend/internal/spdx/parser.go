@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
+	"github.com/seebom-labs/bomhort/backend/internal/integrity"
 	"github.com/seebom-labs/bomhort/backend/internal/sbomname"
 	"github.com/seebom-labs/bomhort/backend/internal/sourcerepo"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -60,6 +61,7 @@ type SPDXPackage struct {
 	LicenseConcluded string            `json:"licenseConcluded"`
 	LicenseDeclared  string            `json:"licenseDeclared"`
 	Annotations      []SPDXAnnotation  `json:"annotations"`
+	Checksums        []SPDXChecksum    `json:"checksums"`
 	// Supplier/Originator ("Organization: ACME Corp", "Person: …",
 	// NOASSERTION) name who ships/created the package. Read from the root
 	// package only, as a parent grouping signal (internal/projectgroup).
@@ -79,6 +81,12 @@ func (a *spdxActor) UnmarshalJSON(b []byte) error {
 		*a = spdxActor(s)
 	}
 	return nil
+}
+
+// SPDXChecksum is one entry of a package's checksums[] (#516).
+type SPDXChecksum struct {
+	Algorithm     string `json:"algorithm"`
+	ChecksumValue string `json:"checksumValue"`
 }
 
 // SPDXAnnotation holds a package-level annotation. Some generators (e.g. waybill)
@@ -350,6 +358,7 @@ func Parse(r io.Reader, sourceFile, sha256Hash string) (result *ParseResult, err
 		versions    []string
 		purls       []string
 		licenses    []string
+		hashes      []string
 		rootIndices []uint32
 	)
 	for _, pkg := range doc.Packages {
@@ -377,6 +386,7 @@ func Parse(r io.Reader, sourceFile, sha256Hash string) (result *ParseResult, err
 			lic = pkg.LicenseConcluded
 		}
 		licenses = append(licenses, lic)
+		hashes = append(hashes, strongestChecksum(pkg.Checksums))
 	}
 	// Build relationship arrays.
 	var (
@@ -404,6 +414,7 @@ func Parse(r io.Reader, sourceFile, sha256Hash string) (result *ParseResult, err
 		PackageVersions:  versions,
 		PackagePURLs:     purls,
 		PackageLicenses:  licenses,
+		PackageHashes:    hashes,
 		RelSourceIndices: relSources,
 		RelTargetIndices: relTargets,
 		RelTypes:         relTypes,
@@ -613,4 +624,12 @@ func spdxActorName(actor string) string {
 		s = strings.TrimSpace(s[:i])
 	}
 	return s
+}
+
+func strongestChecksum(checksums []SPDXChecksum) string {
+	hashes := make([]integrity.Hash, 0, len(checksums))
+	for _, c := range checksums {
+		hashes = append(hashes, integrity.Hash{Algorithm: c.Algorithm, Value: c.ChecksumValue})
+	}
+	return integrity.Strongest(hashes)
 }

@@ -92,10 +92,17 @@ type SBOMPackages struct {
 	// expressions from ClearlyDefined that disagree with the declared license.
 	// Empty string when there is no discrepancy (#530).
 	LicenseDiscrepancy []string `json:"license_discrepancy,omitempty"`
-	Cluster            string   `json:"cluster,omitempty"`
-	Namespace          string   `json:"namespace,omitempty"`
-	Project            string   `json:"project,omitempty"`
-	ImageDigest        string   `json:"image_digest,omitempty"`
+	// PackageHashes is parallel to PackageNames: the strongest checksum the
+	// SBOM states for each package as "algo:hex" ("sha512:…"), '' when none
+	// (#516). Vocabulary in internal/integrity.
+	PackageHashes []string `json:"package_hashes,omitempty"`
+	// PackageIntegrity is parallel to PackageNames: the result of comparing
+	// PackageHashes with the registry's published hashes (integrity.Status).
+	PackageIntegrity []string `json:"package_integrity,omitempty"`
+	Cluster          string   `json:"cluster,omitempty"`
+	Namespace        string   `json:"namespace,omitempty"`
+	Project          string   `json:"project,omitempty"`
+	ImageDigest      string   `json:"image_digest,omitempty"`
 	// RootIndices marks the package(s) the SBOM DESCRIBES – the product itself,
 	// not a dependency. Kept in the arrays (index 0 is the dependency-tree root)
 	// but excluded from license compliance. Not persisted to ClickHouse.
