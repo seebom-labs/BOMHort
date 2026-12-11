@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"log"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -226,5 +230,33 @@ func TestOwnershipWorkloadIdentity(t *testing.T) {
 	}
 	if sbomExplicit.WorkloadName != "db-node" {
 		t.Errorf("sbomExplicit.WorkloadName = %q, want db-node", sbomExplicit.WorkloadName)
+	}
+}
+
+func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	// Explicit cluster wins and logs a conflict warning; empty namespace and
+	// project are filled from k8s_namespace and k8s_workload_name.
+	job := models.IngestionJob{Cluster: "explicit-cluster"}
+	own := ownershipOf(job).withProducerIdentifiers(map[string]string{
+		"k8s_cluster":       "doc-cluster",
+		"k8s_namespace":     "payments",
+		"k8s_workload_name": "checkout-api",
+	})
+
+	if own.cluster != "explicit-cluster" {
+		t.Errorf("cluster = %q, want explicit-cluster", own.cluster)
+	}
+	if own.namespace != "payments" {
+		t.Errorf("namespace = %q, want payments", own.namespace)
+	}
+	if own.project != "checkout-api" {
+		t.Errorf("project = %q, want checkout-api", own.project)
+	}
+	if !strings.Contains(buf.String(), "conflicts with explicit cluster") {
+		t.Errorf("expected conflict warning in log, got %q", buf.String())
 	}
 }

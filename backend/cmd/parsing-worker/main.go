@@ -25,6 +25,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
+	"github.com/seebom-labs/bomhort/backend/internal/provenance"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
@@ -577,7 +578,7 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// dies between the inserts is retried instead of being skipped by the
 	// SBOMExists guard (#482). The child tables are ReplacingMergeTree keyed
 	// by sbom_id, so the retry's rows supersede the partial ones.
-	own := ownershipOf(job)
+	own := ownershipOf(job).withProducerIdentifiers(provenance.Extract(raw))
 	own.applySBOM(&result.SBOM)
 	applySourceOverride(&result.SBOM, job)
 	if job.ImageDigest != "" {
