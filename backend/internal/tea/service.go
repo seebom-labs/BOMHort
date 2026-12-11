@@ -54,11 +54,34 @@ var (
 
 // Service implements the core business logic of the Transparency Exchange API.
 type Service struct {
-	store        Store
-	baseURL      string
-	mu           sync.RWMutex
-	projectIndex map[string]string // UUID -> projectName
+	store   Store
+	baseURL string
+
+	// mu guards the cached catalogue index.
+	mu               sync.RWMutex
+	projectIndex     map[string]string // UUID or project name -> project name
+	indexRefreshedAt time.Time
+	indexErr         error
+
+	// refreshMu coordinates concurrent index refreshes so a burst of misses
+	// performs one catalogue scan instead of one per caller.
+	refreshMu  sync.Mutex
+	refreshing *indexRefresh
+
+	now func() time.Time
 }
+
+type indexRefresh struct {
+	done chan struct{}
+	err  error
+}
+
+// projectIndexTTL bounds how long a catalogue snapshot is trusted. The catalogue
+// only changes when an SBOM is ingested, so a short TTL picks up new projects
+// while collapsing repeated misses into at most one full scan per window. It is
+// also the negative cache for unknown ids: a miss inside the window is answered
+// without touching ClickHouse.
+const projectIndexTTL = 30 * time.Second
 
 // NewService creates a new TEA service backed by the provided Store and optional baseURL.
 func NewService(store Store, baseURL ...string) *Service {
@@ -70,6 +93,7 @@ func NewService(store Store, baseURL ...string) *Service {
 		store:        store,
 		baseURL:      b,
 		projectIndex: make(map[string]string),
+		now:          time.Now,
 	}
 }
 
@@ -817,32 +841,89 @@ func (s *Service) findProduct(ctx context.Context, idOrUUID string) (*ProductSum
 	}
 
 	// 2. Check in-memory index
-	s.mu.RLock()
-	projectName, found := s.projectIndex[idOrUUID]
-	s.mu.RUnlock()
-
-	if found {
+	if projectName, found := s.lookupProjectIndex(idOrUUID); found {
 		if sum, err := s.store.QueryProductByName(ctx, projectName); err == nil && sum != nil {
 			return sum, nil
 		}
 	}
 
-	// 3. Populate index across full catalogue without 1,000 ceiling (#534)
-	if err := s.refreshProjectIndex(ctx); err != nil {
+	// 3. Only UUID-shaped ids can be resolved by the index. A project name that
+	// the direct query missed will not appear after a full catalogue scan, so
+	// do not pay for one.
+	if _, err := uuid.Parse(idOrUUID); err != nil {
+		return nil, ErrNotFound
+	}
+
+	// 4. Populate index across full catalogue without 1,000 ceiling (#534),
+	// bounded by the TTL and shared between concurrent callers.
+	if err := s.ensureProjectIndex(ctx); err != nil {
 		return nil, err
 	}
 
-	s.mu.RLock()
-	projectName, found = s.projectIndex[idOrUUID]
-	s.mu.RUnlock()
-
-	if found {
+	if projectName, found := s.lookupProjectIndex(idOrUUID); found {
 		if sum, err := s.store.QueryProductByName(ctx, projectName); err == nil && sum != nil {
 			return sum, nil
 		}
 	}
 
 	return nil, ErrNotFound
+}
+
+func (s *Service) lookupProjectIndex(idOrUUID string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	projectName, found := s.projectIndex[idOrUUID]
+	return projectName, found
+}
+
+// ensureProjectIndex refreshes the catalogue index at most once per TTL and
+// shares a single in-flight refresh between concurrent callers. A failed
+// refresh is cached for the same TTL so a broken catalogue is not hammered.
+func (s *Service) ensureProjectIndex(ctx context.Context) error {
+	s.mu.RLock()
+	fresh := !s.indexRefreshedAt.IsZero() && s.now().Sub(s.indexRefreshedAt) < projectIndexTTL
+	cachedErr := s.indexErr
+	s.mu.RUnlock()
+	if fresh {
+		return cachedErr
+	}
+
+	s.refreshMu.Lock()
+	if inFlight := s.refreshing; inFlight != nil {
+		s.refreshMu.Unlock()
+		select {
+		case <-inFlight.done:
+			return inFlight.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	refresh := &indexRefresh{done: make(chan struct{})}
+	s.refreshing = refresh
+	s.refreshMu.Unlock()
+
+	err := s.refreshProjectIndex(ctx)
+
+	s.mu.Lock()
+	switch {
+	case err == nil:
+		s.indexErr = nil
+		s.indexRefreshedAt = s.now()
+	case !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded):
+		// Back off for the TTL on a real failure; a caller's cancellation is
+		// not cached against everyone else.
+		s.indexErr = err
+		s.indexRefreshedAt = s.now()
+	}
+	s.mu.Unlock()
+
+	s.refreshMu.Lock()
+	s.refreshing = nil
+	s.refreshMu.Unlock()
+	refresh.err = err
+	close(refresh.done)
+
+	return err
 }
 
 func (s *Service) refreshProjectIndex(ctx context.Context) error {
