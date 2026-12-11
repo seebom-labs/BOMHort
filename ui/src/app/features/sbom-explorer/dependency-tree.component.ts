@@ -148,8 +148,11 @@ const SEVERITY_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2,
     }
     .tree-toggle:hover { color: var(--text); }
     .tree-spacer { width: 18px; flex-shrink: 0; margin-right: -10px; }
+    /* width: 0 so a long name cannot widen the rows past the header: the
+       virtual-scroll content is sized to its widest row. flex: 1 still gives
+       the name all the space the other columns leave. */
     .dep-name {
-      font-weight: 500; flex: 1; min-width: 0;
+      font-weight: 500; flex: 1; min-width: 0; width: 0;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       display: flex; align-items: center; gap: 8px;
     }
@@ -183,6 +186,14 @@ const SEVERITY_RANK: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2,
     .dep-exempted-tag {
       font-size: 0.6rem; font-weight: 700; color: var(--status-success);
       background: var(--status-success-bg); padding: 0 3px; border-radius: 2px;
+    }
+    /* Phones: the fixed columns alone are wider than the screen. Narrow them
+       and leave License to the Licenses tab. */
+    @media (max-width: 640px) {
+      .dep-table-header, .dep-row { gap: 8px; }
+      .dep-col-scope, .dep-scope { width: 76px; }
+      .dep-col-version, .dep-version { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dep-col-license, .dep-license { display: none; }
     }
   `],
 })
