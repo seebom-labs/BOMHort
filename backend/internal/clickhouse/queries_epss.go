@@ -11,7 +11,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
-// EPSS scores per CVE (epss_scores, migration 039).
+// EPSS scores per CVE (epss_scores, migration 042).
 //
 // Only the newest stored day is current. A day is written as one INSERT,
 // so readers never see half a day as the newest one.
