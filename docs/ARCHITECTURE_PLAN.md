@@ -515,8 +515,8 @@ one bucket is nested and another flat.
 | `vex_statements` | ReplacingMergeTree | (vuln_id, product_purl, vex_id) | OpenVEX statements |
 | `cve_refresh_log` | MergeTree | (started_at, refresh_id) | CVE refresh run history (timestamp, results, status) |
 | `exploit_refs` | ReplacingMergeTree(last_seen) | (source, cve_id, ref) | Public exploit code per CVE (migration `033`): Nuclei templates, Metasploit modules, Exploit-DB entries. Reference data keyed by CVE, no ownership columns; each source is a snapshot (rows of its newest `last_seen` are current) |
-| `epss_scores` | ReplacingMergeTree, partitioned by day | (score_date, cve_id) | EPSS score and percentile per CVE and day (migration `039`, #64) with the EPSS `model_version`. Reference data keyed by CVE, no ownership columns; readers use the newest day, the refresher keeps 30 |
-| `epss_sync_status` | ReplacingMergeTree(last_attempt_at) | (source, status) | Newest EPSS sync attempt per outcome (`loaded`, `unchanged`, `failed`, `skipped`) with its error (migration `039`); `GET /api/v1/epss/status` reads it |
+| `epss_scores` | ReplacingMergeTree, partitioned by day | (score_date, cve_id) | EPSS score and percentile per CVE and day (migration `042`, #64) with the EPSS `model_version`. Reference data keyed by CVE, no ownership columns; readers use the newest day, the refresher keeps 30 |
+| `epss_sync_status` | ReplacingMergeTree(last_attempt_at) | (source, status) | Newest EPSS sync attempt per outcome (`loaded`, `unchanged`, `failed`, `skipped`) with its error (migration `042`); `GET /api/v1/epss/status` reads it |
 | `github_license_cache` | ReplacingMergeTree | (repo) | Cache for resolved GitHub licenses (avoids API redundancy) |
 | `github_repo_metadata` | ReplacingMergeTree | (repo) | GitHub repo metadata (archived, fork, stars, pushed_at) for dependency health |
 | `registry_license_cache` | ReplacingMergeTree | (registry, package) | Cache for npm/NuGet/deps.dev/Packagist/PyPI resolved licenses; negatives stored as `!<reason>` |

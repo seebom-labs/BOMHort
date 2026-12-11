@@ -756,9 +756,9 @@ cveRefresher:
 
 For air-gapped installs, mirror the file and point `url` at an internal `https://` location, or at `file:///path` on a volume you mount into the CronJob. Outside Helm the variables are `SKIP_EPSS` and `EPSS_FEED_URL`. Plain `http://` is refused, in the URL and as a redirect target; any other scheme stops the refresher at startup.
 
-The data lives in `epss_scores` (migration `039`), one row per CVE and day with the EPSS `model_version`, since scores of different models are not comparable. Findings are matched against the newest day at query time, by `vuln_id` or any alias.
+The data lives in `epss_scores` (migration `042`), one row per CVE and day with the EPSS `model_version`, since scores of different models are not comparable. Findings are matched against the newest day at query time, by `vuln_id` or any alias.
 
-Every run records the outcome of its EPSS sync (`loaded`, `unchanged`, `failed` or `skipped`) in `epss_sync_status`, also migration `039`. A failed download only logs a warning in the refresher, so watch `GET /api/v1/epss/status` instead: its `state` is `sync_failed` until the next good run, and `missing` until the first day is stored.
+Every run records the outcome of its EPSS sync (`loaded`, `unchanged`, `failed` or `skipped`) in `epss_sync_status`, also migration `042`. A failed download only logs a warning in the refresher, so watch `GET /api/v1/epss/status` instead: its `state` is `sync_failed` until the next good run, and `missing` until the first day is stored.
 
 ## 8. Verifying the Deployment
 

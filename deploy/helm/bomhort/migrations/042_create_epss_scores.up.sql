@@ -1,4 +1,4 @@
--- 039_create_epss_scores.up.sql
+-- 042_create_epss_scores.up.sql
 -- EPSS scores per CVE (#64).
 --
 -- FIRST's Exploit Prediction Scoring System estimates, for every published
