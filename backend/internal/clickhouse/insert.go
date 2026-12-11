@@ -7,6 +7,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	"github.com/seebom-labs/bomhort/backend/internal/integrity"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -72,6 +73,7 @@ func (c *Client) InsertSBOMPackages(ctx context.Context, pkg *models.SBOMPackage
 			rel_source_indices, rel_target_indices, rel_types,
 			package_depths,
 			license_discrepancy,
+			package_hashes, package_integrity,
 			cluster, namespace, project, image_digest
 		)`)
 	if err != nil {
@@ -93,6 +95,8 @@ func (c *Client) InsertSBOMPackages(ctx context.Context, pkg *models.SBOMPackage
 		pkg.RelTypes,
 		depthsFor(pkg),
 		licenseDiscrepanciesFor(pkg),
+		parallelStrings(pkg.PackageHashes, len(pkg.PackageNames), ""),
+		parallelStrings(pkg.PackageIntegrity, len(pkg.PackageNames), string(integrity.Unchecked)),
 		pkg.Cluster,
 		pkg.Namespace,
 		pkg.Project,
@@ -326,4 +330,15 @@ func (c *Client) InsertAdvisoryRecords(ctx context.Context, rows []advisory.Row)
 		}
 	}
 	return batch.Send()
+}
+
+// parallelStrings returns values padded with fill or trimmed to n entries, so
+// a parallel array column never disagrees in length with package_names.
+func parallelStrings(values []string, n int, fill string) []string {
+	out := make([]string, n)
+	copied := copy(out, values)
+	for i := copied; i < n; i++ {
+		out[i] = fill
+	}
+	return out
 }
