@@ -45,6 +45,11 @@ class UploadConcurrencyTemplatesTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, f"value {value!r} unexpectedly rendered")
             self.assertIn(message, result.stderr)
 
+    def test_missing_key_renders_with_binary_default(self):
+        result = self.helm({"apiGateway": {"maxConcurrentUploads": None}})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("MAX_CONCURRENT_UPLOADS", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
