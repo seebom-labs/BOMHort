@@ -1,0 +1,45 @@
+:host { display: block; min-width: 0; color: var(--text); font-size: .85rem; line-height: 1.5; }
+h1 { font-size: 1.5rem; letter-spacing: -.02em; }
+h2 { font-size: 1.15rem; }
+h3 { font-size: 1rem; }
+h4 { font-size: .85rem; }
+h1, h2, h3, h4 { margin: 0 0 8px; color: var(--text); font-weight: 600; }
+p { margin: 0 0 12px; color: var(--text-secondary); }
+:host > section { margin-top: 20px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; padding: 16px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .75rem; font-weight: 500; color: var(--text-secondary); min-width: 0; }
+input:not([type=checkbox]), select { width: 100%; min-width: 0; min-height: 36px; padding: 7px 10px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+input::placeholder { color: var(--text-secondary); }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; flex-shrink: 0; }
+.checkbox { flex-direction: row; align-items: center; min-height: 36px; }
+button, .export-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 12px; font: inherit; font-size: .78rem; font-weight: 500; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); background: var(--surface); cursor: pointer; text-decoration: none; }
+button:hover:not(:disabled), .export-link:hover { border-color: var(--accent); color: var(--accent); background: var(--surface-alt); }
+button[type=submit] { background: var(--accent); border-color: var(--accent); color: #fff; }
+button[type=submit]:hover { background: var(--accent-hover); color: #fff; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.exports, .pagination, .row-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pagination { justify-content: flex-end; margin-top: 12px; color: var(--text-secondary); font-size: .78rem; }
+.badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-alt); color: var(--text-secondary); font-size: .72rem; font-weight: 500; }
+.badge[data-class=quantum_vulnerable] { color: var(--status-error); background: var(--status-error-bg); }
+.badge[data-class=quantum_reduced] { color: var(--status-warning); background: var(--status-warning-bg); }
+.badge[data-class=pqc], .badge[data-class=hybrid] { color: var(--status-info); background: var(--status-info-bg); }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 16px 0; }
+.metric { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-secondary); font-size: .75rem; }
+.metric strong { display: block; font-size: 1.45rem; line-height: 1.3; color: var(--text); }
+.asset-list, .libraries, .certificates { width: 100%; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.asset, .library, .certificate { box-sizing: border-box; padding: 12px 14px; overflow: auto; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); line-height: 1.5; font-size: .8rem; }
+.asset:nth-child(even), .library:nth-child(even), .certificate:nth-child(even) { background: var(--surface-alt); }
+.row-heading { margin-bottom: 4px; }
+.row-heading strong { font-size: .85rem; }
+.meta, .source { color: var(--text-secondary); font-size: .75rem; }
+.empty { padding: 16px; background: var(--surface-alt); border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-secondary); }
+[role=alert] { padding: 12px; color: var(--status-error); background: var(--status-error-bg); border-radius: var(--radius); }
+@media (max-width: 640px) {
+  form { padding: 12px; align-items: stretch; }
+  form > label, form > button { flex: 1 1 100%; }
+  :host > section { padding: 12px; }
+  .pagination { justify-content: flex-start; }
+}

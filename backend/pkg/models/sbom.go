@@ -27,6 +27,11 @@ type SBOM struct {
 	// Origin (#455) records how the SBOM was produced: cluster-scan, ci,
 	// registry, vendor, manual. '' = unassigned/legacy.
 	Origin string `json:"origin,omitempty"`
+	// Workload identity (#458) identifies the running Kubernetes workload
+	// when the SBOM was produced by a runtime pod scanner.
+	WorkloadKind string `json:"workload_kind,omitempty"`
+	WorkloadName string `json:"workload_name,omitempty"`
+	WorkloadUID  string `json:"workload_uid,omitempty"`
 	// SourceRepo/SourceRef (#332) name where the product's source lives:
 	// a normalised https repository URL and the commit/tag/branch the SBOM
 	// was generated from. Extracted from the document at parse time
@@ -63,6 +68,9 @@ type SBOM struct {
 	// QualityFlags lists reasons for score deductions (e.g. no-dependency-graph,
 	// low-purl-coverage, missing-supplier).
 	QualityFlags []string `json:"quality_flags,omitempty"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	// '' = unassigned/legacy or uploaded via service token / flat key.
+	UploadedBy string `json:"uploaded_by,omitempty"`
 }
 
 // SBOMPackages stores the full dependency tree of an SBOM as parallel arrays.
@@ -115,6 +123,9 @@ type Vulnerability struct {
 	PURL             string    `json:"purl"`
 	VulnID           string    `json:"vuln_id"`
 	Severity         string    `json:"severity"`
+	CVSSScore        float32   `json:"cvss_score,omitempty"`
+	CVSSVector       string    `json:"cvss_vector,omitempty"`
+	CVSSVersion      string    `json:"cvss_version,omitempty"`
 	Summary          string    `json:"summary"`
 	AffectedVersions []string  `json:"affected_versions"`
 	// Aliases are the other identifiers OSV lists for the same flaw
@@ -193,6 +204,10 @@ type IngestionJob struct {
 	Cluster      string     `json:"cluster,omitempty"`
 	Namespace    string     `json:"namespace,omitempty"`
 	Project      string     `json:"project,omitempty"`
+	// Workload identity (#458) passed from upload parameters to worker.
+	WorkloadKind string `json:"workload_kind,omitempty"`
+	WorkloadName string `json:"workload_name,omitempty"`
+	WorkloadUID  string `json:"workload_uid,omitempty"`
 	// SourceRepo/SourceRef (#332) carry an explicit X-Source-Repo /
 	// X-Source-Ref upload override from the gateway to the parsing worker.
 	// Empty for watcher-enqueued jobs — the worker then keeps whatever the
@@ -215,6 +230,8 @@ type IngestionJob struct {
 	// RetryAfter keeps a newly enqueued job unclaimable until then. Zero
 	// means immediately.
 	RetryAfter time.Time `json:"retry_after,omitempty"`
+	// UploadedBy (#456) carries credential attribution from uploadHandler to the worker.
+	UploadedBy string `json:"uploaded_by,omitempty"`
 	// Version is the created_at of the job's latest queue row. Every new
 	// status row is written strictly after it, so ReplacingMergeTree and
 	// argMax never see a tie or an older transition as the latest state.

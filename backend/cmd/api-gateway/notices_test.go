@@ -30,10 +30,29 @@ func TestNoticeFilename(t *testing.T) {
 	}
 }
 
+// newOfflineResolver returns a ClearlyDefined resolver backed by an httptest
+// server that knows no definitions, so the notice tests never reach
+// api.clearlydefined.io. The returned func reports the requests it served.
+func newOfflineResolver(t *testing.T) (*clearlydefined.Resolver, func() []string) {
+	t.Helper()
+	var requests []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		if r.Method != http.MethodPost || r.URL.Path != "/definitions" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	return clearlydefined.NewResolverWithRegistry(srv.URL), func() []string { return requests }
+}
+
 func TestNoticeHandler_SBOMNoticeDownloadWithMissingAttributionFlags(t *testing.T) {
 	mux := http.NewServeMux()
 
-	cdResolver := clearlydefined.NewResolver()
+	cdResolver, requests := newOfflineResolver(t)
 
 	queryFunc := func(ctx context.Context, sbomID string) (string, []clearlydefined.NoticePackage, error) {
 		return "my-production-app (v1.2.0)", []clearlydefined.NoticePackage{
@@ -131,11 +150,15 @@ func TestNoticeHandler_SBOMNoticeDownloadWithMissingAttributionFlags(t *testing.
 	if !strings.Contains(body, "Total third-party components: 3") {
 		t.Errorf("expected 3 total third-party components in summary: %s", body)
 	}
+
+	if len(requests()) == 0 {
+		t.Error("expected the ClearlyDefined lookup to go to the test server")
+	}
 }
 
 func TestNoticeHandler_ProjectNoticeEndpoint(t *testing.T) {
 	mux := http.NewServeMux()
-	cdResolver := clearlydefined.NewResolver()
+	cdResolver, requests := newOfflineResolver(t)
 
 	mux.HandleFunc("GET /api/v1/projects/{name}/notices", func(w http.ResponseWriter, r *http.Request) {
 		name := sanitizeProjectName(r.PathValue("name"))
@@ -197,6 +220,10 @@ func TestNoticeHandler_ProjectNoticeEndpoint(t *testing.T) {
 	mux.ServeHTTP(rec404, req404)
 	if rec404.Code != http.StatusNotFound {
 		t.Errorf("expected 404, got %d", rec404.Code)
+	}
+
+	if len(requests()) == 0 {
+		t.Error("expected the ClearlyDefined lookup to go to the test server")
 	}
 }
 

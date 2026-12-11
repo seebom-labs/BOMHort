@@ -1,0 +1,2273 @@
+{
+  "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+  "@graph": [
+    {
+      "creationInfo": "_:creation-info",
+      "name": "waybill contributors",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent/waybill-contributors",
+      "type": "Organization"
+    },
+    {
+      "@id": "_:creation-info",
+      "created": "2026-12-06T17:35:55Z",
+      "createdBy": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent/waybill-contributors"
+      ],
+      "createdUsing": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/tool/waybill"
+      ],
+      "specVersion": "3.0.1",
+      "type": "CreationInfo"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "waybill-0.20.0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/tool/waybill",
+      "type": "Tool"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "CC0-1.0",
+      "spdxId": "https://spdx.org/licenses/CC0-1.0",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "comment": "Scope: artifact (on-disk components only). Observed lifecycle phases: operations, post-build. Per-component scope detail in waybill:sbom-tier annotations.",
+      "creationInfo": "_:creation-info",
+      "dataLicense": "https://spdx.org/licenses/CC0-1.0",
+      "externalIdentifier": [
+        {
+          "comment": "original-scheme: k8s_workload_uid",
+          "externalIdentifierType": "other",
+          "identifier": "11111111-2222-3333-4444-555555555555",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "original-scheme: k8s_workload_kind",
+          "externalIdentifierType": "other",
+          "identifier": "Deployment",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "original-scheme: image",
+          "externalIdentifierType": "other",
+          "identifier": "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "original-scheme: k8s_workload_name",
+          "externalIdentifierType": "other",
+          "identifier": "checkout-api",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "original-scheme: k8s_namespace",
+          "externalIdentifierType": "other",
+          "identifier": "payments",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "original-scheme: k8s_cluster",
+          "externalIdentifierType": "other",
+          "identifier": "prod-eu-1",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "alpine:3.20",
+      "rootElement": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-root-RIOCUPJAC3KYVL7C"
+      ],
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "SpdxDocument"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "alpine:3.20",
+      "rootElement": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-root-RIOCUPJAC3KYVL7C"
+      ],
+      "software_sbomType": [
+        "analyzed",
+        "deployed"
+      ],
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/sbom",
+      "type": "software_Sbom"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:generic/alpine:3.20@0.0.0",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "alpine:3.20",
+      "software_packageUrl": "pkg:generic/alpine:3.20@0.0.0",
+      "software_packageVersion": "0.0.0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-root-RIOCUPJAC3KYVL7C",
+      "type": "software_Package"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:busybox-binsh:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/busybox@1.36.1-r31?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "busybox-binsh",
+      "software_packageUrl": "pkg:apk/alpine/busybox-binsh@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.36.1-r31",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-X6FLE5UJOS5SHZN3",
+      "type": "software_Package"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-upgrade",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "type": "software_File",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "c52791ea19cd2395d28fce28870d9f7ff4cb321b20601179155ea1cc99e71e1e",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-install",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "type": "software_File",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "dd30b63bfbe4f7d8085f57840e15b84015b3518d6f282a3e0924f73a61000016",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:ca-certificates-bundle:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/ca-certificates@20260413-r0?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "ca-certificates-bundle",
+      "software_packageUrl": "pkg:apk/alpine/ca-certificates-bundle@20260413-r0?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "20260413-r0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "294242ecc2a006d5451ebf85d0b3ea3549c6452f7a233a87ee3354ea021c32d3",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "scripts.tar",
+      "software_packageUrl": "pkg:generic/scripts.tar?file-sha256=d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8",
+      "software_primaryPurpose": "archive",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:apk-tools:2.14.4-r1:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:apk-tools:apk-tools:2.14.4-r1:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "apk-tools",
+      "software_packageUrl": "pkg:apk/alpine/apk-tools@2.14.4-r1?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "2.14.4-r1",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "fafe4c0d49f577a564509ca80608357ed78d0fe3f6cc44a38b445fe3fe1f1710",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "XBXuMCHbc=.trigger",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "type": "software_File",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "0d63b08ed79c5a2348548852c9674c5c947abe2c97691162bd94a887ebd7d1f0",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "XBXuMCHbc=.post-upgrade",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "type": "software_File",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "361aa82e5a9a18c86624fed675e83ebe0e8b2c30a34e68b356b96d550ff018af",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpine-keys:alpine-keys:2.4-r1:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:alpine-keys:2.4-r1:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "alpine-keys",
+      "software_packageUrl": "pkg:apk/alpine/alpine-keys@2.4-r1?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "2.4-r1",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "166629130640488bbe71adad82630896e13eb502c8e418786fb224aa486e27ca",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:musl-utils:1.2.5-r3:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:musl-utils:musl-utils:1.2.5-r3:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/musl@1.2.5-r3?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "musl-utils",
+      "software_packageUrl": "pkg:apk/alpine/musl-utils@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.2.5-r3",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "c0c43f1a2ff1386951a118544bfc2a095d8d1d2c3ed8700154189056b62b6b95",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpine-baselayout:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "alpine-baselayout",
+      "software_packageUrl": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "3.6.5-r0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "dde3c1e60941bb0701cd9e5532b67a4d8cbd12e1264a2a8fb807d0283e4d951a",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "XBXuMCHbc=.post-install",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "type": "software_File",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "13c120a1c714ecafa7fe1fc748406a89dfffc549118ebce324b53d4bbb4ba75f",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:libcrypto3:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/openssl@3.3.7-r0?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "libcrypto3",
+      "software_packageUrl": "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "3.3.7-r0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "4608dcae65a0a64c01de146da584411416ff427df7418225830685a744c073c8",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:busybox:1.36.1-r31:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:busybox:busybox:1.36.1-r31:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/busybox@1.36.1-r31?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "busybox",
+      "software_packageUrl": "pkg:apk/alpine/busybox@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.36.1-r31",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-X6FLE5UJOS5SHZN3",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "4f3cdd95f2a5e8322667033e972502ebad3d6562b224f95609fd33e649f52653",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpine-baselayout-data:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/alpine-baselayout@3.6.5-r0?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "alpine-baselayout-data",
+      "software_packageUrl": "pkg:apk/alpine/alpine-baselayout-data@3.6.5-r0?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "3.6.5-r0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "be6ef9dce082cbcc23db5fe56f10ddbd1ba7768f26dadb1e3dee2236bd6ad60c",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:scanelf:1.3.7-r2:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:scanelf:scanelf:1.3.7-r2:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/pax-utils@1.3.7-r2?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "scanelf",
+      "software_packageUrl": "pkg:apk/alpine/scanelf@1.3.7-r2?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.3.7-r2",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "50ef498c427a3b7af2d3265225b0cae7ed1af87f4182ba63fb4d3bb753e08e4c",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:musl:1.2.5-r3:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:musl:musl:1.2.5-r3:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/musl@1.2.5-r3?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "musl",
+      "software_packageUrl": "pkg:apk/alpine/musl@1.2.5-r3?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.2.5-r3",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "8aeb74056325ea66b8132b0df3035afc120aa31a637a9faf6c1d58faf64bfd78",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-install",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "type": "software_File",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "28ecff91a36f438ca26bc8cc08d857863378aa94eab399a1f413e52501b86f85",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:ssl_client:1.36.1-r31:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:ssl_client:ssl_client:1.36.1-r31:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/busybox@1.36.1-r31?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "ssl_client",
+      "software_packageUrl": "pkg:apk/alpine/ssl_client@1.36.1-r31?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.36.1-r31",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-X6FLE5UJOS5SHZN3",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "8912e22a994d5d5e8c80d2995f18a08de083888e6e57b89147ab0b9edede555c",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:libssl3:3.3.7-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:libssl3:libssl3:3.3.7-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/openssl@3.3.7-r0?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "libssl3",
+      "software_packageUrl": "pkg:apk/alpine/libssl3@3.3.7-r0?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "3.3.7-r0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "de99eb9df553d2be72194076864e2690dd316cde09a43db0af384567532ce97f",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "externalIdentifier": [
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:alpinelinux:zlib:1.3.2-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:zlib:zlib:1.3.2-r0:*:*:*:*:*:*:*",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        },
+        {
+          "comment": "source package this binary package was built from",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:apk/alpine/zlib@1.3.2-r0?arch=source&distro=alpine-3.20.10",
+          "type": "ExternalIdentifier"
+        }
+      ],
+      "name": "zlib",
+      "software_packageUrl": "pkg:apk/alpine/zlib@1.3.2-r0?arch=aarch64&distro=alpine-3.20.10",
+      "software_packageVersion": "1.3.2-r0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "suppliedBy": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "software_Package",
+      "verifiedUsing": [
+        {
+          "algorithm": "sha256",
+          "hashValue": "b39dea9819c5c62909a195fe1a04be956ddb102c0c392c78c79f09594e43db72",
+          "type": "Hash"
+        }
+      ]
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "Natanael Copa <ncopa@alpinelinux.org>",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-H6B5O4UZVGPGKPCN",
+      "type": "Organization"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "name": "Sören Tempel <soeren+alpine@soeren-tempel.net>",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/agent-org-X6FLE5UJOS5SHZN3",
+      "type": "Organization"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "Zlib",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-3RS2OOTYJYUVIV3D",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "MIT",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-4XOP72BWW3WIUWHE",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "Apache-2.0",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-FL3RKWHEHDNQW45C",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "MPL-2.0 AND MIT",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-JF3RNYGOX6H3DFCL",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "GPL-2.0-only",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "simplelicensing_licenseExpression": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-WFCUUQZP3PNCR4RM",
+      "type": "simplelicensing_LicenseExpression"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-2ENXLWYTGPZYEALC",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "complete",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-root-RIOCUPJAC3KYVL7C",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-44VBZM2AADTRQLGT",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "complete",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-4FOMPE56EFMBF5PJ",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-5HSZUNLQEBG7NRVW",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-WFCUUQZP3PNCR4RM"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-7Q5ZECXX55HBOAY6",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-7SVYAJMWKFMJBTXE",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-DRKTYN2DMHIIRTPK",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-DY75DZ3GLVD62576",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-JF3RNYGOX6H3DFCL"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-F5GT6H722BU5EFNK",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "complete",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-FT7XIBJDJHOZ5Z53",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "complete",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-GMREDEJLPQDAT43S",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-HH4LT5VRNDX2YRG2",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-FL3RKWHEHDNQW45C"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-I25YEBZMJ3VS3D4U",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-4XOP72BWW3WIUWHE"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-J2DEIDRO2XK3HJBL",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-JBMF52TNEE3D3LGY",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-FL3RKWHEHDNQW45C"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-JLFUNNZBS2EM2SWD",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-LCVTQWYKOL5ZGAZP",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "complete",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-LX2VHFO6T2LE26LR",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-M2JX6C6Y7BGM6NZX",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-3RS2OOTYJYUVIV3D"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-MJEFQ5VUSZOSFCTI",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-OUGMROUESJONGC7C",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-QDKUWAEYK63HYM27",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "noAssertion",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-QEL5MCDC7YYZFMEP",
+      "to": [
+        "NoAssertionElement"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-RU3VUMACVI2IVOZM",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "completeness": "complete",
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "relationshipType": "dependsOn",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-VGLKAJI3KBP7CTRS",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-YEH7TJQPUERHBUN4",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-VPPAYJVB4CELIBFS"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "creationInfo": "_:creation-info",
+      "from": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "relationshipType": "hasDeclaredLicense",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/rel-YRXANIKRE6VRELS3",
+      "to": [
+        "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/license-decl-4XOP72BWW3WIUWHE"
+      ],
+      "type": "Relationship"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-2DX5U7KHIMUFYSJ7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/lib/libssl.so.3\",\"sha256\":\"f40b95c0801e8cff90c1a9074f85586c70b5d26a660fc4edd2c4926473782a07\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-2IHOT7LZPB4F5SUC",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-2OARNKYAKFQC5GQ3",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/etc/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub\",\"sha256\":\"1bb2a846c0ea4ca9d0e7862f970863857fc33c32f5506098c636a62a726a847b\"},{\"location\":\"/etc/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub\",\"sha256\":\"73867d92083f2f8ab899a26ccda7ef63dfaa0032a938620eda605558958a8041\"},{\"location\":\"/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub\",\"sha256\":\"10877cce0a935e46ad88cb79e174a2491680508eccda08e92bf04fb9bf37fbc1\"},{\"location\":\"/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub\",\"sha256\":\"ebe717d228555aa58133c202314a451f81e71f174781fd7ff8d8970d6cfa60da\"},{\"location\":\"/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub\",\"sha256\":\"d11f6b21c61b4274e182eb888883a8ba8acdbf820dcc7a6d82a7d9fc2fd2836d\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub\",\"sha256\":\"9c102bcc376af1498d549b77bdbfa815ae86faa1d2d82f040e616b18ef2df2d4\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub\",\"sha256\":\"ebf31683b56410ecc4c00acd9f6e2839e237a3b62b5ae7ef686705c7ba0396a9\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub\",\"sha256\":\"1bb2a846c0ea4ca9d0e7862f970863857fc33c32f5506098c636a62a726a847b\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub\",\"sha256\":\"12f899e55a7691225603d6fb3324940fc51cd7f133e7ead788663c2b7eecb00c\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub\",\"sha256\":\"73867d92083f2f8ab899a26ccda7ef63dfaa0032a938620eda605558958a8041\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub\",\"sha256\":\"9a4cd858d9710963848e6d5f555325dc199d1c952b01cf6e64da2c15deedbd97\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub\",\"sha256\":\"780b3ed41786772cbc7b68136546fa3f897f28a23b30c72dde6225319c44cfff\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub\",\"sha256\":\"59c01c57b446633249f67c04b115dd6787f4378f183dff2bbf65406df93f176d\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub\",\"sha256\":\"db0b49163f07ffba64a5ca198bcf1688610b0bd1f0d8d5afeaf78559d73f2278\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub\",\"sha256\":\"207e4696d3c05f7cb05966aee557307151f1f00217af4143c1bcaf33b8df733f\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub\",\"sha256\":\"128d34d4aec39b0daedea8163cd8dc24dff36fd3d848630ab97eeb1d3084bbb3\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub\",\"sha256\":\"10877cce0a935e46ad88cb79e174a2491680508eccda08e92bf04fb9bf37fbc1\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub\",\"sha256\":\"4a095a9daca86da496a3cd9adcd95ee2197fdbeb84638656d469f05a4d740751\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub\",\"sha256\":\"0caf5662fde45616d88cfd7021b7bda269a2fcaf311e51c48945a967a609ec0b\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub\",\"sha256\":\"ebe717d228555aa58133c202314a451f81e71f174781fd7ff8d8970d6cfa60da\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub\",\"sha256\":\"d11f6b21c61b4274e182eb888883a8ba8acdbf820dcc7a6d82a7d9fc2fd2836d\"},{\"location\":\"/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub\",\"sha256\":\"40a216cbd163f22e5f16a9e0929de7cde221b9cbae8e36aa368b1e128afe0a31\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-2OOCXCR5K5BQHD7T",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-32EP4DJ5FQLHAZEM",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-37XFJNYSEJ6R2OBS",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:apk-tools:2.14.4-r1:*:*:*:*:*:*:*\",\"cpe:2.3:a:apk-tools:apk-tools:2.14.4-r1:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-3MHGTRVHM4TOJLRB",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:component-tier\",\"value\":\"file\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-3MLTLPX5OMRN2TEM",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-3O7SIM65PHE6JRMQ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":1.0,\"technique\":\"hash-match\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-3ONP5AACBLV4F4NL",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:component-tier\",\"value\":\"file\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-3PV7A7RAXEPP7YKY",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-4DDTYO2BG342H72C",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-4TFJDSD7V247HAB4",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-4XTHFLKM42CZGQYK",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-52XNDZDQVKMKGYGR",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-55DJ4DUP52Q76QT5",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-5G6EQ2AT7YDG2SBN",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-5HH2AJKZ6YKGYGNN",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-upgrade\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-5P4RIHJ63RQNJ3BZ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-coverage\",\"value\":\"{\\\"addressable_without_cpe\\\":0,\\\"excluded_files\\\":6,\\\"excluded_members\\\":0,\\\"schema\\\":\\\"waybill-cpe-coverage/v3\\\",\\\"unaddressable\\\":1,\\\"with_candidates\\\":14}\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-5QHC47D3FDF2K2CM",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-5QJFZFBLG5URSSC7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-5ULOE22RGYMEVZCY",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:libcrypto3:libcrypto3:3.3.7-r0:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-63HPW6CKVG63YVS2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-64RJCT6COF5MZLK2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:zlib:1.3.2-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:zlib:zlib:1.3.2-r0:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-65GLA5UKR6IDVJ4V",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:component-tier\",\"value\":\"file\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-6BRRLZFV4KBAVHDR",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-6JHJE5BEU7Y2HZIR",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-6K7HFHPVA7XUAKFF",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-6O34IGVVYRCR3QED",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-6VTQKAVLZOLCZEY2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-73AZP43I6TCR2QLK",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-73ROF4TCKFY2DRWM",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-7H564TWKG3ARPRXA",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar!/busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.trigger\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-7T2N5SKC7IMJKGPC",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-install\",\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-upgrade\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-7TIYJG32RJI2HZPF",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/lib/libz.so.1.3.2\",\"sha256\":\"843c1d801ff61c5ae780e1f6c1a9daf061363c8dab5d157ac5e3887dab824ee5\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-7Z3ELFRXKVL7FTQJ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":1.0,\"technique\":\"hash-match\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-AGX36WKDMUFCBTUT",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-AWZMZZUNLP7ICYUZ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:component-tier\",\"value\":\"file\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-BBHE3ESA25GHO6BE",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-BEJ42KCX4ZM3HEZ5",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-BK5AXSZINWKK2UWL",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-BNDYHTTURPZ2BN7K",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:version-absence\",\"value\":\"by-construction\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-C3P2ZBTFLNZ7CMMI",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-C5FMS26SAWYW2WHT",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-CEUIEL4QURSS3R4S",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*\",\"cpe:2.3:a:busybox-binsh:busybox-binsh:1.36.1-r31:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-CUCW44FV3BSQOJDG",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:trace-integrity-kprobe-attach-failures\",\"value\":\"[]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-DKPKRL5T5F7Z5GYU",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/etc/fstab\",\"sha256\":\"a3efca2e8d62785c87517283092b4c800d88612b6f3f06b80a4c2f39d8e68841\"},{\"location\":\"/etc/group\",\"sha256\":\"6fb6ab5a5526e6f4896b70c7e3c350fd475158a1f0d7b5fc0f3f9bd57f1c3be8\"},{\"location\":\"/etc/hostname\",\"sha256\":\"d906aecb61d076a967d9ffe8821c7b04b063f72df9d9e35b33ef36b1c0d98f16\"},{\"location\":\"/etc/hosts\",\"sha256\":\"e3998dbe02b51dada33de87ae43d18a93ab6915b9e34f5a751bf2b9b25a55492\"},{\"location\":\"/etc/inittab\",\"sha256\":\"7326d8ad56bf5fea63b1ca516a747ff6e6723e25ae84a93c31620b03de6c001d\"},{\"location\":\"/etc/modules\",\"sha256\":\"2c881de75a5409c35d2433a24f180b8b02ba478ef2c1c60ea3434a35bcbc335d\"},{\"location\":\"/etc/nsswitch.conf\",\"sha256\":\"0afd94c183d30a348b45057f6bf468e121aa448a7641109addb5bb8e282f514d\"},{\"location\":\"/etc/passwd\",\"sha256\":\"31a94f06f17bc3b9085fccab1d0fa6ee9e79c4a1e4d91f617fa5de95863be015\"},{\"location\":\"/etc/profile\",\"sha256\":\"87e8643d3ce156de0c09370d4d39446f30bd00d264bea248abc191c4d7b9df3e\"},{\"location\":\"/etc/protocols\",\"sha256\":\"4959498abbadaa1e50894a266f8d0d94500101cfe5b5f09dcad82e9d5bdfab46\"},{\"location\":\"/etc/services\",\"sha256\":\"f6183055fd949f9c53d49ee620f85d0150123ea691d25ed1bba0c641b4ee2f48\"},{\"location\":\"/etc/shadow\",\"sha256\":\"d5992a27f05f380fc5faeb82a3359e2f230fd1d6ea6517b45892b771a2194ddb\"},{\"location\":\"/etc/shells\",\"sha256\":\"24be6ceb236610df45684c83b06c918ae45635be55f69975e43676b7595bbc5f\"},{\"location\":\"/etc/sysctl.conf\",\"sha256\":\"8bba47da45bc8715c69ac904a60410eabffaa7bbbef640f9c1368ab9c48493d0\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-DLKA2ITWB3ABF7I7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:binary-class\",\"value\":\"archive\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-DNWDSZLESVR26AYR",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-DP35XA3BVPM2LYJ7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-DY6OSCTO5C3UWJUG",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:scanelf:1.3.7-r2:*:*:*:*:*:*:*\",\"cpe:2.3:a:scanelf:scanelf:1.3.7-r2:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-E5XHG4SSM3MAVV4G",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-EEQ6DQODX2UG5F4L",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-EFHKOK3QW4IMEQS4",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:graph-completeness\",\"value\":\"partial\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-EIQLDSOGJKVVYVEG",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:alpine-baselayout-data:alpine-baselayout-data:3.6.5-r0:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-EIRR5NJHDEES46GC",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:busybox:1.36.1-r31:*:*:*:*:*:*:*\",\"cpe:2.3:a:busybox:busybox:1.36.1-r31:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-ET6FR3RRC5E434VT",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-ETHUI4WMOIE3VLWC",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:file-paths\",\"value\":[\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-install\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-FER3U3HSMDJNEVRL",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-FXQZQWPYBRUNRVRI",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-FZFTRH5IJV5RB772",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-G32LSIQZL4CG6B6C",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:file-paths\",\"value\":[\"busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-upgrade\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-GEATFXCVZEZKCHLY",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-GMMNV3XM7K5XSS2I",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/etc/crontabs/root\",\"sha256\":\"575d810a9fae5f2f0671c9b2c0ce973e46c7207fbe5cb8d1b0d1836a6a0470e3\"},{\"location\":\"/etc/modprobe.d/aliases.conf\",\"sha256\":\"3ebaba946f213670170c7d69949f690a3854553bd0b1560f1d980cba4c83a942\"},{\"location\":\"/etc/modprobe.d/blacklist.conf\",\"sha256\":\"5cd46031fc7dc7186e67c97fd34780597de4ebff51dbe41eba27220fe5e0d866\"},{\"location\":\"/etc/modprobe.d/i386.conf\",\"sha256\":\"6c46c4cbfb8b7594f19eb94801a350fa2221ae9ac5239a8819d15555caa76ae8\"},{\"location\":\"/etc/modprobe.d/kms.conf\",\"sha256\":\"50467fa732f809f3a2bb5738628765c5f895c3a237e1c1ad09f85d41fd9ca7c5\"},{\"location\":\"/etc/motd\",\"sha256\":\"ff044e9be5daa2eee2d3d10a4da72e5477e4c24c16f1792de2c91dae844c0e30\"},{\"location\":\"/etc/profile.d/20locale.sh\",\"sha256\":\"284a6ef56ab97a13a777c6b01ae14f2cc3d2b7a29c19e750e622e70cc3c73186\"},{\"location\":\"/etc/profile.d/README\",\"sha256\":\"b73284f27fe2da9ae1902b1fe9596c3ffc61a154e2805a034184f0468f8b09b0\"},{\"location\":\"/etc/profile.d/color_prompt.sh.disabled\",\"sha256\":\"ba24425c6864a5d17fa0fdaf914c4d21419e47c4d62080c33830af059fe46617\"},{\"location\":\"/lib/sysctl.d/00-alpine.conf\",\"sha256\":\"ee169bea2cb6859420b55ca7a9c23fb68b50adc1d26c951f904dec9e8f767380\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-GNCKCV6B67G4FO3O",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-HR5UHQKVJ3IGQ2S4",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-I2SLAOK4BU56NHQW",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:generation-context\",\"value\":\"container-image-scan\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-I4YIC3YHY2JDZKHK",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-ID6ETNKJG4X7KVAB",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/bin/busybox\",\"sha256\":\"b9d035e89b4c0575872bade852c34ccc5a4a1ee4bdd105bb445eb16c9aeba1ba\"},{\"location\":\"/etc/busybox-paths.d/busybox\",\"sha256\":\"e12e0822f5c6426b62f07799a0fc20394241535c5bc2cc8f10c8a25088b8defa\"},{\"location\":\"/etc/logrotate.d/acpid\",\"sha256\":\"d608a3b7715886b5735def0cc50a6359fd364fac2e0e0a459c588c04be471031\"},{\"location\":\"/etc/network/if-up.d/dad\",\"sha256\":\"2fd20d1bc67d9ee711990002b24f156635a73f56b8935b2f76592938817fa4e7\"},{\"location\":\"/etc/securetty\",\"sha256\":\"713fcea5109728883b9147e822429133fcc8b5e253afd3c2a197b10cd0bc3b4d\"},{\"location\":\"/etc/udhcpc/udhcpc.conf\",\"sha256\":\"5b372209e01cda07c87b8afa6d1ab3d7e8daf18a1f2332d744203a6dc289eb1a\"},{\"location\":\"/usr/share/udhcpc/default.script\",\"sha256\":\"c4e5a7c4783a7a73dec48dee009ee687015d2de7ff86b269679b95bef2c60e13\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-IKDR7WZYT7LDDUZW",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:libssl3:3.3.7-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:libssl3:libssl3:3.3.7-r0:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-IKWDAJTNFWUM7XD6",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"compositions\",\"value\":{\"complete_ecosystems\":[\"apk\"],\"target_aggregate\":\"incomplete_first_party_only\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-IPSLYI5Y2XVP2NE2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-J4DHXPDUT3PBVYRA",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/etc/ssl/certs/ca-certificates.crt\",\"sha256\":\"61efbd6d3f829f71039c57b29dd37d15ac7f33c4ece861aaef8c7d7a519cd1d9\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-JBEN4S3YVDSP5ZLV",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:component-tier\",\"value\":\"file\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-JDC24FZDBFTAIB4M",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-JPENQFGLMGBZWEW3",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar!/busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-install\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-JQQTMCYSQLXO3HCT",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-K5JEOLHSZJCJD2B2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-KI223UFYWW7QBF3C",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/usr/bin/scanelf\",\"sha256\":\"5ef9e7df17d4f20ad9dec44a5fdc39ea581377680cfdc1994ac48986c9254351\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-L6DIGETSMHHWEVP6",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:ca-certificates-bundle:ca-certificates-bundle:20260413-r0:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-LAAZFEQWALYVDGCQ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:trace-integrity-events-dropped\",\"value\":\"0\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-LAKEW3P5K4G3U6BU",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":1.0,\"technique\":\"hash-match\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-M2QD3B52M6BRPK5Z",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":1.0,\"technique\":\"hash-match\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-M3NSJW3335X3NN44",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/etc/ssl/ct_log_list.cnf\",\"sha256\":\"f1c1803d13d1d0b755b13b23c28bd4e20e07baf9f2b744c9337ba5866aa0ec3b\"},{\"location\":\"/etc/ssl/ct_log_list.cnf.dist\",\"sha256\":\"f1c1803d13d1d0b755b13b23c28bd4e20e07baf9f2b744c9337ba5866aa0ec3b\"},{\"location\":\"/etc/ssl/openssl.cnf\",\"sha256\":\"3a0c65ff954aff207420846926d31d1b6056be525a0f3d38dff21f5b89f90688\"},{\"location\":\"/etc/ssl/openssl.cnf.dist\",\"sha256\":\"3a0c65ff954aff207420846926d31d1b6056be525a0f3d38dff21f5b89f90688\"},{\"location\":\"/lib/libcrypto.so.3\",\"sha256\":\"86571dc9c8574925f6eb9cbf1ea6f4cdc8dd7af7696ef6d48d2e74620e927c0d\"},{\"location\":\"/usr/lib/engines-3/afalg.so\",\"sha256\":\"94fa5220bed4395a3af32302b141582a3d4e1c17db0b59f47b4f4e37f7c31967\"},{\"location\":\"/usr/lib/engines-3/capi.so\",\"sha256\":\"a2710d543bb52938d4eba5254a74fb8baee28b11df81727f70879a18f9f66bd8\"},{\"location\":\"/usr/lib/engines-3/loader_attic.so\",\"sha256\":\"aa3d545b0cd51f0862277f58132bf809886b46cfa21f93cf1f7bd4510eed167e\"},{\"location\":\"/usr/lib/engines-3/padlock.so\",\"sha256\":\"554ecf8c7be9168ec45ee405643dc9d77b725eea71de8c961e09264a1ddc12ec\"},{\"location\":\"/usr/lib/ossl-modules/legacy.so\",\"sha256\":\"b70a3b6d9c1f5fb7713acfcab42a854db3762495fc7bcd227a4778724197c958\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-M5KRZSCA3MK3GMKR",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-MF6HLUR3G7YWPR6G",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:trace-integrity-uprobe-attach-failures\",\"value\":\"[]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-MHA4SXN5HJTTOCO7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:trace-integrity-ring-buffer-overflows\",\"value\":\"0\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-MMYGOJM4S5R6DD4B",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:file-paths\",\"value\":[\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-upgrade\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-6DV2CVOMAOXLXWZ3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-MOKUILX6TMOZKBH7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:file-paths\",\"value\":[\"busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.trigger\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-MPVYNDEK6GNLRLCD",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cisa-2026-lifecycle\",\"value\":\"after-build\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-MVSJNKJPCFZTHVYE",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:graph-completeness-reason\",\"value\":\"transitive-edges-unresolvable: generic\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-N5BDGWNY4KTGW55Q",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspaces-detected\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-NEMPVAFI4CKYZHU2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/usr/bin/ssl_client\",\"sha256\":\"0094d52eac21454dedd2fce85262bba9e8538f45a3125a9e3a767ba6b8056f67\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-NLDZVSUSUDXME7UX",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-NOVWF4HBTHZACYES",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*\",\"cpe:2.3:a:alpine-baselayout:alpine-baselayout:3.6.5-r0:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-NYEYZYSKR5FCNEEB",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-OADWTH6MS6MRYZ22",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:musl:1.2.5-r3:*:*:*:*:*:*:*\",\"cpe:2.3:a:musl:musl:1.2.5-r3:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-OKKPSFBNVC2UXYU2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-OP2EFYDMVCGM4GY7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:component-tier\",\"value\":\"file\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-OWICZLGNAM3WJAAA",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-P5CBPJWH3BPAQIIO",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-Q7MJVY2UW27FNPRK",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-QDOQDP4GNQLHGEZA",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-QSGLFVTAQWKEPJQJ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-QVORXEKVWFO67H66",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-QWYLMXQLCAPG32N4",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-RLATLWDYJW4DIZMN",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:ssl_client:1.36.1-r31:*:*:*:*:*:*:*\",\"cpe:2.3:a:ssl_client:ssl_client:1.36.1-r31:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VYEZKFB57KQ6QEFV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-RP5AXT6I42KKKSGM",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-RPYWAHCXCOR2LENW",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-MFE4DMGXONCAR2O6",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-RRMQJFJH7NFTKE2S",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-RYKQCZHNSGDJLY3B",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar!/busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-upgrade\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-FPLNBKAB4QWEF3R2",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-S25VBXNIO2A6SKJK",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-SCX2XVM75TOICYEI",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:file-paths\",\"value\":[\"busybox-1.36.1-r31.Q1TwA1yDv1o8rJWH0U5/XBXuMCHbc=.post-install\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-SEY256S4FVXCKME5",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-SG7RPNL6ZQR7EFXV",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"lib/apk/db/scripts.tar\",\"sha256\":\"d4b8a1c96aed43226d9b2add58312d41d70bba99a3393f1a774a30b8790c91d8\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-SJ7MIM3BRE72BUWG",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":1.0,\"technique\":\"hash-match\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-SKYLDIEEAQVJG2DS",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-SU6ZJ7BQ3CLCTEK6",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-T2UZU3QCZ4UBBRYP",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-TH46SHEEWXX7KF6W",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-TIYFKV4SWYVFPFFU",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/lib/ld-musl-aarch64.so.1\",\"sha256\":\"b4144363ac29c5b762604351a9f8f8d11c1f98f1676886d59a017fb3f6bac800\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-SJHRF4MAEBQLZ6R3",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-TNBM3K3XIVFWF6NX",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:musl-utils:1.2.5-r3:*:*:*:*:*:*:*\",\"cpe:2.3:a:musl-utils:musl-utils:1.2.5-r3:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-U6JOJC7EZPGOU5DJ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-3CUG24KJOYSOLF2A",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-UFEXPIKPPDO5F44K",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-VQ2COR5RQOO6C673",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":0.85,\"technique\":\"package-database\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-VSFT3SSIQXITKFRO",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-VST7M2GNTFRRZKDP",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-JYCZZGYN6GRQGK33",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-VUSLN6V5J5CBFAR5",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-WD2G2VVGKZD56CKM",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-WQYPKYQH6SQYESUY",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-R6LR35QA4SQQ5USD",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-WUD3TJI2ANBV6X2O",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/scripts.tar!/alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.pre-install\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-VTS36JXLPYLCLO4C",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-XHJF5OOZWAJMSAWP",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ZTLWVFZKMGQHAIQI",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-XIN3U3GVS76XW2T7",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:cpe-candidates\",\"value\":[\"cpe:2.3:a:alpinelinux:alpine-keys:2.4-r1:*:*:*:*:*:*:*\",\"cpe:2.3:a:alpine-keys:alpine-keys:2.4-r1:*:*:*:*:*:*:*\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GNBLYI6JHY3POO5F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-XIPHSUCVPXZDWUY3",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-Q4Z7YCZLD5L3J7F7",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-XJOZTSMU5GHDM4SN",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/sbin/ldconfig\",\"sha256\":\"b4a2c06db38742e8c42c3c9838b285a7d8cdac6c091ff3df5ff9a15f1e41b9c7\"},{\"location\":\"/usr/bin/getconf\",\"sha256\":\"8de0ed0f6a3d89631f2b76a1734096f45a75d1e7448d9551db1c42d4610450f8\"},{\"location\":\"/usr/bin/getent\",\"sha256\":\"5131444d778114a58ed1f372e9f8f426d26f01891042ead77940b0c74849cc8e\"},{\"location\":\"/usr/bin/iconv\",\"sha256\":\"2e5c271223dea1157f417d3d7dd292446f69483ec0c54284b0ed345579768ce1\"},{\"location\":\"/usr/bin/ldd\",\"sha256\":\"5f115be8562262bcc50ec469e25c0af2fda3bad72a960c6aa3488acd7a7da8cf\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-GRSWDAU654GFT5LV",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-XPDMRS5VXRT7HFDJ",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:layer-digest\",\"value\":\"sha256:88b4fba61c4c714a2fc173ddf7e9324a257304696830bf41ad28ecc58c11c95f\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-N75HQ6M3NCUPJEGE",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-XVIGI2YJKFRG55ZH",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"analyzed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-D6CFCKSDR3R4OY3Z",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-Y2FGD5GM54WLFZGB",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:sbom-tier\",\"value\":\"deployed\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-IRVAYLG4BCZTBPAL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YCOO3SO2OMBKANG3",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:unresolved-declared-dep-count\",\"value\":\"0\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YDYCPA2PZV7RNGQH",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:deps-dev-outcomes\",\"value\":\"{\\\"not-queried:unsupported-ecosystem\\\":21}\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YMDGJ7QH7SJJNUY2",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YP3MBFGCMVDBOJCT",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.identity\",\"value\":{\"confidence\":1.0,\"technique\":\"hash-match\"}}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-EZU4IY52ZOPYBLEF",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YPYAIRJEXABW63YK",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:workspace-member\",\"value\":\"[\\\".\\\"]\"}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YQYMX5XTHDP3DNZN",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-YRMDJWZ37WIIOJQL",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-YZS2S723DJPRIVBP",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"evidence.occurrences\",\"value\":[{\"location\":\"/lib/libapk.so.2.14.0\",\"sha256\":\"3d9d886647cc576d1c3bab0dc1a4d4e752a2f4b7d8bd5c6abfe11acccb3e4409\"},{\"location\":\"/sbin/apk\",\"sha256\":\"6436588b6b6eb021bdd72ed1b594d265fbcd19b88d79cb567b5593cede85255e\"}]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-E2EOR4RKUNJFFKP4",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-ZNY5ETZ443ATNT3H",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:source-files\",\"value\":[\"lib/apk/db/installed\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-ASYDNC6F7LO2EU6F",
+      "type": "Annotation"
+    },
+    {
+      "annotationType": "other",
+      "creationInfo": "_:creation-info",
+      "spdxId": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/anno-ZQBF4X7IYPA3EIXO",
+      "statement": "{\"schema\":\"waybill-annotation/v1\",\"field\":\"waybill:file-paths\",\"value\":[\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-install\",\"alpine-baselayout-3.6.5-r0.Q1R9ZP0tsvI8T8g9RLcTlCnsFt8l4=.post-upgrade\"]}",
+      "subject": "https://waybill.kusari.dev/spdx3/doc-23ZGTN3QR2HPXUCNX5HHGT4P/pkg-7MSQZAUG4CRCOTIU",
+      "type": "Annotation"
+    }
+  ]
+}

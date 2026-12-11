@@ -95,6 +95,48 @@ func (c *Client) AdvisoryRecordVersions(ctx context.Context, source string) (map
 	return out, nil
 }
 
+// LookupAdvisoryRecordsByIDs returns the latest non-tombstoned rows of source
+// matching ids, keyed by record ID.
+func (c *Client) LookupAdvisoryRecordsByIDs(ctx context.Context, source string, ids []string) (map[string]advisory.Row, error) {
+	out := make(map[string]advisory.Row)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	for i := 0; i < len(ids); i += advisoryLookupChunk {
+		chunk := ids[i:min(i+advisoryLookupChunk, len(ids))]
+		rows, err := c.Conn.Query(ctx, `
+			SELECT id, argMax(modified, synced_at) AS mod, argMax(record_json, synced_at) AS raw
+			FROM advisory_records
+			WHERE source = ? AND id IN (?)
+			GROUP BY id
+			HAVING raw != ''
+		`, source, chunk)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query advisory records by id: %w", err)
+		}
+		for rows.Next() {
+			var id, raw string
+			var mod time.Time
+			if err := rows.Scan(&id, &mod, &raw); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("failed to scan advisory record by id: %w", err)
+			}
+			out[id] = advisory.Row{
+				Source:     source,
+				ID:         id,
+				Modified:   mod.UTC(),
+				RecordJSON: raw,
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read advisory records by id: %w", err)
+		}
+	}
+	return out, nil
+}
+
 // advisoryComponents decodes vulnerabilities.component_location. A value
 // that does not decode is dropped: it is display context, not the finding.
 func advisoryComponents(raw string) []dto.AdvisoryComponent {
@@ -119,6 +161,9 @@ type StoredFindingRow struct {
 	AdvisoryStatus  string
 	SourceFile      string
 	Severity        string
+	CVSSScore       float32
+	CVSSVector      string
+	CVSSVersion     string
 	Summary         string
 	FixedVersion    string
 	DependencyDepth uint16
@@ -165,7 +210,7 @@ func (c *Client) QueryFindingsUnderPrefixes(ctx context.Context, prefixes []stri
 func (c *Client) QueryFindingsByAdvisorySource(ctx context.Context, source string) ([]StoredFindingRow, error) {
 	rows, err := c.Conn.Query(ctx, `
 		SELECT sbom_id, purl, vuln_id, aliases, advisory_source, advisory_status,
-			source_file, severity, summary, fixed_version, dependency_depth, image_digest,
+			source_file, severity, cvss_score, cvss_vector, cvss_version, summary, fixed_version, dependency_depth, image_digest,
 			cluster, namespace, project
 		FROM vulnerabilities FINAL
 		WHERE advisory_source = ?
@@ -178,7 +223,7 @@ func (c *Client) QueryFindingsByAdvisorySource(ctx context.Context, source strin
 	for rows.Next() {
 		var r StoredFindingRow
 		if err := rows.Scan(&r.SBOMID, &r.PURL, &r.VulnID, &r.Aliases, &r.AdvisorySource, &r.AdvisoryStatus,
-			&r.SourceFile, &r.Severity, &r.Summary, &r.FixedVersion, &r.DependencyDepth, &r.ImageDigest,
+			&r.SourceFile, &r.Severity, &r.CVSSScore, &r.CVSSVector, &r.CVSSVersion, &r.Summary, &r.FixedVersion, &r.DependencyDepth, &r.ImageDigest,
 			&r.Cluster, &r.Namespace, &r.Project); err != nil {
 			return nil, fmt.Errorf("failed to scan stored finding: %w", err)
 		}

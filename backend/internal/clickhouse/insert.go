@@ -17,9 +17,10 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 			ingested_at, sbom_id, source_file, spdx_version,
 			document_name, document_namespace, sha256_hash,
 			creation_date, creator_tools, cluster, namespace, project,
+			workload_kind, workload_name, workload_uid,
 			source_repo, source_ref, document_version, tags,
 			parent, root_purl, supplier, origin, image_ref, image_digest,
-			quality_score, quality_flags
+			quality_score, quality_flags, uploaded_by
 		)`)
 	if err != nil {
 		return fmt.Errorf("failed to prepare sbom batch: %w", err)
@@ -43,6 +44,9 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 		sbom.Cluster,
 		sbom.Namespace,
 		sbom.Project,
+		sbom.WorkloadKind,
+		sbom.WorkloadName,
+		sbom.WorkloadUID,
 		sbom.SourceRepo,
 		sbom.SourceRef,
 		sbom.DocumentVersion,
@@ -55,6 +59,7 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 		sbom.ImageDigest,
 		sbom.QualityScore,
 		qualityFlags,
+		sbom.UploadedBy,
 	); err != nil {
 		return fmt.Errorf("failed to append sbom: %w", err)
 	}
@@ -141,7 +146,8 @@ func (c *Client) InsertVulnerabilities(ctx context.Context, vulns []models.Vulne
 	batch, err := c.Conn.PrepareBatch(ctx,
 		`INSERT INTO vulnerabilities (
 			discovered_at, sbom_id, source_file, purl, vuln_id,
-			severity, summary, affected_versions, fixed_version, osv_json, aliases,
+			severity, cvss_score, cvss_vector, cvss_version,
+			summary, affected_versions, fixed_version, osv_json, aliases,
 			cwe_ids,
 			dependency_depth,
 			advisory_source, advisory_status, component_location,
@@ -169,6 +175,9 @@ func (c *Client) InsertVulnerabilities(ctx context.Context, vulns []models.Vulne
 			v.PURL,
 			v.VulnID,
 			v.Severity,
+			v.CVSSScore,
+			v.CVSSVector,
+			v.CVSSVersion,
 			v.Summary,
 			v.AffectedVersions,
 			v.FixedVersion,

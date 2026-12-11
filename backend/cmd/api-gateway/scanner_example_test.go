@@ -138,7 +138,7 @@ func TestDocumentedScannerExample(t *testing.T) {
 			var mu sync.Mutex
 			var uploads []upload
 			store := &fakeUploadStore{}
-			handler := authMiddleware(true, false, "", []string{"test-key"}, localUploadHandler(testUploadConfig(t), store))
+			handler := authMiddleware(true, false, "", []string{"test-key"}, nil, localUploadHandler(testUploadConfig(t), store))
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var doc struct {
 					Namespace string `json:"documentNamespace"`

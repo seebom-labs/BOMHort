@@ -120,13 +120,13 @@ func TestQueriesExecute(t *testing.T) {
 			return err
 		}},
 		{"QueryOrigins", func() error { _, err := c.QueryOrigins(ctx); return err }},
-		{"QuerySBOMs", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", 0); return err }},
-		{"QuerySBOMs/search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "test", "", "", 0); return err }},
-		{"QuerySBOMs/project", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "payment-api", "", 0); return err }},
-		{"QuerySBOMs/project+search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "v1", "payment-api", "", 0); return err }},
-		{"QuerySBOMs/origin", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "ci", 0); return err }},
+		{"QuerySBOMs", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", "", "", "", "", 0); return err }},
+		{"QuerySBOMs/search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "test", "", "", "", "", "", "", 0); return err }},
+		{"QuerySBOMs/project", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "payment-api", "", "", "", "", "", 0); return err }},
+		{"QuerySBOMs/project+search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "v1", "payment-api", "", "", "", "", "", 0); return err }},
+		{"QuerySBOMs/origin", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", "ci", "", "", "", 0); return err }},
 		{"QuerySBOMs/image filters", func() error {
-			_, err := c.QuerySBOMsByImage(ctx, 1, 10, "", "", "", 0, "sha256:"+strings.Repeat("a", 64), "ghcr.io/acme")
+			_, err := c.QuerySBOMsByImage(ctx, 1, 10, "", "", "", "", "", "", "", 0, "sha256:"+strings.Repeat("a", 64), "ghcr.io/acme")
 			return err
 		}},
 		{"QueryImages", func() error { _, err := c.QueryImages(ctx, 1, 10); return err }},
@@ -160,6 +160,11 @@ func TestQueriesExecute(t *testing.T) {
 			return err
 		}},
 		{"QuerySBOMVulnerabilities", func() error { _, err := c.QuerySBOMVulnerabilities(ctx, someID, "", "", ""); return err }},
+		{"QuerySBOMVulnerabilitiesWithOptions/cvss", func() error {
+			min := float32(7.0)
+			_, err := c.QuerySBOMVulnerabilitiesWithOptions(ctx, someID, "", "", "", VulnListOptions{MinCVSS: &min, Sort: "cvss_score"})
+			return err
+		}},
 		{"QuerySBOMLicenses", func() error { _, err := c.QuerySBOMLicenses(ctx, someID); return err }},
 		{"QuerySBOMVEXStatements", func() error { _, err := c.QuerySBOMVEXStatements(ctx, someID); return err }},
 		{"QuerySBOMDependencies", func() error { _, err := c.QuerySBOMDependencies(ctx, someID); return err }},
@@ -177,6 +182,27 @@ func TestQueriesExecute(t *testing.T) {
 		{"violationScopesFor", func() error { _, err := c.violationScopesFor(ctx, []string{someID}); return err }},
 		{"QueryVulnerabilities", func() error { _, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{}); return err }},
 		{"QueryVulnerabilities/origin", func() error { _, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{Origin: "ci"}); return err }},
+		{"QueryVulnerabilities/cvss", func() error {
+			min := float32(7.0)
+			_, err := c.QueryVulnerabilities(ctx, 1, 10, "", VulnFilter{MinCVSS: &min, Sort: "cvss_score"})
+			return err
+		}},
+		{"QueryCVSSBackfillKeysPage", func() error {
+			_, err := c.QueryCVSSBackfillKeysPage(ctx, nil, 10)
+			return err
+		}},
+		{"QueryCVSSBackfillKeysPage/cursor", func() error {
+			_, err := c.QueryCVSSBackfillKeysPage(ctx, &CVSSBackfillKey{SBOMID: uuid.New(), VulnID: "CVE-2026-0001", PURL: "pkg:golang/x@v1.0.0"}, 10)
+			return err
+		}},
+		{"QueryVulnerabilitiesByKeys", func() error {
+			_, err := c.QueryVulnerabilitiesByKeys(ctx, []CVSSBackfillKey{{SBOMID: uuid.New(), VulnID: "CVE-2026-0001", PURL: "pkg:golang/x@v1.0.0"}})
+			return err
+		}},
+		{"HasDataMigration", func() error {
+			_, err := c.HasDataMigration(ctx, "038_backfill_vulnerability_cvss_v4")
+			return err
+		}},
 		{"QueryVEXStatements", func() error { _, err := c.QueryVEXStatements(ctx, 1, 10); return err }},
 		// Package-wide aggregations: read sbom_packages alone (see packageProjectKey).
 		{"QueryDependencyStats", func() error { _, err := c.QueryDependencyStats(ctx, 10); return err }},
@@ -187,7 +213,7 @@ func TestQueriesExecute(t *testing.T) {
 		{"QueryAffectedProjectsByCVE", func() error { _, err := c.QueryAffectedProjectsByCVE(ctx, "CVE-2024-45338", VulnFilter{}); return err }},
 		{"QueryGlobalSearch", func() error { _, err := c.QueryGlobalSearch(ctx, "yaml", 5); return err }},
 		{"QueryClusters", func() error { _, err := c.QueryClusters(ctx); return err }},
-		{"QueryClusterSBOMs", func() error { _, err := c.QueryClusterSBOMs(ctx, "test", 1, 10, ""); return err }},
+		{"QueryClusterSBOMs", func() error { _, err := c.QueryClusterSBOMs(ctx, "test", 1, 10, "", "", "", ""); return err }},
 		{"QueryNamespaces", func() error { _, err := c.QueryNamespaces(ctx, ""); return err }},
 		{"QueryNamespaces/cluster", func() error { _, err := c.QueryNamespaces(ctx, "prod-eu"); return err }},
 		{"QueryNamespaceStats", func() error { _, err := c.QueryNamespaceStats(ctx, "payments", ""); return err }},
@@ -235,6 +261,11 @@ func TestQueriesExecute(t *testing.T) {
 		{"QueryTEAReleasesByPURL", func() error { _, err := c.QueryTEAReleasesByPURL(ctx, "pkg:golang/test@1.0"); return err }},
 		{"QueryTEAVEXStatementsCount", func() error { _, err := c.QueryTEAVEXStatementsCount(ctx, someID); return err }},
 		{"QueryProjectVulnerabilities", func() error { _, err := c.QueryProjectVulnerabilities(ctx, "no-such-project", ""); return err }},
+		{"QueryProjectVulnerabilitiesWithOptions/cvss", func() error {
+			min := float32(7.0)
+			_, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, "no-such-project", "", VulnListOptions{MinCVSS: &min, Sort: "cvss_score"})
+			return err
+		}},
 		{"QueryProjectPackages", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, ""); return err }},
 		{"QueryProjectPackages/search", func() error { _, err := c.QueryProjectPackages(ctx, "no-such-project", 1, 10, "curl"); return err }},
 		// The archived-repo pair shipped broken three times: once semantically
@@ -303,7 +334,7 @@ func TestSBOMVulnerabilitiesVEXJoin(t *testing.T) {
 // The endpoint returned 500 for every request; no unit test executed it.
 func TestClusterSBOMsQuery(t *testing.T) {
 	c := testClient(t)
-	if _, err := c.QueryClusterSBOMs(context.Background(), "any-cluster", 1, 10, ""); err != nil {
+	if _, err := c.QueryClusterSBOMs(context.Background(), "any-cluster", 1, 10, "", "", "", ""); err != nil {
 		t.Fatalf("cluster SBOM listing broken: %v", err)
 	}
 }

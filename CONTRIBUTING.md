@@ -64,7 +64,7 @@ human approval, required CI, or the existing OWNERS/Prow merge gate.
 
 - Standard idiomatic Go with explicit error handling
 - HTTP routing via Go 1.22+ stdlib (`net/http` method-pattern registration)
-- Only 6 direct dependencies — keep it minimal; adding one is a maintainer decision
+- Only 7 direct dependencies (`clickhouse-go/v2`, `goccy/go-json`, `google/uuid`, `minio/minio-go/v7`, `protobom/protobom`, `modelcontextprotocol/go-sdk`, `k8s.io/client-go`). Adding an 8th is a maintainer decision
 - Use `goccy/go-json` for JSON parsing
 - All ClickHouse queries use parameterized queries (`?` placeholders)
 - License heuristics are documented decisions: a new or changed rule needs a decision-log entry and table row on the [License Resolution](https://docs.bomhort.dev/docs/license-resolution/) page plus a golden-fixture package — `TestLicensePipelineGolden` and `TestDocsLicenseResolutionInSync` fail otherwise
@@ -94,11 +94,17 @@ demo data from being reported as BOMHort's own vulnerabilities (#394). Ignoring 
 does not remove tracked files from git; it only affects new ones. So when you add a
 fixture:
 
-1. `git add -f examples/<dir>/<path>/<file>.spdx.json` — a plain `git add` silently skips it
+1. `git add -f examples/<dir>/<path>/<file>.spdx.json`. Without `-f`, `git add <path>`
+   refuses the file, and `git add -A` or `git add .` skips it without a word.
 2. Document it in that directory's `README.md` (`examples/fleet/README.md`, …)
 3. Run `make check-demo-sboms` — it fails on a fixture that is on disk but untracked, on a
    README that names a file git does not have, and on a tracked fixture no README mentions.
    CI runs the same check.
+
+Parser test fixtures under `backend/**/testdata/` (`*.spdx.json`, `*.cdx.json`) are ignored
+for the same reason and need `git add -f` too. `make check-demo-sboms` covers only
+`examples/`. A forgotten test fixture fails in CI, where only tracked files are checked out;
+locally the test still passes, because the file is on disk.
 
 ## Pull Request Process
 

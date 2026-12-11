@@ -61,23 +61,30 @@ type SBOMListItem struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	DocumentVersion  string `json:"document_version,omitempty"`
+	PackageCount     uint64 `json:"package_count"`
+	VulnCount        uint64 `json:"vuln_count"`
+	CryptoInspected  bool   `json:"crypto_inspected"`
+	CryptoAssetCount uint64 `json:"crypto_asset_count"`
+	IngestedAt       string `json:"ingested_at"`
+	SourceRepo       string `json:"source_repo,omitempty"`
+	SourceRef        string `json:"source_ref,omitempty"`
+	ImageRef         string `json:"image_ref,omitempty"`
+	ImageDigest      string `json:"image_digest,omitempty"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
 	// listed SBOM belongs to without a second request per row. All four
 	// default to '' and are omitted when unset (single-instance deployments).
-	Cluster   string `json:"cluster,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Origin    string `json:"origin,omitempty"`
+	Cluster      string `json:"cluster,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Origin       string `json:"origin,omitempty"`
+	WorkloadKind string `json:"workload_kind,omitempty"`
+	WorkloadName string `json:"workload_name,omitempty"`
+	WorkloadUID  string `json:"workload_uid,omitempty"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	UploadedBy string `json:"uploaded_by,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).
 	QualityScore uint8 `json:"quality_score"`
 	// QualityFlags lists reasons for quality deductions (#537).
@@ -103,6 +110,9 @@ type ImageSBOM struct {
 	Cluster         string `json:"cluster,omitempty"`
 	Namespace       string `json:"namespace,omitempty"`
 	Project         string `json:"project,omitempty"`
+	WorkloadKind    string `json:"workload_kind,omitempty"`
+	WorkloadName    string `json:"workload_name,omitempty"`
+	WorkloadUID     string `json:"workload_uid,omitempty"`
 	IngestedAt      string `json:"ingested_at"`
 }
 
@@ -143,13 +153,18 @@ type VulnerabilityListItem struct {
 	// CWEIDs are the weakness classes of the flaw (#409), from OSV
 	// database_specific.cwe_ids, sorted. Omitted for findings without CWEs
 	// (e.g. NVD-sourced entries that list none).
-	CWEIDs       []string `json:"cwe_ids,omitempty"`
-	Severity     string   `json:"severity"`
-	PURL         string   `json:"purl"`
-	Summary      string   `json:"summary"`
-	FixedVersion string   `json:"fixed_version"`
-	SourceFile   string   `json:"source_file"`
-	DiscoveredAt string   `json:"discovered_at"`
+	CWEIDs   []string `json:"cwe_ids,omitempty"`
+	Severity string   `json:"severity"`
+	// CVSSScore, CVSSVector, and CVSSVersion carry the highest-version CVSS
+	// rating from OSV (v4 > v3.1 > v3.0, #408). Omitted when unknown.
+	CVSSScore    float32 `json:"cvss_score,omitempty"`
+	CVSSVector   string  `json:"cvss_vector,omitempty"`
+	CVSSVersion  string  `json:"cvss_version,omitempty"`
+	PURL         string  `json:"purl"`
+	Summary      string  `json:"summary"`
+	FixedVersion string  `json:"fixed_version"`
+	SourceFile   string  `json:"source_file"`
+	DiscoveredAt string  `json:"discovered_at"`
 
 	// AdvisorySource is "osv" when osv.dev reported the finding, else the
 	// name of the ADVISORY_SOURCES feed that decided it.
@@ -366,6 +381,11 @@ type SBOMDetail struct {
 	Namespace       string `json:"namespace,omitempty"`
 	Project         string `json:"project,omitempty"`
 	Origin          string `json:"origin,omitempty"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	UploadedBy      string `json:"uploaded_by,omitempty"`
+	WorkloadKind    string `json:"workload_kind,omitempty"`
+	WorkloadName    string `json:"workload_name,omitempty"`
+	WorkloadUID     string `json:"workload_uid,omitempty"`
 	CriticalVulns   uint64 `json:"critical_vulns"`
 	HighVulns       uint64 `json:"high_vulns"`
 	MediumVulns     uint64 `json:"medium_vulns"`
@@ -458,13 +478,16 @@ type AffectedProject struct {
 	SourceFile   string `json:"source_file"`
 	DocumentName string `json:"document_name"`
 	// Cluster and Namespace keep the same project in two clusters apart (#459).
-	Cluster     string `json:"cluster"`
-	Namespace   string `json:"namespace"`
-	PURL        string `json:"purl"`
-	PackageName string `json:"package_name"`
-	Version     string `json:"version"`
-	Severity    string `json:"severity"`
-	VEXStatus   string `json:"vex_status,omitempty"`
+	Cluster      string `json:"cluster"`
+	Namespace    string `json:"namespace"`
+	WorkloadKind string `json:"workload_kind,omitempty"`
+	WorkloadName string `json:"workload_name,omitempty"`
+	WorkloadUID  string `json:"workload_uid,omitempty"`
+	PURL         string `json:"purl"`
+	PackageName  string `json:"package_name"`
+	Version      string `json:"version"`
+	Severity     string `json:"severity"`
+	VEXStatus    string `json:"vex_status,omitempty"`
 	// IsDirect is DependencyScope == "direct"; kept for existing clients.
 	IsDirect        bool    `json:"is_direct"`
 	DependencyScope string  `json:"dependency_scope"`

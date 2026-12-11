@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +154,40 @@ func TestRescueSwallowsErrors(t *testing.T) {
 	rescueUnscopedVEX(context.Background(), store2, "x.spdx.json")
 	if len(store2.deleted) != 0 {
 		t.Error("originals were deleted although the scoped copies failed to insert — statements would be lost")
+	}
+}
+
+func TestLogSanitization_RescueAndScope(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	maliciousSource := "app.spdx.json\nERROR: forged log line\x1b[31m"
+
+	// 1. rescueUnscopedVEX: successful rescue logs sourceFile
+	store := &mockRescueStore{
+		unscoped: []models.VEXStatement{{
+			VEXID:       uuid.New(),
+			ProductRef:  "https://example.com/sbom/app",
+			ProductPURL: "https://example.com/sbom/app",
+		}},
+		resolves: map[string]string{"https://example.com/sbom/app": "sbom-1"},
+	}
+	rescueUnscopedVEX(context.Background(), store, maliciousSource)
+
+	// 2. scopeVEXStatements: unresolved product logs job.SourceFile
+	scopeVEXStatements(
+		context.Background(),
+		&mockRescueStore{resolves: map[string]string{}},
+		models.IngestionJob{SourceFile: maliciousSource},
+		[]models.VEXStatement{{ProductRef: "pkg:npm/unknown@1.0.0"}},
+	)
+
+	logged := buf.String()
+	if strings.Contains(logged, "ERROR: forged log line") && !strings.Contains(logged, "app.spdx.jsonERROR: forged log line") {
+		t.Errorf("log output contained unstripped newline/control chars: %q", logged)
+	}
+	if strings.Contains(logged, "\nERROR: forged log line") || strings.Contains(logged, "\x1b") {
+		t.Errorf("log injection detected in output: %q", logged)
 	}
 }
