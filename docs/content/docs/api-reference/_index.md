@@ -837,6 +837,7 @@ Dependency tree reconstructed as a flat array with parent→child index referenc
     "purl": "pkg:golang/github.com/containerd/containerd@v1.7.2",
     "license": "Apache-2.0",
     "license_source": "declared",
+    "integrity": "unchecked",
     "dependency_scope": "root",
     "dependency_depth": 0,
     "children": [1, 2, 3]
@@ -849,6 +850,8 @@ Dependency tree reconstructed as a flat array with parent→child index referenc
     "purl": "pkg:golang/github.com/opencontainers/runc@v1.1.12",
     "license": "Apache-2.0",
     "license_source": "github",
+    "hash": "sha256:5b0a…",
+    "integrity": "unverifiable",
     "dependency_scope": "direct",
     "dependency_depth": 1,
     "children": [4, 5]
@@ -859,6 +862,8 @@ Dependency tree reconstructed as a flat array with parent→child index referenc
 The UI reconstructs the tree by following `children` indices. Root nodes are those not referenced as children by any other node. `dependency_scope` / `dependency_depth` are the stored [dependency scope](#dependency-scope) of each node — a package reachable through several paths carries the shortest.
 
 `license_source` says where `license` came from (`declared`, `github`, `npm`, `nuget`, `depsdev`, `packagist`, `pypi`, optionally with `+latest` / `+normalized`) or, when the license is still unknown, why (`first-party`, `not-published`, `no-license-upstream`, `no-purl`, `unsupported-ecosystem`, `unresolved`). It is omitted for SBOMs ingested before BOMHort recorded it. See [License Resolution](/docs/license-resolution/).
+
+`hash` is the strongest checksum the SBOM states for the package (`algo:hex`, one of `sha512`, `sha384`, `sha256`, `sha1`, `md5`); omitted when it states none. `integrity` is the result of comparing it with the hash the package registry publishes for that version — see [`GET /api/v1/packages/integrity`](#get-apiv1packagesintegrity).
 
 An SBOM that exists but has no package rows yet (for example while it is being ingested) returns `200` with `[]`.
 
@@ -1139,6 +1144,61 @@ List components where automated license scans (such as ClearlyDefined) discovere
     "source": "clearlydefined"
   }
 ]
+```
+
+### `GET /api/v1/packages/integrity`
+
+Packages with the checksum their SBOM states and whether it matches the hash the package registry publishes for that version (#516). Mismatches come first. A mismatch means the bytes the SBOM describes are not the bytes the registry serves under that name and version: a tampered artifact in a proxy, a vendored patched copy, or a typosquat mirrored under the right name.
+
+| `integrity` | Meaning |
+|-------------|---------|
+| `verified` | The registry publishes the SBOM's hash for this version |
+| `mismatch` | The registry publishes a hash of the same algorithm, and it differs |
+| `unverifiable` | The SBOM states no hash, the registry publishes none, or they share no algorithm |
+| `unchecked` | Not looked up: ecosystem without a registry hash check (currently npm and PyPI are checked), the product itself, a first-party or private (`PRIVATE_PACKAGE_PREFIXES`) package, a versionless purl, a registry that did not answer, `SKIP_INTEGRITY_CHECK=true`, or an SBOM ingested before the check existed |
+
+The check runs in the parsing worker at ingest; it is never a guess. Registry hashes of a published version are immutable, so the CVE refresher does not re-check them.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `integrity` | string | - | Only packages with this status; `400` for any other value |
+| `sbom_id` | UUID | - | Only packages of this SBOM |
+| `project` | string | - | Only packages of this project |
+| `cluster` | string | - | Only packages of this cluster |
+| `namespace` | string | - | Only packages of this namespace |
+| `page` | uint64 | 1 | Page number (1-based) |
+| `page_size` | uint64 | 50 | Items per page (max 500) |
+
+**Response:** `200 OK`
+```json
+{
+  "data": [
+    {
+      "sbom_id": "a1b2c3d4-0000-0000-0000-000000000001",
+      "document_name": "payment-service",
+      "project": "payment-service",
+      "package_name": "lodash",
+      "package_version": "4.17.21",
+      "purl": "pkg:npm/lodash@4.17.21",
+      "hash": "sha512:bf690311…",
+      "integrity": "mismatch"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 50
+}
+```
+
+### `GET /api/v1/packages/integrity/summary`
+
+Package count per integrity status, with the same scope parameters as `GET /api/v1/packages/integrity` (`integrity` is ignored). Every status is present.
+
+**Response:** `200 OK`
+```json
+{ "verified": 812, "mismatch": 1, "unverifiable": 240, "unchecked": 1530 }
 ```
 
 ### `GET /api/v1/projects`

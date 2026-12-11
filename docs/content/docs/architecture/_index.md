@@ -318,6 +318,10 @@ For packages with `NOASSERTION`, `NONE` or empty licenses (common in container-i
 
 Every package records where its license came from, or why it is still unknown (`sbom_packages.package_license_sources`). The full list of heuristics, what is deliberately not guessed, and the tests that pin each decision are on the [License Resolution](/docs/license-resolution/) page.
 
+### Component integrity
+
+After license resolution the parsing worker compares the strongest checksum the SBOM states for each package (SPDX `checksums[]`, CycloneDX `hashes[]`, stored as `sbom_packages.package_hashes`) with the hashes the registry publishes for the same version: npm `dist.integrity`/`dist.shasum`, PyPI release-file `digests`. The result (`verified`, `mismatch`, `unverifiable`, `unchecked`) is stored per package in `sbom_packages.package_integrity` and served by [`GET /api/v1/packages/integrity`](/docs/api-reference/#get-apiv1packagesintegrity). Registry answers are cached per package version in memory; transient registry failures are not cached. The product itself, first-party and private packages are never looked up. Disable with `SKIP_INTEGRITY_CHECK=true`.
+
 ### GitHub (source repositories)
 
 The GitHub resolver maps a PURL to a repository and asks the GitHub API for its license, using multiple strategies:
