@@ -101,7 +101,7 @@ func (m *Matcher) Match(ctx context.Context, purls []string, hits map[string][]o
 		pp, ok := parsePURL(p)
 		var verdicts []verdict
 		if ok {
-			verdicts = m.verdicts(pp, p, byKey[pp.key])
+			verdicts = m.verdicts(pp, p, recordsForPURL(pp, byKey))
 		}
 		out = append(out, combine(p, verdicts, hits[p])...)
 	}
@@ -113,8 +113,9 @@ func (m *Matcher) Match(ctx context.Context, purls []string, hits map[string][]o
 func (m *Matcher) recordsByKey(ctx context.Context, purls []string) (map[string][]StoredRecord, error) {
 	keys := map[string]struct{}{}
 	for _, p := range purls {
-		if k := PackageKey(p); k != "" {
-			keys[k] = struct{}{}
+		if pp, ok := parsePURL(p); ok {
+			keys[pp.key] = struct{}{}
+			keys[sourcePackage(pp).key] = struct{}{}
 		}
 	}
 	byKey := map[string][]StoredRecord{}
@@ -181,7 +182,7 @@ func (m *Matcher) Reconcile(ctx context.Context, stored []StoredFinding) ([]Clos
 		vs, done := verdictsFor[f.PURL]
 		if !done {
 			if pp, ok := parsePURL(f.PURL); ok {
-				vs = m.verdicts(pp, f.PURL, byKey[pp.key])
+				vs = m.verdicts(pp, f.PURL, recordsForPURL(pp, byKey))
 			}
 			verdictsFor[f.PURL] = vs
 		}
@@ -250,19 +251,59 @@ func (m *Matcher) verdicts(pp purl, raw string, recs []StoredRecord) []verdict {
 	return out
 }
 
-// evaluate reads what record e says about package p. ok is false when the
-// record has no entry for p that can be evaluated.
+func recordsForPURL(pp purl, byKey map[string][]StoredRecord) []StoredRecord {
+	src := sourcePackage(pp)
+	if src.key == pp.key {
+		return byKey[pp.key]
+	}
+	primary := byKey[pp.key]
+	sourceRecs := byKey[src.key]
+	if len(primary) == 0 {
+		return sourceRecs
+	}
+	if len(sourceRecs) == 0 {
+		return primary
+	}
+	seen := make(map[string]struct{}, len(primary))
+	out := make([]StoredRecord, 0, len(primary)+len(sourceRecs))
+	for _, r := range primary {
+		seen[r.Source+"\x00"+r.Record.ID] = struct{}{}
+		out = append(out, r)
+	}
+	for _, r := range sourceRecs {
+		if _, dup := seen[r.Source+"\x00"+r.Record.ID]; !dup {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func matchPackageTarget(p, src purl, key string) (purl, bool) {
+	if key == p.key {
+		return p, true
+	}
+	if src.key != p.key && key == src.key {
+		return src, true
+	}
+	return purl{}, false
+}
+
+// evaluate reads what record e says about package p, checking both the exact
+// PURL key and (when different) its normalized source package via sourcePackage.
+// ok is false when the record has no entry for p that can be evaluated.
 func evaluate(e osv.VulnEntry, p purl) (verdict, bool) {
 	v := verdict{record: e, ids: identity(e)}
 	found := false
+	src := sourcePackage(p)
 	for _, a := range e.Affected {
 		key, release := affectedKey(a.Package.PURL, a.Package.Ecosystem, a.Package.Name)
-		if key != p.key || !releaseMatches(p, release) {
+		target, ok := matchPackageTarget(p, src, key)
+		if !ok || !releaseMatches(target, release) {
 			continue
 		}
 		comps := components(a)
-		declared := declaredStatus(a, comps, p)
-		hit, ok := inRange(a, p)
+		declared := declaredStatus(a, comps, p, target)
+		hit, ok := inRange(a, target)
 		noBounds := len(a.Ranges) == 0 && len(a.Versions) == 0
 		var status string
 		switch {
@@ -371,8 +412,6 @@ func FilterOSVHit(purlStr string, h osv.VulnEntry) (Finding, bool) {
 		return f, true
 	}
 
-	// Distribution records name the source package, not the binary one.
-	pp = sourcePackage(pp)
 	v, found := evaluate(h, pp)
 	if found {
 		if !IsOpen(v.status) {
@@ -395,9 +434,11 @@ func FilterOSVHit(purlStr string, h osv.VulnEntry) (Finding, bool) {
 }
 
 func hasOtherDistroReleases(e osv.VulnEntry, p purl) bool {
+	src := sourcePackage(p)
 	for _, a := range e.Affected {
 		key, release := affectedKey(a.Package.PURL, a.Package.Ecosystem, a.Package.Name)
-		if key == p.key && release != "" && !releaseMatches(p, release) {
+		target, ok := matchPackageTarget(p, src, key)
+		if ok && release != "" && !releaseMatches(target, release) {
 			return true
 		}
 	}
