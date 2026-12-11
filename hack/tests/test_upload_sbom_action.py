@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 
 class MockBOMHortHandler(http.server.BaseHTTPRequestHandler):
@@ -171,6 +173,7 @@ class TestUploadSBOMAction(unittest.TestCase):
                 "INPUT_TOKEN": "my-secret-token",
                 "INPUT_SBOM": temp_path,
                 "INPUT_PROJECT": "payment café&team=platform",
+                "INPUT_PARENT": "Platform & Tools/서울",
                 "INPUT_CLUSTER": "prod-eu",
                 "INPUT_NAMESPACE": "payments",
                 "INPUT_TAGS": "finance,pci",
@@ -188,6 +191,7 @@ class TestUploadSBOMAction(unittest.TestCase):
             # Verify received HTTP request
             req = MockBOMHortHandler.last_request
             self.assertIn("project=payment%20caf%C3%A9%26team%3Dplatform", req["path"])
+            self.assertEqual(parse_qs(urlsplit(req["path"]).query)["parent"], ["Platform & Tools/서울"])
             self.assertIn("cluster=prod-eu", req["path"])
             self.assertIn("namespace=payments", req["path"])
             self.assertIn("tags=finance%2Cpci", req["path"])
@@ -203,6 +207,41 @@ class TestUploadSBOMAction(unittest.TestCase):
             self.assertIn("status=pending", out_content)
             self.assertIn("job-id=test-job-uuid-1234", out_content)
             self.assertIn("sha256-hash=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", out_content)
+
+    def test_literal_filename_takes_precedence_over_glob(self):
+        with tempfile.TemporaryDirectory() as directory:
+            literal = Path(directory) / "app[1].json"
+            literal.write_bytes(b'{"name":"literal"}')
+            (literal.parent / "app1.json").write_bytes(b'{"name":"glob"}')
+            res = self.run_script({
+                "INPUT_URL": f"http://127.0.0.1:{self.port}",
+                "INPUT_TOKEN": "secret-token",
+                "INPUT_SBOM": str(literal),
+            })
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(MockBOMHortHandler.request_count, 1)
+            req = MockBOMHortHandler.last_request
+            self.assertEqual(req["headers"]["X-Filename"], literal.name)
+            self.assertEqual(req["body"], literal.read_bytes())
+
+    def test_rejects_ambiguous_glob_and_directory_before_upload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "first.json").touch()
+            (root / "second.json").touch()
+            for path, message in [
+                (root / "*.json", "found 2 files"),
+                (root, "SBOM path is not a regular file"),
+            ]:
+                with self.subTest(path=path):
+                    res = self.run_script({
+                        "INPUT_URL": f"http://127.0.0.1:{self.port}",
+                        "INPUT_TOKEN": "secret-token",
+                        "INPUT_SBOM": str(path),
+                    })
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn(message, res.stderr)
+                    self.assertEqual(MockBOMHortHandler.request_count, 0)
 
     def test_glob_with_spaces_in_path(self):
         with tempfile.TemporaryDirectory(prefix="sbom directory ") as directory:
