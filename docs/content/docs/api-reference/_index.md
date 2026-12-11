@@ -374,6 +374,7 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 |--------|----------|-------------|
 | `X-Filename` | ✅ | Original filename. Must end in `.spdx.json`, `.cdx.json`, `.openvex.json`, `.vex.json`, or a generic `.json` (format auto-detected downstream, same as local scans). Only the base name is used — any directory components are stripped before the file is stored. |
 | `X-Source-Repo` | — | Source repository URL for the product this SBOM describes (#332), e.g. `https://github.com/example-org/example-app`. Must be a plain `http(s)` URL without credentials — rejected with `400` otherwise. Overrides whatever the parser would extract from the document. Normalised before storage (`.git` suffix stripped, inline `@ref` split off). |
+| `X-Workload-Kind` / `X-Workload-Name` / `X-Workload-UID` | — | Runtime workload identity (#458); same as the `workload_*` query parameters below, which take precedence. |
 | `X-Source-Ref` | — | Commit SHA, tag or branch the SBOM was generated from. No whitespace, max 256 chars. An explicit value outranks a ref embedded in `X-Source-Repo`. |
 | `Authorization` / `X-Service-Token` / `X-API-Key` | ✅ | Same credential options as the rest of the API — see [Authentication](#authentication). |
 
@@ -389,6 +390,9 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 | `origin` | string | SBOM provenance (#455): `cluster-scan`, `ci`, `registry`, `vendor`, or `manual`. Overrides the configured `ORIGIN`; empty is allowed when unknown. |
 | `parent` | string | Overrides the configured `PARENT`: the parent (product) this SBOM's project belongs to. Outranks the mapping file and the automatic grouping ([Project groups](#project-groups)). |
 | `tags` | string | Comma-separated grouping labels (#357), e.g. `sandbox-applications,platform`. **Merged** with the instance-wide `TAGS` rather than overriding them — a CI job adding a grouping does not contradict a configured one. Normalised (trimmed, lowercased, deduplicated, max 32 × 64 chars). |
+| `workload_kind` | string | Kubernetes workload kind (#458), case-insensitive: `Deployment`, `DaemonSet`, `StatefulSet`, `Job`, `CronJob`, `Pod`, `ReplicaSet`, `ReplicationController`, `Rollout`. Stored in canonical casing; anything else is rejected with `400`. |
+| `workload_name` | string | Workload name, e.g. `payment-service`. When `project` is not set, `project` defaults to it. |
+| `workload_uid` | string | Kubernetes workload UID; must be a UUID, otherwise `400`. |
 | `image` | string | SBOM uploads only: OCI reference pinned as `<ref>@sha256:<64 lowercase hex characters>`. Overrides image identity extracted from the root OCI PURL. |
 | `sbom_id` | — | **VEX uploads only** (#350): scopes every statement in the document to this SBOM. Must be a valid SBOM UUID; rejected with `400` on SBOM uploads or malformed values. Without it, the worker resolves the statement's OpenVEX product `@id` against `sboms` (`source_repo`, `document_namespace`, `document_name`); if nothing matches the statement is stored **unscoped** and suppresses nothing — until a later ingest of the product's SBOM lets the **VEX rescue** pass (migration `020`) re-resolve and scope it. |
 
@@ -500,6 +504,12 @@ names until re-processed. Project-scoped license exceptions match the exact reso
 | `search` | string | — | Filter by document name or source file (case-insensitive) |
 | `digest` | string | — | Exact OCI SHA-256 digest filter |
 | `image` | string | — | Image-reference prefix filter |
+| `cluster` | string | — | Exact cluster filter (#459) |
+| `workload_kind` | string | — | Runtime workload kind filter (#458); unknown kinds return `400` |
+| `workload_name` | string | — | Exact workload name filter (#458) |
+| `workload_uid` | string | — | Exact workload UID filter (#458); must be a UUID. Names repeat across kinds and recreated workloads, the UID does not. |
+
+`workload_kind`, `workload_name` and `workload_uid` are omitted from list and detail items when unset.
 
 **Response:** `200 OK`
 ```json
