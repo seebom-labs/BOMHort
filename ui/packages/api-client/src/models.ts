@@ -249,6 +249,8 @@ export interface ExploitRef {
 
 export type DependencyScope = 'root' | 'direct' | 'transitive' | 'unknown';
 
+export type PackageIntegrity = 'verified' | 'mismatch' | 'unverifiable' | 'unchecked';
+
 export interface DependencyNode {
   index: number;
   spdx_id: string;
@@ -258,6 +260,10 @@ export interface DependencyNode {
   license: string;
   /** Where `license` came from, or why it is unknown (see shared/license-source.ts). */
   license_source?: string;
+  /** Strongest checksum the SBOM states for the package ("algo:hex"), absent when none (#516). */
+  hash?: string;
+  /** SBOM hash compared with the registry's published hash (#516). */
+  integrity?: PackageIntegrity;
   children: number[];
   dependency_scope: DependencyScope;
   dependency_depth?: number;

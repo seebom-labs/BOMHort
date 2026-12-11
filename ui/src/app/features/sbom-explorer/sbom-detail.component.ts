@@ -233,6 +233,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
             <span class="dep-name" [title]="node.purl || node.name">
               {{ node.name }}
               <span class="archived-tag" *ngIf="isArchivedPurl(node.purl)" title="This package uses an archived GitHub repository"> ARCHIVED</span>
+              <span class="integrity-tag" *ngIf="node.integrityMismatch" [title]="node.integrityTitle">INTEGRITY</span>
             </span>
             <span class="dep-scope"><app-scope-badge [scope]="node.scope" [depth]="node.depth"></app-scope-badge></span>
             <span class="dep-version">{{ node.version }}</span>
@@ -498,6 +499,11 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex';
       padding: 1px 6px; border-radius: 2px; font-size: 0.6rem; font-weight: 600;
       flex-shrink: 0;
     }
+    .integrity-tag {
+      background: var(--severity-critical); color: #fff;
+      padding: 1px 6px; border-radius: 2px; font-size: 0.6rem; font-weight: 600;
+      flex-shrink: 0;
+    }
     .dep-version {
       color: var(--text-secondary); width: 140px; flex-shrink: 0;
       font-family: monospace; font-size: 0.78rem;
@@ -707,6 +713,10 @@ export class SbomDetailComponent implements OnInit {
       result.push({
         name: node.name, version: node.version, license: node.license,
         licenseTitle: licenseSourceTooltip(node.license_source),
+        integrityMismatch: node.integrity === 'mismatch',
+        integrityTitle: node.integrity === 'mismatch'
+          ? `The SBOM states ${node.hash}, but the package registry publishes a different hash for this version`
+          : '',
         purl: node.purl, level, index: node.index,
         scope: node.dependency_scope, depth: node.dependency_depth,
       });
@@ -720,6 +730,8 @@ interface FlatDep {
   version: string;
   license: string;
   licenseTitle: string;
+  integrityMismatch: boolean;
+  integrityTitle: string;
   purl: string;
   level: number;
   index: number;
