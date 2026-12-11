@@ -1,4 +1,7 @@
 {{- if .Values.dataMigration.enabled }}
+{{- if and (not .Values.clickhouse.password) (not .Values.clickhouse.userPasswordSecret.enabled) -}}
+  {{- fail "Please provide the password or enable the option userPasswordSecret" -}}
+{{- end -}}
 apiVersion: batch/v1
 kind: Job
 metadata:

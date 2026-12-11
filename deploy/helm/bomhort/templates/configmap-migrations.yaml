@@ -1,3 +1,6 @@
+{{- if and (not .Values.clickhouse.password) (not .Values.clickhouse.userPasswordSecret.enabled) -}}
+  {{- fail "Please provide the password or enable the option userPasswordSecret" -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
