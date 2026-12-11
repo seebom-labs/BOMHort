@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -141,6 +142,11 @@ func TestToolSurfaceIsReadOnlyAndComplete(t *testing.T) {
 		if !seen {
 			t.Errorf("tool %q is missing", name)
 		}
+	}
+
+	// The startup log names readOnlyToolCount; keep the constant honest.
+	if len(want) != readOnlyToolCount {
+		t.Errorf("readOnlyToolCount = %d, but the surface has %d tools", readOnlyToolCount, len(want))
 	}
 }
 
@@ -444,6 +450,13 @@ func TestPaginate(t *testing.T) {
 		{3, 2, []int{5}},
 		{4, 2, nil},
 		{1, 10, []int{1, 2, 3, 4, 5}},
+		// (page-1)*size wrapped uint64 and returned the first page instead of
+		// nothing. Reproduced with page 10330176681277348906, size 25 before
+		// the overflow guard.
+		{10330176681277348906, 25, nil},
+		{math.MaxUint64, 2, nil},
+		{0, 2, nil},
+		{1, 0, nil},
 	}
 	for _, tc := range cases {
 		got := paginate(items, tc.page, tc.size)

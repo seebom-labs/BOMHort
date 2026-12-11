@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -13,14 +14,17 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
-// defaultPageSize is what a tool asks for when the caller says nothing. It is
-// smaller than the API's own default of 50 on purpose: every row here ends up
-// in a model's context window, and an agent that wants more can page.
-const defaultPageSize = 25
-
-// maxPageSize mirrors the API gateway's clamp so an oversized request is
-// rejected here rather than being silently reshaped upstream.
-const maxPageSize = 500
+const (
+	// defaultPageSize is what a tool asks for when the caller says nothing.
+	defaultPageSize = 25
+	// maxPageSize mirrors the API gateway's clamp so an oversized request is
+	// rejected here rather than being silently reshaped upstream.
+	maxPageSize = 500
+	// readOnlyToolCount is what the startup log reports. It is a constant so
+	// main can name it, and TestToolSurfaceIsReadOnlyAndComplete keeps it equal
+	// to the surface registerTools actually installs.
+	readOnlyToolCount = 7
+)
 
 // registerTools installs the read-only tool surface.
 //
@@ -444,12 +448,22 @@ func normalizeScope(raw string) (string, error) {
 }
 
 func paginate[T any](items []T, page, pageSize uint64) []T {
+	if page == 0 || pageSize == 0 {
+		return nil
+	}
+	// A huge page number used to wrap the offset back into a valid-looking
+	// range: page 10330176681277348906 with size 25 multiplied to 1 and
+	// returned the first 25 items. An offset that cannot be represented is
+	// simply past the end.
+	if page-1 > math.MaxUint64/pageSize {
+		return nil
+	}
 	start := (page - 1) * pageSize
 	if start >= uint64(len(items)) {
 		return nil
 	}
 	end := start + pageSize
-	if end > uint64(len(items)) {
+	if end < start || end > uint64(len(items)) {
 		end = uint64(len(items))
 	}
 	return items[start:end]

@@ -100,7 +100,7 @@ func main() {
 
 	switch cfg.MCPTransport {
 	case config.MCPTransportStdio:
-		log.Printf("BOMHort MCP server %s ready on stdio (5 read-only tools)", version)
+		log.Printf("BOMHort MCP server %s ready on stdio (%d read-only tools)", version, readOnlyToolCount)
 		if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) {
 			log.Fatalf("FATAL: mcp server: %v", err)
 		}
@@ -139,6 +139,12 @@ func serveHTTP(ctx context.Context, server *mcp.Server, cfg *config.Config) erro
 		Addr:              cfg.MCPHTTPAddr,
 		Handler:           httpGuard(handler, cfg.MCPHTTPToken, cfg.MCPAllowedOrigins),
 		ReadHeaderTimeout: 10 * time.Second,
+		// Streamable HTTP keeps SSE responses open for the whole session, so
+		// WriteTimeout must stay unset or long-lived streams would be cut.
+		// IdleTimeout bounds sockets between requests; MaxHeaderBytes bounds
+		// what a client can make us buffer before the handler runs.
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 1 << 20,
 	}
 
 	errCh := make(chan error, 1)
