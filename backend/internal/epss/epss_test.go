@@ -73,6 +73,7 @@ func TestParseRejectsMalformedFeeds(t *testing.T) {
 		"empty":              "",
 		"infinite score":     header + "CVE-1999-0001,Inf,0.2\n",
 		"exponent above one": header + "CVE-1999-0001,1e3,0.2\n",
+		"bad among good":     header + "CVE-1999-0001,0.1,0.2\nCVE-1999-0002,0.1\nCVE-1999-0003,0.3,0.4\n",
 	} {
 		if _, err := Parse(gz(t, body)); err == nil {
 			t.Errorf("%s: parsed, want an error", name)
@@ -83,6 +84,28 @@ func TestParseRejectsMalformedFeeds(t *testing.T) {
 func TestParseRejectsPlainCSV(t *testing.T) {
 	if _, err := Parse(strings.NewReader(header + "CVE-1999-0001,0.1,0.2\n")); err == nil {
 		t.Error("uncompressed feed parsed, want an error")
+	}
+}
+
+// The decompressed feed is capped, so a small download cannot expand into
+// more than the refresher's memory holds. Blank lines are skipped by the
+// parser, so only the byte cap stops this one.
+func TestParseRejectsAFeedAboveTheByteCap(t *testing.T) {
+	line := strings.Repeat(" ", 1023) + "\n"
+	body := header + "CVE-1999-0001,0.1,0.2\n" + strings.Repeat(line, MaxUncompressedBytes/len(line)+1)
+	if _, err := Parse(gz(t, body)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("err = %v, want ErrTooLarge", err)
+	}
+}
+
+func TestParseCapsTheNumberOfScores(t *testing.T) {
+	three := header + "CVE-1999-0001,0.1,0.2\nCVE-1999-0002,0.1,0.2\nCVE-1999-0003,0.1,0.2\n"
+	if _, err := parse(gz(t, three), MaxUncompressedBytes, 2); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("3 scores with a cap of 2: err = %v, want ErrTooLarge", err)
+	}
+	snap, err := parse(gz(t, three), MaxUncompressedBytes, 3)
+	if err != nil || len(snap.Scores) != 3 {
+		t.Errorf("3 scores with a cap of 3: err = %v", err)
 	}
 }
 

@@ -3,6 +3,7 @@ package epss
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"strings"
@@ -13,13 +14,14 @@ import (
 )
 
 type fakeStore struct {
-	latest    time.Time
-	latestErr error
-	insertErr error
-	inserted  []*Snapshot
-	prunedTo  []time.Time
-	recordErr error
-	attempts  []Attempt
+	latest       time.Time
+	latestScores int
+	latestErr    error
+	insertErr    error
+	inserted     []*Snapshot
+	prunedTo     []time.Time
+	recordErr    error
+	attempts     []Attempt
 }
 
 var now = time.Date(2026, 12, 10, 6, 0, 0, 0, time.UTC)
@@ -41,8 +43,8 @@ func (f *fakeStore) lastAttempt(t *testing.T) Attempt {
 	return f.attempts[0]
 }
 
-func (f *fakeStore) LatestEPSSDate(context.Context) (time.Time, error) {
-	return f.latest, f.latestErr
+func (f *fakeStore) LatestEPSSDay(context.Context) (time.Time, int, error) {
+	return f.latest, f.latestScores, f.latestErr
 }
 
 func (f *fakeStore) InsertEPSSScores(_ context.Context, s *Snapshot) error {
@@ -100,20 +102,77 @@ func TestSyncFirstRun(t *testing.T) {
 	}
 }
 
-// A second run on the same day, or a mirror that lags behind, writes
-// nothing and prunes nothing.
-func TestSyncSkipsADayThatIsNotNewer(t *testing.T) {
-	for _, latest := range []string{"2026-12-09", "2026-12-10"} {
-		store := &fakeStore{latest: day(latest)}
-		res, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x", now)
-		if err != nil {
-			t.Fatal(err)
+// A second run on the same day writes nothing and prunes nothing.
+func TestSyncSkipsTheStoredDay(t *testing.T) {
+	store := &fakeStore{latest: day("2026-12-09"), latestScores: 1}
+	res, err := Sync(context.Background(), store, feedFetcher(t, header+"CVE-1999-0001,0.1,0.2\n"), "https://x", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Skipped || len(store.inserted) != 0 || len(store.prunedTo) != 0 {
+		t.Errorf("result %+v, inserted %d, pruned %d", res, len(store.inserted), len(store.prunedTo))
+	}
+	if a := store.lastAttempt(t); a.Status != StatusUnchanged {
+		t.Errorf("attempt = %+v, want unchanged", a)
+	}
+}
+
+// feedOn is a feed for date with n scores.
+func feedOn(date string, n int) string {
+	var b strings.Builder
+	b.WriteString("#model_version:v2026.06.15,score_date:" + date + "T12:00:20Z\ncve,epss,percentile\n")
+	for i := range n {
+		fmt.Fprintf(&b, "CVE-2024-%05d,0.1,0.2\n", i+1)
+	}
+	return b.String()
+}
+
+// Feeds that cannot be trusted fail, so the stored days stay current and
+// the status shows the problem: a day ahead of the clock would become the
+// current day and prune every real one; a day older than the stored one is a
+// stale mirror; a newer day with less than half the stored scores is a
+// truncated feed.
+func TestSyncRejectsUntrustedDays(t *testing.T) {
+	// now is 2026-12-10 06:00 UTC.
+	for name, c := range map[string]struct {
+		store *fakeStore
+		feed  string
+		want  string
+	}{
+		"future day":     {&fakeStore{latest: day("2026-12-09"), latestScores: 4}, feedOn("2027-06-01", 4), "feed day 2027-06-01 is ahead of the clock (2026-12-10)"},
+		"two days ahead": {&fakeStore{}, feedOn("2026-12-12", 4), "feed day 2026-12-12 is ahead of the clock (2026-12-10)"},
+		"older day":      {&fakeStore{latest: day("2026-12-09"), latestScores: 4}, feedOn("2026-12-08", 4), "feed day 2026-12-08 is older than the stored day 2026-12-09"},
+		"thin day":       {&fakeStore{latest: day("2026-12-08"), latestScores: 9}, feedOn("2026-12-09", 4), "feed day 2026-12-09 has 4 scores, fewer than half of the 9 stored for 2026-12-08"},
+	} {
+		res, err := Sync(context.Background(), c.store, feedFetcher(t, c.feed), "https://x", now)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: err = %v, want %q", name, err, c.want)
 		}
-		if !res.Skipped || len(store.inserted) != 0 || len(store.prunedTo) != 0 {
-			t.Errorf("stored %s: result %+v, inserted %d, pruned %d", latest, res, len(store.inserted), len(store.prunedTo))
+		if res.Skipped || len(c.store.inserted) != 0 || len(c.store.prunedTo) != 0 {
+			t.Errorf("%s: result %+v, inserted %d, pruned %d", name, res, len(c.store.inserted), len(c.store.prunedTo))
 		}
-		if a := store.lastAttempt(t); a.Status != StatusUnchanged {
-			t.Errorf("stored %s: attempt = %+v, want unchanged", latest, a)
+		if a := c.store.lastAttempt(t); a.Status != StatusFailed || a.Error != c.want {
+			t.Errorf("%s: attempt = %+v, want failed with %q", name, a, c.want)
+		}
+	}
+}
+
+// The limits of TestSyncRejectsUntrustedDays are inclusive: tomorrow's day,
+// for a clock behind the publisher's, and a newer day with exactly half the
+// stored scores are stored.
+func TestSyncAcceptsDaysAtTheLimits(t *testing.T) {
+	for name, c := range map[string]struct {
+		store *fakeStore
+		feed  string
+	}{
+		"tomorrow":     {&fakeStore{latest: day("2026-12-09"), latestScores: 4}, feedOn("2026-12-11", 4)},
+		"half as many": {&fakeStore{latest: day("2026-12-08"), latestScores: 8}, feedOn("2026-12-09", 4)},
+	} {
+		if _, err := Sync(context.Background(), c.store, feedFetcher(t, c.feed), "https://x", now); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(c.store.inserted) != 1 {
+			t.Errorf("%s: day not stored", name)
 		}
 	}
 }
