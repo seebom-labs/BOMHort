@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -78,20 +79,18 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	return rec
 }
 
-// csvSafe neutralises spreadsheet formula injection (CWE-1236): summaries
-// come from OSV and PURLs and file names from uploaded SBOMs, and a cell
-// starting with = + - @ (or a tab/CR) is executed as a formula when the
-// export is opened in Excel or LibreOffice. A leading apostrophe makes the
-// spreadsheet show it as text.
+// csvSafe neutralises spreadsheet formula injection (CWE-1236) and makes
+// hidden Unicode/control characters (such as bidi overrides and zero-width
+// spaces) visible so untrusted SBOM or advisory strings cannot spoof CSV cells.
 func csvSafe(s string) string {
 	if s == "" {
 		return s
 	}
 	switch s[0] {
 	case '=', '+', '-', '@', '\t', '\r':
-		return "'" + s
+		s = "'" + s
 	}
-	return s
+	return sanitize.VisibleString(s)
 }
 
 // csvFlushEvery bounds how many rows sit in the csv.Writer buffer before

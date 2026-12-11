@@ -221,6 +221,9 @@ func TestCSVSafe(t *testing.T) {
 		"-cmd":              "'-cmd",
 		"@SUM(A1)":          "'@SUM(A1)",
 		"\tx":               "'\tx",
+		"\r=1+1":            "'<U+000D>=1+1",
+		"pay\u202e\u200bm":  "pay<U+202E><U+200B>m",
+		"\u200b=1+1":        "<U+200B>=1+1",
 		"CVE-2024-1":        "CVE-2024-1",
 		"":                  "",
 		"a=b":               "a=b",
@@ -228,6 +231,26 @@ func TestCSVSafe(t *testing.T) {
 	for in, want := range cases {
 		if got := csvSafe(in); got != want {
 			t.Errorf("csvSafe(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestVulnerabilityReportMakesHiddenUnicodeVisible(t *testing.T) {
+	rows := &fakeVulnRows{items: []dto.VulnerabilityListItem{
+		{
+			CVEID:      "CVE-2024-1",
+			VulnID:     "GHSA-1",
+			Severity:   "HIGH",
+			PURL:       "pkg:npm/evil\u200bpkg@1.0.0",
+			Summary:    "safe\u202eignore",
+			SourceFile: "app\x1b[31m.cdx.json",
+		},
+	}}
+	rec, _ := runReport(t, "/api/v1/reports/vulnerabilities?format=csv", rows, nil)
+	body := rec.Body.String()
+	for _, want := range []string{"pkg:npm/evil<U+200B>pkg@1.0.0", "safe<U+202E>ignore", "app<U+001B>[31m.cdx.json"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("CSV body missing %q:\n%s", want, body)
 		}
 	}
 }
