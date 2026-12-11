@@ -42,6 +42,8 @@ func TestVerify(t *testing.T) {
 			[]string{"sha256:aa", "sha256:bb"}, Verified},
 		{"case-insensitive", "sha1:AA", []string{"SHA1:aa"}, Verified},
 		{"malformed sbom hash", "aa", []string{"sha1:aa"}, Unverifiable},
+		{"sbom hash without value", "sha1:", []string{"sha1:"}, Unverifiable},
+		{"malformed registry entry is skipped", "sha1:aa", []string{"aa", "sha1:aa"}, Verified},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
