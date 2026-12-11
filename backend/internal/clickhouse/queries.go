@@ -678,13 +678,14 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 // looked up once per batch instead of once per row; memory stays bounded by
 // the batch, not by the export.
 type VulnerabilityCursor struct {
-	c    *Client
-	ctx  context.Context
-	rows driver.Rows
-	buf  []dto.VulnerabilityListItem
-	pos  int
-	item dto.VulnerabilityListItem
-	err  error
+	c          *Client
+	ctx        context.Context
+	rows       driver.Rows
+	kevEntries map[string][]kevEntry
+	buf        []dto.VulnerabilityListItem
+	pos        int
+	item       dto.VulnerabilityListItem
+	err        error
 }
 
 const streamBatch = 500
@@ -694,6 +695,10 @@ const streamBatch = 500
 // returns, so a failing query is reported here — before a caller has
 // written anything to its client.
 func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f VulnFilter) (*VulnerabilityCursor, error) {
+	kevEntries, err := c.QueryAllKEVEntries(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load KEV catalogue: %w", err)
+	}
 	where, args := vulnWhere(scope, f)
 	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
 	if f.Status != "" {
@@ -706,7 +711,7 @@ func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f Vuln
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
-	return &VulnerabilityCursor{c: c, ctx: ctx, rows: rows}, nil
+	return &VulnerabilityCursor{c: c, ctx: ctx, rows: rows, kevEntries: kevEntries}, nil
 }
 
 // Next advances to the next finding. It returns false at the end or on an
@@ -742,10 +747,7 @@ func (cur *VulnerabilityCursor) fill() bool {
 			cur.err = err
 			return false
 		}
-		if err := cur.c.enrichKEV(cur.ctx, cur.buf); err != nil {
-			cur.err = err
-			return false
-		}
+		attachKEV(cur.buf, cur.kevEntries)
 	}
 	return true
 }

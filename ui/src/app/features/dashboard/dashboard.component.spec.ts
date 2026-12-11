@@ -153,4 +153,41 @@ describe('DashboardComponent', () => {
     expect(link.textContent).toContain('2');
     expect(link.textContent).toContain('1 due in 7d');
   });
+
+  it('distinguishes unloaded and disabled KEV catalogues from zero KEV findings', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({
+      license_breakdown: {}, kev_count: 0,
+    } as unknown as DashboardStats));
+    const kevStatus = vi.spyOn(api, 'getKevStatus').mockReturnValue(of({
+      enabled: true, state: 'missing', sources: [{ source: 'cisa', state: 'missing', entry_count: 0 }],
+    }));
+
+    const missing = TestBed.createComponent(DashboardComponent);
+    missing.detectChanges();
+    const missingCard = missing.nativeElement.querySelector('a.kpi-card[href*="kev=true"]') as HTMLElement;
+    expect(missingCard.textContent).toContain('—');
+    expect(missingCard.textContent).toContain('Catalogue not loaded');
+    missing.destroy();
+
+    kevStatus.mockReturnValue(of({
+      enabled: false, state: 'disabled', sources: [{ source: 'cisa', state: 'disabled', entry_count: 0, last_result: 'skipped' }],
+    }));
+    const disabled = TestBed.createComponent(DashboardComponent);
+    disabled.detectChanges();
+    const disabledCard = disabled.nativeElement.querySelector('a.kpi-card[href*="kev=true"]') as HTMLElement;
+    expect(disabledCard.textContent).toContain('—');
+    expect(disabledCard.textContent).toContain('Sync disabled');
+    disabled.destroy();
+
+    kevStatus.mockReturnValue(of({
+      enabled: true, state: 'ok', sources: [{ source: 'cisa', state: 'ok', entry_count: 1825, last_result: 'loaded' }],
+    }));
+    const loaded = TestBed.createComponent(DashboardComponent);
+    loaded.detectChanges();
+    const loadedCard = loaded.nativeElement.querySelector('a.kpi-card[href*="kev=true"]') as HTMLElement;
+    expect(loadedCard.querySelector('.kpi-value')?.textContent?.trim()).toBe('0');
+    expect(loadedCard.textContent).not.toContain('Catalogue not loaded');
+    loaded.destroy();
+  });
 });

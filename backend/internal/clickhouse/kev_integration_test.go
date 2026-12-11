@@ -160,13 +160,89 @@ func TestKEVCatalogOnFindingsSeeded(t *testing.T) {
 		t.Errorf("DashboardStats.KEVCount = %d, want 1", stats.KEVCount)
 	}
 
-	// ?kev=true filter returns only the KEV finding.
+	// ?kev=true filter on global, SBOM, and project lists returns only the KEV finding.
 	filtered, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, KEVOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if filtered.Total != 1 || len(filtered.Data) != 1 || !filtered.Data[0].KEVListed {
-		t.Errorf("?kev=true: total=%d data=%+v", filtered.Total, filtered.Data)
+		t.Errorf("global ?kev=true: total=%d data=%+v", filtered.Total, filtered.Data)
+	}
+
+	sbomKEVOnly, err := c.QuerySBOMVulnerabilitiesWithOptions(ctx, f.sbomID, "", "", "", VulnListOptions{KEVOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sbomKEVOnly) != 1 || !sbomKEVOnly[0].KEVListed || sbomKEVOnly[0].VulnID != f.goID {
+		t.Errorf("SBOM ?kev=true: got %+v, want only %s", sbomKEVOnly, f.goID)
+	}
+
+	projKEVOnly, err := c.QueryProjectVulnerabilitiesWithOptions(ctx, f.project, "", VulnListOptions{KEVOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(projKEVOnly) != 1 || !projKEVOnly[0].KEVListed || projKEVOnly[0].VulnID != f.goID {
+		t.Errorf("project ?kev=true: got %+v, want only %s", projKEVOnly, f.goID)
+	}
+
+	// Streaming export cursor enriches KEV fields via one-shot catalogue load.
+	cur, err := c.StreamVulnerabilities(ctx, "", VulnFilter{Projects: []string{f.project}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var streamedKEV int
+	for cur.Next() {
+		if cur.Item().KEVListed {
+			streamedKEV++
+		}
+	}
+	if err := cur.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cur.Close()
+	if streamedKEV != 1 {
+		t.Errorf("StreamVulnerabilities KEV count = %d, want 1", streamedKEV)
+	}
+
+	// Failed sync status reports sync_failed (not ok) while keeping snapshot metadata.
+	if err := c.RecordKEVSyncStatus(ctx, kev.SyncStatus{
+		Source:         source,
+		Status:         kev.SyncResultFailed,
+		CatalogVersion: "2024.05.02",
+		DateReleased:   "2024-05-02T12:00:00Z",
+		EntryCount:     1,
+		LastAttemptAt:  now.Add(10 * time.Minute),
+		LastSuccessAt:  now,
+		LastError:      "fetch: HTTP 503",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	failedResp, err := c.QueryKEVStatus(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range failedResp.Sources {
+		if s.Source == source && (s.State != "sync_failed" || s.LastError != "fetch: HTTP 503") {
+			t.Errorf("failed sync status = %+v, want state=sync_failed with last_error", s)
+		}
+	}
+
+	// Skipped sync status reports disabled even when gateway enabled=true.
+	if err := c.RecordKEVSyncStatus(ctx, kev.SyncStatus{
+		Source:        source,
+		Status:        kev.SyncResultSkipped,
+		LastAttemptAt: now.Add(20 * time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	disabledResp, err := c.QueryKEVStatus(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range disabledResp.Sources {
+		if s.Source == source && s.State != "disabled" {
+			t.Errorf("skipped sync status = %+v, want state=disabled", s)
+		}
 	}
 
 	// Snapshot replacement: newer snapshot without f.cveID drops it from KEV.

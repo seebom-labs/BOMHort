@@ -1,4 +1,4 @@
--- 042_create_kev_catalog.up.sql
+-- 043_create_kev_catalog.up.sql
 -- Known Exploited Vulnerabilities (KEV) catalogue, keyed by (source, cve_id).
 --
 -- CISA publishes the KEV catalogue as a single JSON file (~1 MB, ~1,300
