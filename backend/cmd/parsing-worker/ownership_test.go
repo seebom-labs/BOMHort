@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -226,5 +231,98 @@ func TestOwnershipWorkloadIdentity(t *testing.T) {
 	}
 	if sbomExplicit.WorkloadName != "db-node" {
 		t.Errorf("sbomExplicit.WorkloadName = %q, want db-node", sbomExplicit.WorkloadName)
+	}
+}
+
+func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	// Explicit cluster wins and logs a conflict warning; empty namespace and
+	// project are filled from k8s_namespace and k8s_workload_name.
+	job := models.IngestionJob{Cluster: "explicit-cluster"}
+	own := ownershipOf(job).withProducerIdentifiers(map[string]string{
+		"k8s_cluster":       "doc-cluster",
+		"k8s_namespace":     "payments",
+		"k8s_workload_name": "checkout-api",
+	})
+
+	if own.cluster != "explicit-cluster" {
+		t.Errorf("cluster = %q, want explicit-cluster", own.cluster)
+	}
+	if own.namespace != "payments" {
+		t.Errorf("namespace = %q, want payments", own.namespace)
+	}
+	if own.project != "checkout-api" {
+		t.Errorf("project = %q, want checkout-api", own.project)
+	}
+	if !strings.Contains(buf.String(), "conflicts with explicit cluster") {
+		t.Errorf("expected conflict warning in log, got %q", buf.String())
+	}
+
+	// Explicit cluster with control chars still wins, and conflict warning is sanitized.
+	buf.Reset()
+	explicitDirty := ownershipOf(models.IngestionJob{Cluster: "explicit\nforged"}).withProducerIdentifiers(map[string]string{
+		"k8s_cluster": "doc-cluster",
+	})
+	if explicitDirty.cluster != "explicit\nforged" {
+		t.Errorf("cluster = %q, want explicit\\nforged", explicitDirty.cluster)
+	}
+	if strings.Contains(buf.String(), "\nforged") {
+		t.Errorf("conflict warning contained unstripped newline: %q", buf.String())
+	}
+
+	// Oversized (>200 bytes, including multi-byte UTF-8 <=200 runes) or
+	// control-char values are ignored; workload_kind is canonicalized and
+	// invalid workload_uid is rejected.
+	badOwn := ownershipOf(models.IngestionJob{}).withProducerIdentifiers(map[string]string{
+		"k8s_cluster":       strings.Repeat("é", 101), // 101 runes, 202 bytes
+		"k8s_namespace":     "bad\nnamespace",
+		"k8s_workload_kind": "deployment",
+		"k8s_workload_name": "ok-service",
+		"k8s_workload_uid":  "not-a-uuid",
+	})
+	if badOwn.cluster != "" {
+		t.Errorf("expected >200-byte k8s_cluster to be ignored, got %q", badOwn.cluster)
+	}
+	if badOwn.namespace != "" {
+		t.Errorf("expected control-char k8s_namespace to be ignored, got %q", badOwn.namespace)
+	}
+	if badOwn.workloadKind != "Deployment" {
+		t.Errorf("workloadKind = %q, want Deployment", badOwn.workloadKind)
+	}
+	if badOwn.workloadUID != "" {
+		t.Errorf("expected invalid k8s_workload_uid to be ignored, got %q", badOwn.workloadUID)
+	}
+	if badOwn.project != "ok-service" || badOwn.workloadName != "ok-service" {
+		t.Errorf("expected ok-service, got project=%q workloadName=%q", badOwn.project, badOwn.workloadName)
+	}
+}
+
+func TestWithProducerIdentifiers_WaybillFixtureEndToEnd(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "sbom", "testdata", "waybill_alpine_cdx_1_6.cdx.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
+	own := resolveSBOMOwnership(models.IngestionJob{}, raw)
+
+	var sbom models.SBOM
+	own.applySBOM(&sbom)
+	var doc models.StoredDocument
+	own.applyStoredDocument(&doc)
+
+	if sbom.Cluster != "prod-eu-1" || doc.Cluster != "prod-eu-1" {
+		t.Errorf("cluster: sbom=%q doc=%q, want prod-eu-1", sbom.Cluster, doc.Cluster)
+	}
+	if sbom.Namespace != "payments" || doc.Namespace != "payments" {
+		t.Errorf("namespace: sbom=%q doc=%q, want payments", sbom.Namespace, doc.Namespace)
+	}
+	if sbom.Project != "checkout-api" || doc.Project != "checkout-api" {
+		t.Errorf("project: sbom=%q doc=%q, want checkout-api", sbom.Project, doc.Project)
+	}
+	if sbom.WorkloadKind != "Deployment" || sbom.WorkloadName != "checkout-api" || sbom.WorkloadUID != "11111111-2222-3333-4444-555555555555" {
+		t.Errorf("workload identity = (%q, %q, %q)", sbom.WorkloadKind, sbom.WorkloadName, sbom.WorkloadUID)
 	}
 }

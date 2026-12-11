@@ -25,6 +25,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
+	"github.com/seebom-labs/bomhort/backend/internal/provenance"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
@@ -540,11 +541,13 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		return nil
 	}
 
+	own := resolveSBOMOwnership(job, raw)
+
 	// 1c. Tier-2 fidelity capture (#256): persist the original bytes BEFORE any
 	// ClickHouse row is written. If the blob store is unavailable the job fails
 	// here; once the watcher re-enqueues the file the retry starts clean.
 	if originals != nil {
-		if err := captureOriginal(ctx, chClient, originals, job, raw, &result.SBOM); err != nil {
+		if err := captureOriginal(ctx, chClient, originals, job, own, raw, &result.SBOM); err != nil {
 			return err
 		}
 	}
@@ -608,7 +611,6 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// dies between the inserts is retried instead of being skipped by the
 	// SBOMExists guard (#482). The child tables are ReplacingMergeTree keyed
 	// by sbom_id, so the retry's rows supersede the partial ones.
-	own := ownershipOf(job)
 	own.applySBOM(&result.SBOM)
 	applySourceOverride(&result.SBOM, job)
 	if job.ImageDigest != "" {
@@ -729,7 +731,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 //
 // Blobs are gzip-compressed by the store; sha256/size describe the original
 // bytes, StoredSizeBytes what the object occupies on disk.
-func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store docstore.Store, job models.IngestionJob, raw []byte, meta *models.SBOM) error {
+func resolveSBOMOwnership(job models.IngestionJob, raw []byte) ownership {
+	return ownershipOf(job).withProducerIdentifiers(provenance.Extract(raw))
+}
+
+func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store docstore.Store, job models.IngestionJob, own ownership, raw []byte, meta *models.SBOM) error {
 	// Remember a previous capture (re-ingest of the same sbom_id) so its blob
 	// can be removed once the new one is safely written and recorded — the
 	// ReplacingMergeTree row is superseded, but the object would otherwise
@@ -758,7 +764,7 @@ func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store doc
 		ContentEncoding: res.Encoding,
 		StoredSizeBytes: res.StoredBytes,
 	}
-	ownershipOf(job).applyStoredDocument(doc)
+	own.applyStoredDocument(doc)
 
 	if err := chClient.InsertStoredDocument(ctx, doc); err != nil {
 		return fmt.Errorf("failed to record original for %s: %w", job.SourceFile, err)

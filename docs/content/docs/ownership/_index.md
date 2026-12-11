@@ -281,19 +281,21 @@ across the fleet and report `cluster_count` so you can see the ambiguity. With
 
 ## How to configure it
 
-There are four mechanisms. They can be combined, and are applied in this
+There are five mechanisms. They can be combined, and are applied in this
 precedence order — **the first match wins**:
 
 | # | Mechanism | Use when |
-|---|-----------|----------|
+|---|---|---|
 | 1 | Upload parameters: `POST /api/v1/sboms/upload?cluster=…&namespace=…&project=…` | Push model: the CI job knows where the artifact belongs |
 | 2 | Per-bucket values in `S3_BUCKETS` JSON | One bucket per team or per cluster |
 | 3 | Global `CLUSTER_NAME` / `NAMESPACE` / `PROJECT` | One BOMHort instance per cluster |
 | 4 | Path derivation: `INGEST_PATH_LAYOUT` (or per-bucket `pathLayout`) | The source is already organised hierarchically |
+| 5 | Document-extracted producer identifiers (`k8s_cluster`, `k8s_namespace`, `k8s_workload_kind`, `k8s_workload_name`, `k8s_workload_uid`) | No path or upload dimension was set, and the SBOM carries `k8s_*` metadata |
 
 Explicit configuration always outranks derivation. An operator who names a
-dimension means it; silently overriding that from directory structure would be
-impossible to debug.
+dimension means it; silently overriding that from directory structure or
+document metadata would be impossible to debug (conflicts between explicit
+values and document-extracted identifiers are logged as warnings).
 
 A scanner running inside each cluster uses mechanism 1: it knows the namespace
 and workload of every image it finds. What it should send is specified in
