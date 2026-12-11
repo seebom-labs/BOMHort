@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 )
 
 // TestSanitizeProjectName pins the contract that a project name is an
@@ -66,6 +72,7 @@ func TestProjectRoutes_PathValueDecoding(t *testing.T) {
 	mux.HandleFunc("GET /api/v1/projects/{name}/sboms", echo("sboms"))
 	mux.HandleFunc("GET /api/v1/projects/{name}/vulnerabilities", echo("vulns"))
 	mux.HandleFunc("GET /api/v1/projects/{name}/packages", echo("packages"))
+	mux.HandleFunc("GET /api/v1/projects/{name}/vex", echo("vex"))
 
 	tests := []struct {
 		path, want string
@@ -74,8 +81,10 @@ func TestProjectRoutes_PathValueDecoding(t *testing.T) {
 		{"/api/v1/projects/kubernetes/sboms", "sboms:kubernetes"},
 		{"/api/v1/projects/kubernetes/vulnerabilities", "vulns:kubernetes"},
 		{"/api/v1/projects/kubernetes/packages", "packages:kubernetes"},
+		{"/api/v1/projects/kubernetes/vex", "vex:kubernetes"},
 		{"/api/v1/projects/cncf%2Fkubernetes", "detail:cncf/kubernetes"},
 		{"/api/v1/projects/cncf%2Fkubernetes/sboms", "sboms:cncf/kubernetes"},
+		{"/api/v1/projects/cncf%2Fkubernetes/vex", "vex:cncf/kubernetes"},
 		{"/api/v1/projects/license-compliance", "literal"},
 		{"/api/v1/projects/a%20b", "detail:a b"},
 	}
@@ -98,5 +107,52 @@ func TestProjectRoutes_PathValueDecoding(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/projects/cncf/kubernetes", nil))
 	if rec.Body.String() == "detail:cncf/kubernetes" {
 		t.Errorf("unencoded slash reached the detail handler; encoding would be pointless")
+	}
+}
+
+// The VEX export (#533) puts the project name into a quoted
+// Content-Disposition filename; nothing that could end the quote or the
+// header may survive.
+func TestSafeFileName(t *testing.T) {
+	for in, want := range map[string]string{
+		"payments-api":        "payments-api",
+		"cncf/kubernetes":     "cncf-kubernetes",
+		"v1.2_rc":             "v1.2_rc",
+		"a\"b\r\nSet-Cookie:": "a-b--Set-Cookie-",
+		"ünïcode":             "-n-code",
+	} {
+		if got := safeFileName(in); got != want {
+			t.Errorf("safeFileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A failed VEX export (#533) is logged with the request ID the client got in
+// X-Request-ID, like the gateway's other error logs, and the response does
+// not carry the internal error.
+func TestServeOpenVEXLogsFailuresWithTheRequestID(t *testing.T) {
+	var buf bytes.Buffer
+	origOutput := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(origOutput)
+
+	h := loggingAndRequestIDMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveOpenVEX(w, r, "project-payments", "Project not found", func() (*clickhouse.VEXExport, bool, error) {
+			return nil, false, errors.New("clickhouse unavailable")
+		})
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/payments/vex?format=openvex", nil)
+	req.Header.Set("X-Request-ID", "trace-vex")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "clickhouse unavailable") {
+		t.Errorf("response carries the internal error: %s", rec.Body)
+	}
+	if want := "req_id=trace-vex ERROR: vex export project-payments: clickhouse unavailable"; !strings.Contains(buf.String(), want) {
+		t.Errorf("missing correlated error log %q in %s", want, buf.String())
 	}
 }

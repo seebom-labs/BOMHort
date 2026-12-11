@@ -500,11 +500,24 @@ func main() {
 	// Reachability evidence ingest for a specific SBOM (#535).
 	mux.HandleFunc("POST /api/v1/sboms/{id}/evidence", evidenceHandler(cfg, chClient))
 
-	// Licenses for a specific SBOM.
+	// VEX statements scoped to one SBOM (#350). ?format=openvex returns the
+	// effective decisions as one OpenVEX document instead (#533); without it
+	// the route keeps returning the JSON statement listing.
 	mux.HandleFunc("GET /api/v1/sboms/{id}/vex", func(w http.ResponseWriter, r *http.Request) {
 		sbomID := r.PathValue("id")
 		if _, err := uuid.Parse(sbomID); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
+			return
+		}
+		switch r.URL.Query().Get("format") {
+		case "":
+		case vexFormatOpenVEX:
+			serveOpenVEX(w, r, "sbom-"+sbomID, "SBOM not found", func() (*clickhouse.VEXExport, bool, error) {
+				return chClient.QuerySBOMVEXExport(r.Context(), sbomID)
+			})
+			return
+		default:
+			writeError(w, http.StatusBadRequest, "format must be openvex")
 			return
 		}
 		stmts, err := chClient.QuerySBOMVEXStatements(r.Context(), sbomID)
@@ -802,6 +815,25 @@ func main() {
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, noticeFilename(targetName)))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(content))
+	})
+
+	// OpenVEX export of a project (#533): the effective decisions of every
+	// version, each under its own SBOM as product. OpenVEX is the only
+	// format; ?format=openvex is accepted so both export routes take the
+	// same parameter.
+	mux.HandleFunc("GET /api/v1/projects/{name}/vex", func(w http.ResponseWriter, r *http.Request) {
+		name := sanitizeProjectName(r.PathValue("name"))
+		if name == "" {
+			writeError(w, http.StatusBadRequest, "Invalid project name")
+			return
+		}
+		if f := r.URL.Query().Get("format"); f != "" && f != vexFormatOpenVEX {
+			writeError(w, http.StatusBadRequest, "format must be openvex")
+			return
+		}
+		serveOpenVEX(w, r, "project-"+safeFileName(name), "Project not found", func() (*clickhouse.VEXExport, bool, error) {
+			return chClient.QueryProjectVEXExport(r.Context(), name)
+		})
 	})
 
 	// Project README status badges.
@@ -1355,6 +1387,47 @@ func (d *deferredStatusWriter) Write(p []byte) (int, error) {
 		d.w.WriteHeader(d.status)
 	}
 	return d.w.Write(p)
+}
+
+// vexFormatOpenVEX is the ?format= value of the VEX export routes (#533).
+const vexFormatOpenVEX = "openvex"
+
+// serveOpenVEX writes the decisions load returns as one OpenVEX document,
+// offered for download as <name>.openvex.json, or 404 with notFound when the
+// SBOM or project does not exist. Failures are logged with r's request ID.
+func serveOpenVEX(w http.ResponseWriter, r *http.Request, name, notFound string, load func() (*clickhouse.VEXExport, bool, error)) {
+	export, found, err := load()
+	if err != nil {
+		logRequestErrorf(r, "ERROR: vex export %s: %v", sanitizeLogParam(name), err)
+		writeError(w, http.StatusInternalServerError, "Failed to export VEX")
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, notFound)
+		return
+	}
+	doc, err := vex.Export(export.Statements, export.Issued)
+	if err != nil {
+		logRequestErrorf(r, "ERROR: vex export %s: %v", sanitizeLogParam(name), err)
+		writeError(w, http.StatusInternalServerError, "Failed to export VEX")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.openvex.json"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(doc)
+}
+
+// safeFileName keeps a value usable inside a quoted Content-Disposition
+// filename: anything but letters, digits, '.', '_' and '-' becomes '-'.
+func safeFileName(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			return r
+		}
+		return '-'
+	}, s)
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
