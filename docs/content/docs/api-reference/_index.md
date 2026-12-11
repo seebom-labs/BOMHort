@@ -78,6 +78,10 @@ All credential comparisons are constant-time (`crypto/subtle.ConstantTimeCompare
 
 ## Common Patterns
 
+### Request ID
+
+Every response carries an `X-Request-ID` header (exposed to browsers via CORS). A client-supplied `X-Request-ID` of at most 64 characters is echoed after control characters are stripped; otherwise a UUID is generated. The ID appears in the access log (method, path, status, duration, client IP — never headers, query strings or bodies) and in error log lines, so quote it when reporting a problem.
+
 ### Pagination
 
 Paginated endpoints accept:
@@ -2502,7 +2506,7 @@ Configured via environment variables for cross-origin web clients and dashboards
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | `*` | Comma-separated list of allowed origins (e.g. `https://dashboard.example.com`). Set to specific origins in production. |
 | `CORS_ALLOWED_METHODS` | _(route defaults)_ | Comma-separated allowed HTTP methods (e.g. `GET,POST,PATCH,OPTIONS`). When unset, defaults to route-scoped methods: `GET, HEAD, OPTIONS`, with `POST` on upload/evidence endpoints and `PATCH` on `/api/v1/sboms/{id}`. Setting this replaces the defaults globally across all routes. |
-| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
+| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref, X-Request-ID` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
 | `CORS_ALLOW_CREDENTIALS` | `false` | When `true`, emits `Access-Control-Allow-Credentials: true` for matched origins. Per W3C CORS specifications, credentials are never sent with wildcard `*` origins. |
 | `CORS_MAX_AGE` | `86400` | Preflight cache duration in seconds (`Access-Control-Max-Age`). Set to `0` to disable preflight caching. |
 
