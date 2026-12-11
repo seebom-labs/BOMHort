@@ -458,7 +458,7 @@ ingestionWatcher:
 parsingWorker:
   replicas: 5
   batchSize: 50
-  skipOSV: false            # Set to true for fast initial bulk load
+  skipOSV: false            # Set to true for fast initial bulk load (parsing worker only; cve-refresher still queries OSV)
   skipGitHubResolve: false  # Skip GitHub license resolution for unknown licenses
   skipNPMResolve: false     # Skip npm registry license resolution for unknown npm licenses
   skipNuGetResolve: false   # Skip NuGet license resolution for unknown NuGet licenses

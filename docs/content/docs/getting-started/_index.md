@@ -97,7 +97,7 @@ cp .env.example .env
 | `SBOM_IGNORE_PREFIX` | `_` | Skip local files starting with this prefix |
 | `WORKER_REPLICAS` | `1` | Number of parallel workers. Keep `1`: only Kubernetes serialises claims across workers |
 | `WORKER_BATCH_SIZE` | `50` | Jobs per polling cycle |
-| `SKIP_OSV` | `false` | Skip vulnerability lookups for fast ingestion |
+| `SKIP_OSV` | `false` | Skip vulnerability lookups for fast ingestion (parsing worker only; `cve-refresher` still queries OSV) |
 | `SKIP_GITHUB_RESOLVE` | `false` | Skip GitHub license resolution |
 | `GITHUB_TOKEN` | *(empty)* | GitHub PAT (increases rate limit to 5000 req/h) |
 | `SKIP_NPM_RESOLVE` | `false` | Skip npm registry license resolution |

@@ -736,7 +736,7 @@ cp .env.example .env
 | `SBOM_IGNORE_PREFIX` | `_` | Local files starting with this prefix are skipped during scanning. Empty = no skip. |
 | `WORKER_REPLICAS` | `1` | Number of parallel parsing worker containers. Keep `1`: only Kubernetes serialises claims across workers |
 | `WORKER_BATCH_SIZE` | `50` | Jobs claimed per polling cycle per worker |
-| `SKIP_OSV` | `false` | Skip OSV vulnerability API calls. Set `true` for fast initial bulk load. |
+| `SKIP_OSV` | `false` | Skip OSV vulnerability API calls **in the parsing worker only**. Set `true` for fast initial bulk load. `cve-refresher` does not read it and always queries api.osv.dev. |
 | `ADVISORY_SOURCES` | — | OSV-format advisory feeds, comma-separated `name\|index[\|purl-prefix…]` entries (worker + cve-refresher). See [Advisory Feeds](content/docs/advisory-feeds/_index.md); check each feed's licence before enabling it. |
 | `SKIP_GITHUB_RESOLVE` | `false` | Skip GitHub license resolution for packages with unknown licenses. |
 | `SKIP_NPM_RESOLVE` | `false` | Skip npm registry license resolution for npm packages with unknown licenses. |
