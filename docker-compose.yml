@@ -153,6 +153,8 @@ services:
       # instances that have no cluster at all.
       TAGS: ${TAGS:-}
       SBOM_LIMIT: ${SBOM_LIMIT:-0}
+      # "-" (not ":-"): an empty value in .env disables the skip, unset keeps "_".
+      SBOM_IGNORE_PREFIX: ${SBOM_IGNORE_PREFIX-_}
       # S3 bucket ingestion (optional – leave empty to use local files only)
       S3_BUCKETS: ${S3_BUCKETS:-}
       S3_BUCKET: ${S3_BUCKET:-}

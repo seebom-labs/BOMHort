@@ -544,6 +544,18 @@ func TestLoad_IgnorePrefix_Custom(t *testing.T) {
 	}
 }
 
+func TestLoad_IgnorePrefix_Empty(t *testing.T) {
+	// An explicitly empty value disables the skip; it must not fall back to "_".
+	t.Setenv("SBOM_IGNORE_PREFIX", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.IgnorePrefix != "" {
+		t.Errorf("expected empty IgnorePrefix, got %q", cfg.IgnorePrefix)
+	}
+}
+
 func TestLoad_S3SharedSettingsInheritance(t *testing.T) {
 	t.Setenv("S3_BUCKETS", `[{"name":"bucket-a"},{"name":"bucket-b","endpoint":"custom.endpoint.io","region":"ap-southeast-1","usePathStyle":true,"useSSL":false}]`)
 	t.Setenv("S3_ENDPOINT", "shared.endpoint.io")
