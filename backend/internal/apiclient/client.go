@@ -13,8 +13,10 @@ package apiclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,10 +31,29 @@ import (
 // DefaultTimeout is used when Options.Timeout is zero.
 const DefaultTimeout = 30 * time.Second
 
-// maxErrorBody caps how much of a non-2xx response body is read back into the
-// error message. Upstream errors are JSON one-liners; anything larger is a
-// misrouted proxy page and does not belong in a log line.
-const maxErrorBody = 4 << 10
+const (
+	// maxErrorBody caps how much of a non-2xx response body is read back into
+	// the error message. Upstream errors are JSON one-liners; anything larger is
+	// a misrouted proxy page and does not belong in a log line.
+	maxErrorBody = 4 << 10
+	// responseBodyLimit caps a successful body. Project responses are small; a
+	// runaway document is a memory hazard in a long-lived agent process, so it
+	// fails closed with ErrResponseTooLarge instead of being decoded.
+	responseBodyLimit = 64 << 20
+	// retryAttempts bounds retries of transient failures: transport errors and
+	// 429/502/503/504. Every request this client sends is an idempotent GET or
+	// HEAD, so repeating one cannot duplicate a write.
+	retryAttempts = 3
+	// initialRetryDelay is the first backoff; it doubles per attempt.
+	initialRetryDelay = 250 * time.Millisecond
+	// maxRetryAfter caps a server's Retry-After so one bad header cannot stall
+	// a tool call for minutes. The request context still bounds the wait.
+	maxRetryAfter = 5 * time.Second
+)
+
+// ErrResponseTooLarge is returned when a successful response body exceeds the
+// client's limit.
+var ErrResponseTooLarge = errors.New("bomhort api: response body too large")
 
 // Options configures a Client.
 type Options struct {
@@ -60,6 +81,12 @@ type Client struct {
 	apiKey       string
 	serviceToken string
 	userAgent    string
+
+	// Fields rather than constants so tests can shrink them instead of
+	// building 64 MiB fixtures or waiting out real backoff.
+	maxResponseBody int64
+	maxAttempts     int
+	retryBaseDelay  time.Duration
 }
 
 // New validates the options and returns a Client.
@@ -98,11 +125,14 @@ func New(opts Options) (*Client, error) {
 	}
 
 	return &Client{
-		baseURL:      u,
-		http:         hc,
-		apiKey:       opts.APIKey,
-		serviceToken: opts.ServiceToken,
-		userAgent:    ua,
+		baseURL:         u,
+		http:            hc,
+		apiKey:          opts.APIKey,
+		serviceToken:    opts.ServiceToken,
+		userAgent:       ua,
+		maxResponseBody: responseBodyLimit,
+		maxAttempts:     retryAttempts,
+		retryBaseDelay:  initialRetryDelay,
 	}, nil
 }
 
@@ -140,20 +170,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 		target += "?" + query.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return fmt.Errorf("bomhort api: build request for %s: %w", path, err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", c.userAgent)
-	if c.serviceToken != "" {
-		req.Header.Set("Authorization", "Bearer "+c.serviceToken)
-	}
-	if c.apiKey != "" {
-		req.Header.Set("X-API-Key", c.apiKey)
-	}
-
-	resp, err := c.http.Do(req)
+	resp, err := c.do(ctx, http.MethodGet, target, path)
 	if err != nil {
 		return fmt.Errorf("bomhort api: GET %s: %w", path, err)
 	}
@@ -168,10 +185,134 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, out any
 		}
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := json.NewDecoder(&cappedReader{r: resp.Body, remaining: c.maxResponseBody}).Decode(out); err != nil {
+		if errors.Is(err, ErrResponseTooLarge) {
+			return fmt.Errorf("bomhort api: GET %s: %w (limit %d bytes)", path, ErrResponseTooLarge, c.maxResponseBody)
+		}
 		return fmt.Errorf("bomhort api: decode %s response: %w", path, err)
 	}
 	return nil
+}
+
+// do sends one idempotent request, retrying transient failures (transport
+// errors and 429/502/503/504) with exponential backoff and jitter. It returns a
+// response whose body the caller must close. A cancelled context ends the
+// retry loop immediately.
+func (c *Client) do(ctx context.Context, method, target, path string) (*http.Response, error) {
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, method, target, nil)
+		if err != nil {
+			return nil, fmt.Errorf("bomhort api: build request for %s: %w", path, err)
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", c.userAgent)
+		if c.serviceToken != "" {
+			req.Header.Set("Authorization", "Bearer "+c.serviceToken)
+		}
+		if c.apiKey != "" {
+			req.Header.Set("X-API-Key", c.apiKey)
+		}
+
+		resp, err := c.http.Do(req)
+		if err != nil {
+			if attempt >= c.maxAttempts || ctx.Err() != nil {
+				return nil, err
+			}
+			if werr := wait(ctx, c.backoff(attempt, 0)); werr != nil {
+				return nil, werr
+			}
+			continue
+		}
+
+		if retryableStatus(resp.StatusCode) && attempt < c.maxAttempts {
+			retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
+			// Drain a little so the connection can be reused, then retry.
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBody))
+			_ = resp.Body.Close()
+			if werr := wait(ctx, c.backoff(attempt, retryAfter)); werr != nil {
+				return nil, werr
+			}
+			continue
+		}
+		return resp, nil
+	}
+}
+
+// retryableStatus lists the answers that mean "the request did not reach a
+// decision": rate limiting and gateway/upstream unavailability.
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// backoff returns the delay before the next attempt: Retry-After when the
+// server sent one, otherwise exponential backoff with full jitter in [d/2, d]
+// so replicas do not retry in lockstep.
+func (c *Client) backoff(attempt int, retryAfter time.Duration) time.Duration {
+	if retryAfter > 0 {
+		return min(retryAfter, maxRetryAfter)
+	}
+	d := c.retryBaseDelay << (attempt - 1)
+	half := d / 2
+	return half + time.Duration(rand.Int64N(int64(half)+1))
+}
+
+// parseRetryAfter accepts both forms of the header (delta-seconds and
+// HTTP-date) and returns zero when it is absent or already past.
+func parseRetryAfter(v string) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(v); err == nil && secs >= 0 {
+		return time.Duration(secs) * time.Second
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		if d := time.Until(at); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+// wait sleeps for d unless the context ends first.
+func wait(ctx context.Context, d time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d <= 0 {
+		return nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// cappedReader fails with ErrResponseTooLarge once remaining bytes have been
+// consumed, rather than silently truncating the JSON at the limit.
+type cappedReader struct {
+	r         io.Reader
+	remaining int64
+}
+
+func (c *cappedReader) Read(p []byte) (int, error) {
+	if c.remaining <= 0 {
+		return 0, ErrResponseTooLarge
+	}
+	if int64(len(p)) > c.remaining {
+		p = p[:c.remaining]
+	}
+	n, err := c.r.Read(p)
+	c.remaining -= int64(n)
+	return n, err
 }
 
 // pageQuery builds the page/page_size pair the API uses everywhere. Zero
@@ -334,19 +475,7 @@ func (c *Client) head(ctx context.Context, path string, query url.Values) (bool,
 		target += "?" + query.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, target, nil)
-	if err != nil {
-		return false, fmt.Errorf("bomhort api: build request for %s: %w", path, err)
-	}
-	req.Header.Set("User-Agent", c.userAgent)
-	if c.serviceToken != "" {
-		req.Header.Set("Authorization", "Bearer "+c.serviceToken)
-	}
-	if c.apiKey != "" {
-		req.Header.Set("X-API-Key", c.apiKey)
-	}
-
-	resp, err := c.http.Do(req)
+	resp, err := c.do(ctx, http.MethodHead, target, path)
 	if err != nil {
 		return false, fmt.Errorf("bomhort api: HEAD %s: %w", path, err)
 	}
