@@ -22,8 +22,11 @@ import (
 // CISA KEV catalogue.
 const SourceCISA = "cisa"
 
-// DefaultFeedURL is the upstream CISA KEV JSON feed.
-const DefaultFeedURL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+// DefaultFeedURL is CISA's official GitHub mirror of the KEV JSON feed.
+// Serving it from raw.githubusercontent.com matches exploit.DefaultURLs and
+// avoids Akamai HTTP 403 rejections that www.cisa.gov returns to automated
+// clients on some networks.
+const DefaultFeedURL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
 
 // ErrEmpty is returned when a KEV feed parses as valid JSON but contains no
 // valid CVE entries. Persisting an empty feed would wipe the previous snapshot.
@@ -95,9 +98,10 @@ func parseDate(raw string) (time.Time, error) {
 }
 
 // ParseCISA reads a CISA KEV JSON document and returns the normalized Catalog.
-// Entries with malformed CVE identifiers or unparseable dates are skipped.
-// Duplicate CVE IDs are deduplicated deterministically, keeping the first valid
-// occurrence sorted by CVEID.
+// Entries with malformed CVE identifiers are skipped; entries with missing or
+// unparseable dateAdded/dueDate are kept with zero timestamps so the CVE does
+// not silently lose its KEV flag. Duplicate CVE IDs are deduplicated
+// deterministically, keeping the first valid occurrence sorted by CVEID.
 func ParseCISA(r io.Reader) (*Catalog, error) {
 	var raw rawCatalog
 	if err := json.NewDecoder(r).Decode(&raw); err != nil {
@@ -114,14 +118,8 @@ func ParseCISA(r io.Reader) (*Catalog, error) {
 		if _, dup := seen[cve]; dup {
 			continue
 		}
-		added, err := parseDate(v.DateAdded)
-		if err != nil {
-			continue
-		}
-		due, err := parseDate(v.DueDate)
-		if err != nil {
-			continue
-		}
+		added, _ := parseDate(v.DateAdded)
+		due, _ := parseDate(v.DueDate)
 		seen[cve] = struct{}{}
 		entries = append(entries, Entry{
 			Source:             SourceCISA,

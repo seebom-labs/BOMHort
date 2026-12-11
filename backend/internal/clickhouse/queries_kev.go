@@ -10,7 +10,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
-// CISA Known Exploited Vulnerabilities (kev_catalog, migration 039).
+// CISA Known Exploited Vulnerabilities (kev_catalog, migration 043).
 //
 // Each source is a snapshot: a successful sync writes all of its rows with
 // the same fetched_at, and only rows from each source's newest snapshot are
@@ -147,14 +147,15 @@ func (c *Client) QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStat
 			lastSuccess = snap.LastSuccessAt
 		}
 
+		sourceDisabled := !enabled || st.Status == kev.SyncResultSkipped
 		state := "ok"
 		switch {
-		case entryCount == 0 && !enabled:
+		case sourceDisabled:
 			state = "disabled"
-		case entryCount == 0:
-			state = "missing"
 		case st.Status == kev.SyncResultFailed:
 			state = "sync_failed"
+		case entryCount == 0:
+			state = "missing"
 		}
 
 		out = append(out, dto.KEVSourceStatus{
@@ -171,17 +172,30 @@ func (c *Client) QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStat
 	}
 
 	overall := "ok"
+	effectiveEnabled := enabled
 	if len(out) > 0 {
 		overall = out[0].State
-		for _, s := range out[1:] {
-			if s.State == "sync_failed" || (s.State == "missing" && overall == "ok") {
-				overall = s.State
+		allDisabled := true
+		for _, s := range out {
+			if s.State != "disabled" {
+				allDisabled = false
 			}
+			switch {
+			case s.State == "sync_failed":
+				overall = "sync_failed"
+			case s.State == "missing" && overall != "sync_failed":
+				overall = "missing"
+			case s.State == "disabled" && overall == "ok":
+				overall = "disabled"
+			}
+		}
+		if allDisabled {
+			effectiveEnabled = false
 		}
 	}
 
 	return &dto.KEVStatusResponse{
-		Enabled: enabled,
+		Enabled: effectiveEnabled,
 		State:   overall,
 		Sources: out,
 	}, nil
@@ -198,11 +212,19 @@ func (c *Client) InsertKEVEntries(ctx context.Context, rows []kev.Row) error {
 		return fmt.Errorf("failed to prepare kev_catalog batch: %w", err)
 	}
 	for _, r := range rows {
+		dateAdded := r.DateAdded
+		if dateAdded.IsZero() {
+			dateAdded = time.Unix(0, 0).UTC()
+		}
+		dueDate := r.DueDate
+		if dueDate.IsZero() {
+			dueDate = time.Unix(0, 0).UTC()
+		}
 		if err := batch.Append(
 			r.Source,
 			r.CVEID,
-			r.DateAdded,
-			r.DueDate,
+			dateAdded,
+			dueDate,
 			r.KnownRansomwareUse,
 			r.RequiredAction,
 			r.CatalogVersion,
@@ -223,6 +245,29 @@ type kevEntry struct {
 	DueDate            time.Time
 	KnownRansomwareUse bool
 	RequiredAction     string
+}
+
+// QueryAllKEVEntries loads the entire current KEV snapshot (~1,800 rows) once
+// into memory so streaming exports can attach KEV fields without issuing a
+// ClickHouse lookup per batch.
+func (c *Client) QueryAllKEVEntries(ctx context.Context) (map[string][]kevEntry, error) {
+	out := make(map[string][]kevEntry)
+	rows, err := c.Conn.Query(ctx, `
+		SELECT source, cve_id, date_added, due_date, known_ransomware_use, required_action
+		FROM `+currentKEVCatalog+`
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query all KEV entries: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e kevEntry
+		if err := rows.Scan(&e.Source, &e.CVEID, &e.DateAdded, &e.DueDate, &e.KnownRansomwareUse, &e.RequiredAction); err != nil {
+			return nil, fmt.Errorf("failed to scan KEV entry: %w", err)
+		}
+		out[e.CVEID] = append(out[e.CVEID], e)
+	}
+	return out, rows.Err()
 }
 
 // QueryKEVEntries returns current KEV entries matching ids, keyed by CVE id.

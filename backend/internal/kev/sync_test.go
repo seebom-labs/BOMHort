@@ -1,11 +1,14 @@
 package kev
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,5 +193,60 @@ func TestHTTPFetcher_FileAndHTTPSOnly(t *testing.T) {
 	redirFetch := HTTPFetcher(redirSrv.Client())
 	if _, err := redirFetch(context.Background(), redirSrv.URL); err == nil {
 		t.Fatal("expected redirect to http:// to be rejected")
+	}
+}
+
+func TestCappedReader_EnforcesMaxFeedBytes(t *testing.T) {
+	// Exactly MaxFeedBytes succeeds.
+	exact := capped(io.NopCloser(bytes.NewReader(make([]byte, MaxFeedBytes))))
+	n, err := io.Copy(io.Discard, exact)
+	if err != nil {
+		t.Fatalf("reading exact MaxFeedBytes failed: %v", err)
+	}
+	if n != MaxFeedBytes {
+		t.Fatalf("read %d bytes, want %d", n, MaxFeedBytes)
+	}
+
+	// MaxFeedBytes + 1 fails with ErrTooLarge.
+	over := capped(io.NopCloser(bytes.NewReader(make([]byte, MaxFeedBytes+1))))
+	_, err = io.Copy(io.Discard, over)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("oversized feed err = %v, want ErrTooLarge", err)
+	}
+}
+
+func TestSanitizeSyncError_StripsURLAndToken(t *testing.T) {
+	rawErr := fmt.Errorf("fetch: %w", &url.Error{
+		Op:  "Get",
+		URL: "https://user:s3cr3t@mirror.example.test/kev.json?token=tok_live_12345",
+		Err: errors.New("dial tcp: connection refused"),
+	})
+	got := SanitizeSyncError(rawErr)
+	for _, secret := range []string{"mirror.example.test", "s3cr3t", "tok_live_12345", "https://"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("SanitizeSyncError leaked %q in %q", secret, got)
+		}
+	}
+	if !strings.Contains(got, "connection refused") {
+		t.Errorf("SanitizeSyncError dropped root cause: %q", got)
+	}
+
+	// Verify SyncCISA persists the sanitized error in last_error.
+	store := &memStore{}
+	failingFetch := func(_ context.Context, _ string) (io.ReadCloser, error) {
+		return nil, &url.Error{
+			Op:  "Get",
+			URL: "https://mirror.example.test/kev.json?token=tok_live_99999",
+			Err: errors.New("TLS handshake timeout"),
+		}
+	}
+	if _, err := SyncCISA(context.Background(), store, failingFetch, "https://mirror.example.test/kev.json?token=tok_live_99999", time.Now()); err == nil {
+		t.Fatal("expected SyncCISA error")
+	}
+	if len(store.statuses) != 1 || store.statuses[0].Status != SyncResultFailed {
+		t.Fatalf("expected failed status, got %+v", store.statuses)
+	}
+	if strings.Contains(store.statuses[0].LastError, "tok_live_99999") || strings.Contains(store.statuses[0].LastError, "mirror.example.test") {
+		t.Errorf("last_error leaked URL/token: %q", store.statuses[0].LastError)
 	}
 }

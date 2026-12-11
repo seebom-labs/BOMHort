@@ -114,3 +114,47 @@ func TestKEVStatusHandler(t *testing.T) {
 		t.Error("expected enabled=false to be forwarded")
 	}
 }
+
+func TestVulnerabilityCSVRecord_KEVColumns(t *testing.T) {
+	wantCols := []string{"kev_listed", "kev_date_added", "kev_due_date", "kev_ransomware", "kev_sources"}
+	if len(vulnerabilityCSVHeader) < len(wantCols) {
+		t.Fatalf("header too short: %v", vulnerabilityCSVHeader)
+	}
+	tail := vulnerabilityCSVHeader[len(vulnerabilityCSVHeader)-len(wantCols):]
+	for i, want := range wantCols {
+		if tail[i] != want {
+			t.Errorf("header[%d] = %q, want %q", len(vulnerabilityCSVHeader)-len(wantCols)+i, tail[i], want)
+		}
+	}
+
+	kevItem := dto.VulnerabilityListItem{
+		CVEID:         "CVE-2021-44228",
+		VulnID:        "GHSA-jfh8-c2jp-5v3q",
+		Severity:      "CRITICAL",
+		KEVListed:     true,
+		KEVDateAdded:  "2021-12-10",
+		KEVDueDate:    "2021-12-24",
+		KEVRansomware: true,
+		KEVSources:    []string{"cisa"},
+	}
+	rec := vulnerabilityCSVRecord(kevItem)
+	if len(rec) != len(vulnerabilityCSVHeader) {
+		t.Fatalf("record length = %d, header length = %d", len(rec), len(vulnerabilityCSVHeader))
+	}
+	gotTail := rec[len(rec)-len(wantCols):]
+	wantVals := []string{"true", "2021-12-10", "2021-12-24", "true", "cisa"}
+	for i, want := range wantVals {
+		if gotTail[i] != want {
+			t.Errorf("KEV CSV %s = %q, want %q", wantCols[i], gotTail[i], want)
+		}
+	}
+
+	nonKEV := vulnerabilityCSVRecord(dto.VulnerabilityListItem{VulnID: "CVE-2024-0001"})
+	nonTail := nonKEV[len(nonKEV)-len(wantCols):]
+	wantNonVals := []string{"false", "", "", "false", ""}
+	for i, want := range wantNonVals {
+		if nonTail[i] != want {
+			t.Errorf("non-KEV CSV %s = %q, want %q", wantCols[i], nonTail[i], want)
+		}
+	}
+}

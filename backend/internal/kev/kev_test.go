@@ -78,8 +78,8 @@ func TestParseCISA(t *testing.T) {
 	if cat.DateReleased != "2026-12-01T15:30:00.0000Z" {
 		t.Errorf("DateReleased = %q, want 2026-12-01T15:30:00.0000Z", cat.DateReleased)
 	}
-	if len(cat.Entries) != 2 {
-		t.Fatalf("len(Entries) = %d, want 2: %+v", len(cat.Entries), cat.Entries)
+	if len(cat.Entries) != 3 {
+		t.Fatalf("len(Entries) = %d, want 3: %+v", len(cat.Entries), cat.Entries)
 	}
 
 	first := cat.Entries[0]
@@ -99,6 +99,14 @@ func TestParseCISA(t *testing.T) {
 	}
 	if second.RequiredAction != "Apply mitigations per vendor instructions." {
 		t.Errorf("second RequiredAction = %q", second.RequiredAction)
+	}
+
+	third := cat.Entries[2]
+	if third.CVEID != "CVE-2024-99999" || !third.DateAdded.IsZero() {
+		t.Errorf("third entry = %+v, want CVE-2024-99999 kept with zero DateAdded", third)
+	}
+	if !third.DueDate.Equal(time.Date(2024, 1, 21, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("third DueDate = %v, want 2024-01-21", third.DueDate)
 	}
 }
 
