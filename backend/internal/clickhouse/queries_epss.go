@@ -34,18 +34,18 @@ const epssByVulnID = `(
 	GROUP BY f.vuln_id
 )`
 
-// LatestEPSSDate returns the newest stored score day, or the zero time when
-// the table is empty.
-func (c *Client) LatestEPSSDate(ctx context.Context) (time.Time, error) {
+// LatestEPSSDay returns the newest stored score day and its number of
+// scores, or the zero time when the table is empty.
+func (c *Client) LatestEPSSDay(ctx context.Context) (time.Time, int, error) {
 	var n uint64
 	var d time.Time
-	if err := c.Conn.QueryRow(ctx, `SELECT count(), max(score_date) FROM epss_scores`).Scan(&n, &d); err != nil {
-		return time.Time{}, fmt.Errorf("failed to query latest EPSS day: %w", err)
+	if err := c.Conn.QueryRow(ctx, `SELECT count(), any(score_date) FROM `+currentEPSSScores).Scan(&n, &d); err != nil {
+		return time.Time{}, 0, fmt.Errorf("failed to query latest EPSS day: %w", err)
 	}
 	if n == 0 {
-		return time.Time{}, nil
+		return time.Time{}, 0, nil
 	}
-	return d.UTC(), nil
+	return d.UTC(), int(n), nil
 }
 
 // InsertEPSSScores writes one day in a single batch: one INSERT is one
