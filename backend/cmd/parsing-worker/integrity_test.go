@@ -69,3 +69,11 @@ func TestHashCheckersFromResolvers(t *testing.T) {
 		t.Errorf("got %d hash checkers, want 2 (npm, pypi)", len(got))
 	}
 }
+
+func TestCheckPackageIntegrity_ShortHashColumnReadsAsNoHash(t *testing.T) {
+	npm := &fakeHashChecker{prefix: "pkg:npm/", definite: true}
+	got := checkPackageIntegrity(context.Background(), []hashChecker{npm}, []string{"pkg:npm/a@1"}, nil, nil, nil)
+	if !reflect.DeepEqual(got, []string{"unverifiable"}) {
+		t.Errorf("got %v, want [unverifiable]", got)
+	}
+}
