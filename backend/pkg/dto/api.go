@@ -254,8 +254,14 @@ type DependencyNode struct {
 	// LicenseSource says where License came from, or why there is none
 	// (vocabulary in internal/license/source.go). Empty for SBOMs ingested
 	// before it was recorded.
-	LicenseSource string   `json:"license_source,omitempty"`
-	Children      []uint32 `json:"children"`
+	LicenseSource string `json:"license_source,omitempty"`
+	// Hash is the strongest checksum the SBOM states for the package
+	// ("algo:hex"), empty when none (#516).
+	Hash string `json:"hash,omitempty"`
+	// Integrity compares Hash with the registry's published hash:
+	// verified | mismatch | unverifiable | unchecked (internal/integrity).
+	Integrity string   `json:"integrity"`
+	Children  []uint32 `json:"children"`
 	// DependencyScope / DependencyDepth: see VulnerabilityListItem.
 	DependencyScope string  `json:"dependency_scope"`
 	DependencyDepth *uint16 `json:"dependency_depth,omitempty"`

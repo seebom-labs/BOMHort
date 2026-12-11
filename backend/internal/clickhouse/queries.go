@@ -8,6 +8,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	integritypkg "github.com/seebom-labs/bomhort/backend/internal/integrity"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -891,6 +892,8 @@ func (c *Client) QuerySBOMDependencies(ctx context.Context, sbomID string) ([]dt
 		relTargets []uint32
 		relTypes   []string
 		depths     []uint16
+		hashes     []string
+		integrity  []string
 	)
 
 	err := c.Conn.QueryRow(ctx, `
@@ -898,13 +901,13 @@ func (c *Client) QuerySBOMDependencies(ctx context.Context, sbomID string) ([]dt
 			package_spdx_ids, package_names, package_versions,
 			package_purls, package_licenses, package_license_sources,
 			rel_source_indices, rel_target_indices, rel_types,
-			package_depths
+			package_depths, package_hashes, package_integrity
 		FROM sbom_packages
 		WHERE sbom_id = ?
 		LIMIT 1
 	`, sbomID).Scan(
 		&spdxIDs, &names, &versions, &purls, &licenses, &sources,
-		&relSources, &relTargets, &relTypes, &depths,
+		&relSources, &relTargets, &relTypes, &depths, &hashes, &integrity,
 	)
 	if isNoRows(err) {
 		// No package row is not necessarily an error: the sboms row is
@@ -970,6 +973,8 @@ func (c *Client) QuerySBOMDependencies(ctx context.Context, sbomID string) ([]dt
 			PURL:            purl,
 			License:         lic,
 			LicenseSource:   source,
+			Hash:            elementOr(hashes, i, ""),
+			Integrity:       elementOr(integrity, i, string(integritypkg.Unchecked)),
 			Children:        children,
 			DependencyScope: scope,
 			DependencyDepth: depth,
@@ -1089,4 +1094,13 @@ func (c *Client) QuerySBOMSourceFile(ctx context.Context, sbomID string) (string
 		return "", fmt.Errorf("failed to query source file for sbom %s: %w", sbomID, err)
 	}
 	return sourceFile, nil
+}
+
+// elementOr returns values[i], or fallback when a parallel array written
+// before its column existed is shorter than package_names.
+func elementOr(values []string, i int, fallback string) string {
+	if i < len(values) {
+		return values[i]
+	}
+	return fallback
 }
