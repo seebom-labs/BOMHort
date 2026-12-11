@@ -17,6 +17,7 @@ func TestLoad_ResolverSwitches(t *testing.T) {
 		"SKIP_PACKAGIST_RESOLVE":      func(c *Config) bool { return c.SkipPackagistResolve },
 		"SKIP_PYPI_RESOLVE":           func(c *Config) bool { return c.SkipPyPIResolve },
 		"SKIP_CLEARLYDEFINED_RESOLVE": func(c *Config) bool { return c.SkipClearlyDefinedResolve },
+		"SKIP_INTEGRITY_CHECK":        func(c *Config) bool { return c.SkipIntegrityCheck },
 	}
 	for env := range switches {
 		t.Setenv(env, "")
