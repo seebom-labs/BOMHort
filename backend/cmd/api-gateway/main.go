@@ -361,6 +361,9 @@ func main() {
 		writeJSON(w, http.StatusOK, items)
 	})
 
+	// Package integrity: SBOM hashes compared with registry hashes (#516).
+	registerIntegrityRoutes(mux, chClient)
+
 	// License discrepancies where discovered license disagrees with declared (#530).
 	mux.HandleFunc("GET /api/v1/licenses/discrepancies", func(w http.ResponseWriter, r *http.Request) {
 		sbomID := r.URL.Query().Get("sbom_id")
