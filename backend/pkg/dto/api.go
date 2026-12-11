@@ -382,14 +382,14 @@ type SBOMDetail struct {
 	Project         string `json:"project,omitempty"`
 	Origin          string `json:"origin,omitempty"`
 	// UploadedBy (#456) records which named API key uploaded the document.
-	UploadedBy      string `json:"uploaded_by,omitempty"`
-	WorkloadKind    string `json:"workload_kind,omitempty"`
-	WorkloadName    string `json:"workload_name,omitempty"`
-	WorkloadUID     string `json:"workload_uid,omitempty"`
-	CriticalVulns   uint64 `json:"critical_vulns"`
-	HighVulns       uint64 `json:"high_vulns"`
-	MediumVulns     uint64 `json:"medium_vulns"`
-	LowVulns        uint64 `json:"low_vulns"`
+	UploadedBy    string `json:"uploaded_by,omitempty"`
+	WorkloadKind  string `json:"workload_kind,omitempty"`
+	WorkloadName  string `json:"workload_name,omitempty"`
+	WorkloadUID   string `json:"workload_uid,omitempty"`
+	CriticalVulns uint64 `json:"critical_vulns"`
+	HighVulns     uint64 `json:"high_vulns"`
+	MediumVulns   uint64 `json:"medium_vulns"`
+	LowVulns      uint64 `json:"low_vulns"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).
@@ -534,6 +534,34 @@ type VersionSkewResponse struct {
 	Items               []VersionSkewItem `json:"items"`
 	Page                uint64            `json:"page"`
 	PageSize            uint64            `json:"page_size"`
+}
+
+// LotteryFactorItem is one at-risk package in the lottery factor report
+// (issue 82). LastCommit is a YYYY-MM-DD date string.
+type LotteryFactorItem struct {
+	PackageName       string   `json:"package_name"`
+	RepoURL           string   `json:"repo_url"`
+	LotteryFactor     int      `json:"lottery_factor"`
+	ActiveMaintainers int      `json:"active_maintainers"`
+	TopContributorPct float64  `json:"top_contributor_pct"`
+	LastCommit        string   `json:"last_commit"`
+	UsedByProjects    uint64   `json:"used_by_projects"`
+	RiskFlags         []string `json:"risk_flags"`
+}
+
+// LotteryFactorSummary aggregates the dependency_health table.
+type LotteryFactorSummary struct {
+	TotalPackagesAnalyzed uint64 `json:"total_packages_analyzed"`
+	LotteryFactor1        uint64 `json:"lottery_factor_1"`
+	LotteryFactor2        uint64 `json:"lottery_factor_2"`
+	ArchivedDependencies  uint64 `json:"archived_dependencies"`
+	StaleDependencies     uint64 `json:"stale_dependencies"`
+}
+
+// LotteryFactorResponse wraps the lottery factor statistics response.
+type LotteryFactorResponse struct {
+	AtRiskPackages []LotteryFactorItem  `json:"at_risk_packages"`
+	Summary        LotteryFactorSummary `json:"summary"`
 }
 
 // DependencySearchProject represents a project using a specific package.

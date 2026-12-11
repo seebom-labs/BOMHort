@@ -123,7 +123,10 @@ func TestQueriesExecute(t *testing.T) {
 		{"QuerySBOMs", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", "", "", "", "", 0); return err }},
 		{"QuerySBOMs/search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "test", "", "", "", "", "", "", 0); return err }},
 		{"QuerySBOMs/project", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "payment-api", "", "", "", "", "", 0); return err }},
-		{"QuerySBOMs/project+search", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "v1", "payment-api", "", "", "", "", "", 0); return err }},
+		{"QuerySBOMs/project+search", func() error {
+			_, err := c.QuerySBOMs(ctx, 1, 10, "v1", "payment-api", "", "", "", "", "", 0)
+			return err
+		}},
 		{"QuerySBOMs/origin", func() error { _, err := c.QuerySBOMs(ctx, 1, 10, "", "", "", "ci", "", "", "", 0); return err }},
 		{"QuerySBOMs/image filters", func() error {
 			_, err := c.QuerySBOMsByImage(ctx, 1, 10, "", "", "", "", "", "", "", 0, "sha256:"+strings.Repeat("a", 64), "ghcr.io/acme")
@@ -206,6 +209,14 @@ func TestQueriesExecute(t *testing.T) {
 		{"QueryVEXStatements", func() error { _, err := c.QueryVEXStatements(ctx, 1, 10); return err }},
 		// Package-wide aggregations: read sbom_packages alone (see packageProjectKey).
 		{"QueryDependencyStats", func() error { _, err := c.QueryDependencyStats(ctx, 10); return err }},
+		{"QueryLotteryFactor", func() error { _, err := c.QueryLotteryFactor(ctx, 2, "lottery_factor"); return err }},
+		{"QueryLotteryFactor/used_by", func() error { _, err := c.QueryLotteryFactor(ctx, 5, "used_by_projects"); return err }},
+		{"QueryLotteryFactor/last_commit", func() error { _, err := c.QueryLotteryFactor(ctx, 1, "last_commit"); return err }},
+		{"QueryPURLsInMultipleSBOMs", func() error { _, err := c.QueryPURLsInMultipleSBOMs(ctx); return err }},
+		{"QueryLatestHealthFetchedAt", func() error {
+			_, err := c.QueryLatestHealthFetchedAt(ctx, []string{"https://github.com/example/example"})
+			return err
+		}},
 		{"QueryVersionSkew", func() error { _, err := c.QueryVersionSkew(ctx, 1, 10, ""); return err }},
 		{"QueryVersionSkew/search", func() error { _, err := c.QueryVersionSkew(ctx, 1, 10, "yaml"); return err }},
 		{"QueryDependencySearch", func() error { _, err := c.QueryDependencySearch(ctx, "yaml", 1, 10); return err }},

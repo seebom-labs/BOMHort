@@ -285,6 +285,7 @@ services:
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       SKIP_EXPLOIT_REFS: ${SKIP_EXPLOIT_REFS:-false}
       EXPLOIT_SOURCES: ${EXPLOIT_SOURCES:-nuclei,metasploit,exploitdb}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
     depends_on:

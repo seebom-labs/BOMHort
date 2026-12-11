@@ -89,7 +89,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     const links = navLinks(fixture);
-    expect(links.length).toBe(11);
+    expect(links.length).toBe(12);
     expect(Array.from(links).map((a) => a.textContent)).not.toContain('Fleet');
     expect(links[0].textContent).toContain('Dashboard');
     expect(links[1].textContent).toContain('Projects');
@@ -107,7 +107,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     const links = navLinks(fixture);
-    expect(links.length).toBe(12);
+    expect(links.length).toBe(13);
     expect(links[1].textContent).toContain('Fleet');
   });
 
@@ -121,7 +121,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.hasFleet).toBe(false);
-    expect(navLinks(fixture).length).toBe(11);
+    expect(navLinks(fixture).length).toBe(12);
   });
 
   it('should have navigation links', async () => {
@@ -132,7 +132,7 @@ describe('App', () => {
     fixture.detectChanges();
 
     const links = navLinks(fixture);
-    expect(links.length).toBe(12);
+    expect(links.length).toBe(13);
     expect(links[0].textContent).toContain('Dashboard');
     expect(links[1].textContent).toContain('Fleet');
     expect(links[2].textContent).toContain('Projects');
@@ -145,6 +145,7 @@ describe('App', () => {
     expect(links[9].textContent).toContain('Dependencies');
     expect(links[10].textContent).toContain('Pkg Search');
     expect(links[11].textContent).toContain('Version Skew');
+    expect(links[12].textContent).toContain('Lottery Factor');
   });
 
   it('renders the global loading bar', () => {

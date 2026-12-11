@@ -877,6 +877,9 @@ func main() {
 		writeJSON(w, http.StatusOK, resp)
 	})
 
+	// Lottery factor: single-maintainer risk per dependency repo (#82).
+	mux.HandleFunc("GET /api/v1/stats/lottery-factor", lotteryFactorHandler(chClient))
+
 	// Corpus quality and per-tool quality aggregations (#537).
 	mux.HandleFunc("GET /api/v1/stats/quality", func(w http.ResponseWriter, r *http.Request) {
 		stats, err := chClient.QueryQualityStats(r.Context())

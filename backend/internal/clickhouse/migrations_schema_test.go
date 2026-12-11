@@ -184,6 +184,7 @@ func TestMigrationsParseIntoASchema(t *testing.T) {
 		"ingestion_queue":    {"job_id", "status", "cluster", "namespace", "project", "origin", "image_ref", "image_digest", "uploaded_by"},
 		"vex_statements":     {"vuln_id", "product_purl", "cluster", "namespace", "project"},
 		"document_store":     {"sbom_id", "storage_ref", "content_encoding", "cluster", "namespace", "project"},
+		"dependency_health":  {"repo_url", "package_name", "package_purl", "total_contributors", "active_contributors_6m", "top_contributor_pct", "last_commit_date", "last_release_date", "commits_per_month", "is_archived", "lottery_factor", "fetched_at"},
 	}
 
 	for table, cols := range want {
@@ -282,6 +283,7 @@ func TestInsertColumnsExistInSchema(t *testing.T) {
 		"queue.go",
 		"queries_images.go",
 		"queries_document_store.go",
+		"dependency_health.go",
 	)
 
 	if len(inserts) == 0 {
@@ -315,6 +317,7 @@ func TestInsertsPersistOwnershipColumns(t *testing.T) {
 		"queue.go",
 		"queries_images.go",
 		"queries_document_store.go",
+		"dependency_health.go",
 	)
 
 	dataTables := map[string]bool{

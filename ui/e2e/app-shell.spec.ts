@@ -44,6 +44,7 @@ test.describe('App shell', () => {
       'Dependencies',
       'Pkg Search',
       'Version Skew',
+      'Lottery Factor',
     ]) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
