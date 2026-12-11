@@ -168,19 +168,26 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		return nil, fmt.Errorf("failed to query quality stats: %w", err)
 	}
 
-	// Origin breakdown (#455): how many SBOMs were produced under each provenance class.
+	// Origin breakdown (#455): how many SBOMs were produced under each
+	// provenance class. Scoped by the same filter as total_sboms, so the
+	// breakdown adds up to the SBOMs the rest of the response counts.
 	stats.OriginBreakdown = make(map[string]uint64)
 	originRows, err := c.Conn.Query(ctx,
-		"SELECT origin, count() AS cnt FROM sboms FINAL WHERE origin != '' GROUP BY origin")
-	if err == nil {
-		defer originRows.Close()
-		for originRows.Next() {
-			var o string
-			var cnt uint64
-			if err := originRows.Scan(&o, &cnt); err == nil {
-				stats.OriginBreakdown[o] = cnt
-			}
+		"SELECT origin, count() AS cnt FROM sboms FINAL"+w+" GROUP BY origin HAVING origin != ''", args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query origin breakdown: %w", err)
+	}
+	defer originRows.Close()
+	for originRows.Next() {
+		var o string
+		var cnt uint64
+		if err := originRows.Scan(&o, &cnt); err != nil {
+			return nil, fmt.Errorf("failed to scan origin row: %w", err)
 		}
+		stats.OriginBreakdown[o] = cnt
+	}
+	if err := originRows.Err(); err != nil {
+		return nil, fmt.Errorf("origin breakdown rows: %w", err)
 	}
 
 	return stats, nil
@@ -270,6 +277,7 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			s.namespace,
 			s.project,
 			s.origin,
+			s.uploaded_by,
 			ifNull(p.pkg_count, 0) AS package_count,
 			ifNull(v.vuln_count, 0) AS vuln_count,
 			s.quality_score,
@@ -305,7 +313,7 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			&item.DocumentName, &item.DocumentVersion, &ingestedAt,
 			&item.SourceRepo, &item.SourceRef,
 			&item.ImageRef, &item.ImageDigest,
-			&item.Cluster, &item.Namespace, &item.Project, &item.Origin,
+			&item.Cluster, &item.Namespace, &item.Project, &item.Origin, &item.UploadedBy,
 			&item.PackageCount, &item.VulnCount,
 			&item.QualityScore, &item.QualityFlags,
 		); err != nil {
@@ -320,6 +328,13 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 
 	if items == nil {
 		items = []dto.SBOMListItem{}
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
 	}
 
 	return &dto.PaginatedResponse[dto.SBOMListItem]{

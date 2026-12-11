@@ -18,6 +18,7 @@ import (
 
 	json "github.com/goccy/go-json"
 
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/cyclonedx"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/protobomparser"
@@ -27,8 +28,11 @@ import (
 
 // ParseResult contains the extracted data from an SBOM document, ready for ClickHouse insertion.
 type ParseResult struct {
-	SBOM     models.SBOM
-	Packages models.SBOMPackages
+	SBOM            models.SBOM
+	Packages        models.SBOMPackages
+	CryptoAssets    []cbom.Asset
+	CryptoEvidence  cbom.Evidence
+	CryptoInspected bool
 }
 
 var (
@@ -108,30 +112,65 @@ func Parse(r io.Reader, sourceFile, sha256Hash string) (*ParseResult, error) {
 
 // assignDepths derives each package's distance from the described product
 // (direct vs. transitive) from the relationship graph. Done here, after the
-// format-specific parsers, so every backend yields the same column.
+// format-specific parsers unless a parser retained a fuller graph for it.
 func assignDepths(p *models.SBOMPackages) {
-	p.PackageDepths = depgraph.Compute(len(p.PackageNames),
-		p.RelSourceIndices, p.RelTargetIndices, p.RelTypes,
-		p.RootIndices, p.DirectIndices)
+	if p.PackageDepths == nil {
+		p.PackageDepths = depgraph.Compute(len(p.PackageNames),
+			p.RelSourceIndices, p.RelTargetIndices, p.RelTypes,
+			p.RootIndices, p.DirectIndices)
+	}
 }
 
 // dispatch routes the raw document to the parser backend for its format.
 func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
-	// If protobom backend is enabled, delegate everything to it.
-	if UseProtobom() {
-		return parseWithProtobom(data, sourceFile, sha256Hash)
-	}
-
 	// Detect format by probing JSON fields.
 	var probe formatProbe
 	_ = json.Unmarshal(data, &probe)
+
+	if probe.BomFormat == "CycloneDX" {
+		if !UseProtobom() {
+			parsed, err := cyclonedx.Parse(data, sourceFile, sha256Hash)
+			if err != nil {
+				return nil, err
+			}
+			result := &ParseResult{SBOM: parsed.SBOM, Packages: parsed.Packages,
+				CryptoEvidence: parsed.CryptoEvidence, CryptoInspected: true}
+			if !parsed.NeedsCryptoAnalysis {
+				return result, nil
+			}
+			result.CryptoAssets, result.CryptoEvidence, err = cbom.ExtractDocument(bytes.NewReader(data))
+			if err != nil {
+				return nil, fmt.Errorf("extract cryptographic assets: %w", err)
+			}
+			return result, nil
+		}
+		assets, evidence, err := cbom.ExtractDocument(bytes.NewReader(data))
+		if err != nil {
+			return nil, fmt.Errorf("extract cryptographic assets: %w", err)
+		}
+		var result *ParseResult
+		// Protobom does not preserve CBOM assets or their package boundaries.
+		if UseProtobom() && len(assets) == 0 {
+			result, err = parseWithProtobom(data, sourceFile, sha256Hash)
+		} else {
+			result, err = parseCycloneDX(data, sourceFile, sha256Hash)
+		}
+		if err != nil {
+			return nil, err
+		}
+		result.CryptoAssets, result.CryptoInspected = assets, true
+		result.CryptoEvidence = evidence
+		return result, nil
+	}
+
+	if UseProtobom() {
+		return parseWithProtobom(data, sourceFile, sha256Hash)
+	}
 
 	switch {
 	case isSPDX3Context(probe.Context):
 		// SPDX 3 is JSON-LD without a spdxVersion field; only protobom understands it.
 		return parseWithProtobom(data, sourceFile, sha256Hash)
-	case probe.BomFormat == "CycloneDX":
-		return parseCycloneDX(data, sourceFile, sha256Hash)
 	case probe.SPDXVersion != "":
 		return parseSPDX(data, sourceFile, sha256Hash)
 	case probe.PredicateType != "":

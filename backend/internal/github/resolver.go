@@ -159,7 +159,7 @@ func (r *Resolver) ResolveErr(ctx context.Context, purl string) (string, error) 
 		return "", nil
 	}
 
-	spdxID, err := r.fetchLicense(ctx, owner, repo)
+	spdxID, cacheable, err := r.fetchLicenseResult(ctx, owner, repo)
 	if err != nil {
 		return "", err
 	}
@@ -172,7 +172,9 @@ func (r *Resolver) ResolveErr(ctx context.Context, purl string) (string, error) 
 		}
 	}
 
-	r.licenseCache.Store(key, spdxID)
+	if cacheable || spdxID != "" {
+		r.licenseCache.Store(key, spdxID)
+	}
 
 	if spdxID != "" {
 		log.Printf("  GitHub license resolved: %s/%s → %s", owner, repo, spdxID)
@@ -217,13 +219,18 @@ func (r *Resolver) ResolveWithMetadataErr(ctx context.Context, purl string) (*Re
 		return nil, nil
 	}
 
-	meta, err := r.fetchRepoMetadata(ctx, owner, repo)
+	meta, metaCacheable, licenseCacheable, err := r.fetchRepoMetadataResult(ctx, owner, repo)
 	if err != nil {
 		return nil, err
 	}
 	if meta != nil {
-		r.metadataCache.Store(key, meta)
-		r.licenseCache.Store(key, meta.SPDXID) // Also populate license cache
+		licenseSettled := licenseCacheable || meta.SPDXID != ""
+		if metaCacheable && licenseSettled {
+			r.metadataCache.Store(key, meta)
+		}
+		if licenseSettled {
+			r.licenseCache.Store(key, meta.SPDXID) // Also populate license cache
+		}
 
 		if meta.Archived {
 			log.Printf("  ⚠️  GitHub repo ARCHIVED: %s/%s", owner, repo)
@@ -231,8 +238,9 @@ func (r *Resolver) ResolveWithMetadataErr(ctx context.Context, purl string) (*Re
 		if meta.SPDXID != "" {
 			log.Printf("  GitHub license resolved: %s/%s → %s", owner, repo, meta.SPDXID)
 		}
-	} else {
-		// Cache negative result
+	} else if metaCacheable {
+		// Cache definite negative results (404/403/410/451) only; transient failures
+		// (5xx, transport errors, decode failures) are not cached so they are retried.
 		r.metadataCache.Store(key, &RepoMetadata{Repo: key})
 	}
 
@@ -293,15 +301,22 @@ func (r *Resolver) MetadataCacheEntries() []*RepoMetadata {
 	return entries
 }
 
-func (r *Resolver) fetchLicense(ctx context.Context, owner, repo string) (string, error) {
-	if !ValidOwner(owner) || !ValidRepo(repo) {
-		return "", nil
-	}
-	url := fmt.Sprintf("%s/repos/%s/%s/license", r.apiBase, owner, repo)
+// isDefiniteNegativeStatus reports HTTP statuses that mean the repository or
+// license is genuinely absent or inaccessible (404, 410, 451, and plain 403
+// after rate-limit 403s have already been filtered out by isRateLimitResponse).
+// Transient 5xx and other unexpected statuses return false so they are not
+// cached permanently.
+func isDefiniteNegativeStatus(code int) bool {
+	return code == http.StatusNotFound ||
+		code == http.StatusForbidden ||
+		code == http.StatusGone ||
+		code == http.StatusUnavailableForLegalReasons
+}
 
+func (r *Resolver) doGitHubGet(ctx context.Context, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", nil
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -311,37 +326,58 @@ func (r *Resolver) fetchLicense(ctx context.Context, owner, repo string) (string
 
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		return "", nil
+		return nil, err
+	}
+
+	if isRateLimitResponse(resp) {
+		_ = resp.Body.Close()
+		r.noteRateLimit(resp)
+		return nil, ErrRateLimited
+	}
+	return resp, nil
+}
+
+func (r *Resolver) fetchLicense(ctx context.Context, owner, repo string) (string, error) {
+	spdxID, _, err := r.fetchLicenseResult(ctx, owner, repo)
+	return spdxID, err
+}
+
+func (r *Resolver) fetchLicenseResult(ctx context.Context, owner, repo string) (string, bool, error) {
+	if !ValidOwner(owner) || !ValidRepo(repo) {
+		return "", false, nil
+	}
+	url := fmt.Sprintf("%s/repos/%s/%s/license", r.apiBase, owner, repo)
+
+	resp, err := r.doGitHubGet(ctx, url)
+	if err != nil {
+		if errors.Is(err, ErrRateLimited) {
+			return "", false, ErrRateLimited
+		}
+		return "", false, nil
 	}
 	defer resp.Body.Close()
 
-	if isRateLimitResponse(resp) {
-		r.noteRateLimit(resp)
-		return "", ErrRateLimited
-	}
-
 	if resp.StatusCode != http.StatusOK {
-		// 404 = private repo or not found – cache empty to avoid retries.
 		io.Copy(io.Discard, resp.Body)
-		return "", nil
+		return "", isDefiniteNegativeStatus(resp.StatusCode), nil
 	}
 
 	var lr licenseResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseSize)).Decode(&lr); err != nil {
-		return "", nil
+		return "", false, nil
 	}
 
 	if lr.License != nil && lr.License.SPDXID != "" && lr.License.SPDXID != "NOASSERTION" {
-		return lr.License.SPDXID, nil
+		return lr.License.SPDXID, true, nil
 	}
 
 	// GitHub labelled the file "Other" (custom preamble, reformatted text, …).
 	// Best effort: classify the license text ourselves.
 	if spdxID := detectFromContent(lr.Content, lr.Encoding); spdxID != "" {
 		log.Printf("  GitHub license for %s/%s classified from text: %s", owner, repo, spdxID)
-		return spdxID, nil
+		return spdxID, true, nil
 	}
-	return "", nil
+	return "", true, nil
 }
 
 // detectFromContent decodes the license file returned by the GitHub API and
@@ -370,40 +406,34 @@ func detectFromContent(content, encoding string) string {
 
 // fetchRepoMetadata gets full repo info including archived status.
 func (r *Resolver) fetchRepoMetadata(ctx context.Context, owner, repo string) (*RepoMetadata, error) {
+	meta, _, _, err := r.fetchRepoMetadataResult(ctx, owner, repo)
+	return meta, err
+}
+
+func (r *Resolver) fetchRepoMetadataResult(ctx context.Context, owner, repo string) (*RepoMetadata, bool, bool, error) {
 	if !ValidOwner(owner) || !ValidRepo(repo) {
-		return nil, nil
+		return nil, false, false, nil
 	}
 	url := fmt.Sprintf("%s/repos/%s/%s", r.apiBase, owner, repo)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	resp, err := r.doGitHubGet(ctx, url)
 	if err != nil {
-		return nil, nil
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if r.token != "" {
-		req.Header.Set("Authorization", "Bearer "+r.token)
-	}
-
-	resp, err := r.httpClient.Do(req)
-	if err != nil {
-		return nil, nil
+		if errors.Is(err, ErrRateLimited) {
+			return nil, false, false, ErrRateLimited
+		}
+		return nil, false, false, nil
 	}
 	defer resp.Body.Close()
 
-	if isRateLimitResponse(resp) {
-		r.noteRateLimit(resp)
-		return nil, ErrRateLimited
-	}
-
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, resp.Body)
-		return nil, nil
+		cacheable := isDefiniteNegativeStatus(resp.StatusCode)
+		return nil, cacheable, cacheable, nil
 	}
 
 	var rr repoResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseSize)).Decode(&rr); err != nil {
-		return nil, nil
+		return nil, false, false, nil
 	}
 
 	meta := &RepoMetadata{
@@ -421,19 +451,22 @@ func (r *Resolver) fetchRepoMetadata(ctx context.Context, owner, repo string) (*
 	}
 
 	// Extract license from repo response.
+	licenseCacheable := false
 	if rr.License != nil && rr.License.SPDXID != "" && rr.License.SPDXID != "NOASSERTION" {
 		meta.SPDXID = rr.License.SPDXID
+		licenseCacheable = true
 	}
 
 	// Fallback: if the repo API didn't return a usable license, try the dedicated
 	// /repos/{owner}/{repo}/license endpoint which does deeper file analysis.
 	if meta.SPDXID == "" {
 		if err := r.limiter.Wait(ctx); err == nil {
-			spdxID, err := r.fetchLicense(ctx, owner, repo)
+			spdxID, licCacheable, err := r.fetchLicenseResult(ctx, owner, repo)
 			if err != nil {
-				return nil, err
+				return nil, false, false, err
 			}
 			meta.SPDXID = spdxID
+			licenseCacheable = licCacheable
 		}
 	}
 
@@ -443,10 +476,11 @@ func (r *Resolver) fetchRepoMetadata(ctx context.Context, owner, repo string) (*
 		key := strings.ToLower(owner + "/" + repo)
 		if override, ok := knownLicenseOverrides[key]; ok {
 			meta.SPDXID = override
+			licenseCacheable = true
 		}
 	}
 
-	return meta, nil
+	return meta, true, licenseCacheable, nil
 }
 
 // isRateLimitResponse recognises GitHub's two rate-limit signals: 429, and

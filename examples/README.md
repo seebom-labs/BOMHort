@@ -8,6 +8,7 @@ This directory contains ready-to-use example configurations for deploying BOMHor
 | [`kubernetes/`](kubernetes/) | Production / staging deployment on a real Kubernetes cluster |
 | [`fleet/`](fleet/) | Runnable demo data for the cluster / namespace / project views (`make demo-fleet`) |
 | [`catalogue/`](catalogue/) | Runnable demo data for the project / tag views, for instances with no cluster (`make demo-catalogue`) |
+| [`cryptography/`](cryptography/) | Synthetic CycloneDX CBOM fixture for the declared crypto inventory |
 | [`license-exceptions/`](license-exceptions/) | Example license exception file to adapt and review |
 
 ## Which demo data fits your instance?
@@ -60,4 +61,3 @@ helm install bomhort oci://ghcr.io/seebom-labs/bomhort/charts/bomhort \
 ```
 
 See [`docs/DEPLOYMENT_GUIDE.md`](../docs/DEPLOYMENT_GUIDE.md) for the full guide.
-
