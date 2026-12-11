@@ -1,9 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 )
 
 // TestSanitizeProjectName pins the contract that a project name is an
@@ -118,5 +124,35 @@ func TestSafeFileName(t *testing.T) {
 		if got := safeFileName(in); got != want {
 			t.Errorf("safeFileName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A failed VEX export (#533) is logged with the request ID the client got in
+// X-Request-ID, like the gateway's other error logs, and the response does
+// not carry the internal error.
+func TestServeOpenVEXLogsFailuresWithTheRequestID(t *testing.T) {
+	var buf bytes.Buffer
+	origOutput := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(origOutput)
+
+	h := loggingAndRequestIDMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serveOpenVEX(w, r, "project-payments", "Project not found", func() (*clickhouse.VEXExport, bool, error) {
+			return nil, false, errors.New("clickhouse unavailable")
+		})
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/payments/vex?format=openvex", nil)
+	req.Header.Set("X-Request-ID", "trace-vex")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "clickhouse unavailable") {
+		t.Errorf("response carries the internal error: %s", rec.Body)
+	}
+	if want := "req_id=trace-vex ERROR: vex export project-payments: clickhouse unavailable"; !strings.Contains(buf.String(), want) {
+		t.Errorf("missing correlated error log %q in %s", want, buf.String())
 	}
 }
