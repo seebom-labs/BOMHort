@@ -463,12 +463,14 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		}
 	}
 	var directIndices []uint32
+	rootListed := false
 
 	for _, dep := range doc.Dependencies {
 		if hasCrypto && refCounts[dep.Ref] > 1 {
 			continue
 		}
 		if rootRef != "" && dep.Ref == rootRef {
+			rootListed = true
 			if _, inArray := bomRefToIndex[rootRef]; !inArray {
 				for _, targets := range [][]string{dep.DependsOn, dep.Provides} {
 					for _, target := range targets {
@@ -494,6 +496,34 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 					relSources = append(relSources, srcIdx)
 					relTargets = append(relTargets, tgtIdx)
 					relTypes = append(relTypes, relationship.kind)
+				}
+			}
+		}
+	}
+
+	// Syft names the product in metadata.component but gives it no dependsOn
+	// entry (#776). depgraph can still pick the root when exactly one package
+	// depends on others without being depended on, but an image has several
+	// such packages and then every depth stays unknown. In that case a package
+	// no other package depends on can only be there because the product needs
+	// it, so those packages are the direct ones.
+	if rootRef != "" && !rootListed && len(relSources) > 0 {
+		dependedOn := make([]bool, len(names))
+		dependsOn := make([]bool, len(names))
+		for i, tgt := range relTargets {
+			dependedOn[tgt] = true
+			dependsOn[relSources[i]] = true
+		}
+		sources := 0
+		for i := range names {
+			if dependsOn[i] && !dependedOn[i] {
+				sources++
+			}
+		}
+		if sources > 1 {
+			for i, ok := range dependedOn {
+				if !ok {
+					directIndices = append(directIndices, uint32(i))
 				}
 			}
 		}
