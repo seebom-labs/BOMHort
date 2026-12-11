@@ -302,6 +302,24 @@ gitSync:
 #     index: s3://security-advisories/osv/all.json
 advisorySources: []
 
+# Cryptographic library metadata. Empty uses the built-in catalogue.
+cryptoLibraries:
+  # Empty uses the built-in explicit catalogue. A ConfigMap replaces it.
+  existingConfigMap: ""
+  existingConfigMapKey: "crypto-libraries.json"
+
+cryptoPolicy:
+  # Opt in with an existing ConfigMap or an HTTPS/S3 source. Unconfigured
+  # assets are reported as unknown, not approved.
+  enabled: false
+  existingConfigMap: ""
+  existingConfigMapKey: "crypto-policy.json"
+  source: ""
+  refreshInterval: "60s"
+  # Optional Secret containing a bearer token for an HTTPS source.
+  tokenSecretName: ""
+  tokenSecretKey: "token"
+
 # License exceptions. No approvals by default.
 #
 # Exactly one source: custom (rendered into a ConfigMap), existingConfigMap,
@@ -522,16 +540,25 @@ apiGateway:
     # Inline secrets (created via the chart's Secret). Override via --set
     # for ad-hoc use; prefer existingSecret for production deployments.
     serviceToken: ""
-    apiKeys: ""    # comma-separated list, e.g. "ci-key,monitoring-key"
+    # API keys for authentication. Can be:
+    # 1. A comma-separated string for legacy flat keys: "ci-key,monitoring-key"
+    # 2. An array of named, scoped keys (#456):
+    #    - name: "ci-builder"
+    #      secret: "super-secret"
+    #      scope:
+    #        origins: ["ci"]
+    #        clusters: ["prod-cluster"]
+    apiKeys: ""
     # Reference a pre-existing Kubernetes Secret instead of generating one.
     # The Secret must contain the keys named below (SERVICE_TOKEN / API_KEYS
-    # by default). Same pattern as clickhouse.userPasswordSecret /
+    # / API_KEYS_JSON by default). Same pattern as clickhouse.userPasswordSecret /
     # s3.credentialsSecret / github.tokenSecret.
     existingSecret:
       enabled: false
       secretName: ""
       serviceTokenKey: "SERVICE_TOKEN"
       apiKeysKey: "API_KEYS"
+      apiKeysJsonKey: "API_KEYS_JSON"
 
 # Ingress (optional – exposes the API Gateway and/or UI externally)
 # Works with any Ingress controller (Envoy Gateway, Contour, AWS ALB, etc.)

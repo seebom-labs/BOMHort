@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/seebom-labs/bomhort/backend/internal/apikey"
 	"github.com/seebom-labs/bomhort/backend/internal/claimlock"
 	"github.com/seebom-labs/bomhort/backend/internal/clearlydefined"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
@@ -62,12 +63,24 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 // vulnIDPattern validates vulnerability IDs (e.g., CVE-2024-12345, GHSA-xxxx-xxxx-xxxx).
 var vulnIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
+func parseCryptoPolicyRefreshInterval(value string) (time.Duration, error) {
+	interval, err := time.ParseDuration(value)
+	if err != nil || interval < 0 {
+		return 0, fmt.Errorf("invalid CRYPTO_POLICY_REFRESH_INTERVAL %q (want a duration such as 60s, or 0s to disable)", value)
+	}
+	return interval, nil
+}
+
 func main() {
 	log.Println("BOMHort API Gateway starting...")
 
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
+	}
+	cryptoPolicyRefreshInterval, err := parseCryptoPolicyRefreshInterval(cfg.CryptoPolicyRefreshInterval)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	// Warn if CORS credentials are enabled alongside wildcard origins,
@@ -165,6 +178,20 @@ func main() {
 	}, cfg.ExceptionsRefreshInterval)
 	if err != nil {
 		log.Fatalf("Invalid license exceptions source: %v", err)
+	}
+
+	cryptoPolicy, err := watchCryptoPolicy(context.Background(), rulesource.Options{
+		Source: cfg.CryptoPolicySource,
+		Paths:  []string{cfg.CryptoPolicyFile},
+		Token:  cfg.CryptoPolicySourceToken,
+		S3:     rulesourceS3,
+	}, cryptoPolicyRefreshInterval)
+	if err != nil {
+		log.Fatalf("Invalid crypto policy source: %v", err)
+	}
+	cryptoLibraries, err := loadCryptoLibraries(context.Background(), cfg.CryptoLibrariesFile)
+	if err != nil {
+		log.Fatalf("Invalid crypto library catalogue: %v", err)
 	}
 
 	privateVulns, err := watchPrivateVulnerabilities(context.Background(), rulesource.Options{
@@ -384,6 +411,30 @@ func main() {
 		writeJSON(w, http.StatusOK, resp)
 	})
 
+	mux.HandleFunc("GET /api/v1/sboms/{id}/crypto", cryptoDocumentHandler(chClient))
+	mux.HandleFunc("GET /api/v1/projects/{name}/crypto", cryptoProjectHandler(chClient))
+	mux.HandleFunc("GET /api/v1/projects/{name}/crypto/history", cryptoHistoryHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/inventory", cryptoInventoryHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/summary", cryptoSummaryHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/agility", cryptoAgilityHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/certificates", cryptoCertificatesHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/coverage", cryptoCoverageHandler(chClient))
+	mux.HandleFunc("GET /api/v1/crypto/policy", cryptoPolicyHandler(chClient, cryptoPolicy))
+	mux.HandleFunc("GET /api/v1/crypto/libraries", cryptoLibrariesHandler(chClient, cryptoLibraries))
+	mux.HandleFunc("GET /api/v1/crypto/libraries/summary", cryptoLibrarySummaryHandler(chClient, cryptoLibraries))
+	registerCryptoMigrationReportRoute(mux,
+		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
+		})
+	registerCryptoPolicyReportRoute(mux,
+		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
+		}, cryptoPolicy)
+	mux.HandleFunc("GET /api/v1/reports/crypto-inventory", cryptoReportHandler(
+		func(ctx context.Context, filters clickhouse.CryptoInventoryFilters) (cryptoInventoryRows, error) {
+			return chClient.StreamCryptoInventoryFiltered(ctx, filters)
+		}))
+
 	// SBOM dependency tree.
 	mux.HandleFunc("GET /api/v1/sboms/{id}/dependencies", func(w http.ResponseWriter, r *http.Request) {
 		sbomID := r.PathValue("id")
@@ -432,39 +483,7 @@ func main() {
 	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(chClient))
 
 	// Reachability evidence ingest for a specific SBOM (#535).
-	mux.HandleFunc("POST /api/v1/sboms/{id}/evidence", func(w http.ResponseWriter, r *http.Request) {
-		if !cfg.AuthEnabled {
-			log.Printf("AUTH: rejected evidence ingest from %s -- AUTH_ENABLED=false", clientIP(r))
-			writeError(w, http.StatusForbidden, "Evidence ingest requires AUTH_ENABLED=true")
-			return
-		}
-		sbomID := r.PathValue("id")
-		if !isValidUUID(sbomID) {
-			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
-			return
-		}
-		ref := r.URL.Query().Get("ref")
-		if ref == "" {
-			ref = r.Header.Get("X-Evidence-Ref")
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
-		report, err := evidence.ParseGovulncheck(r.Body)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		summary, err := chClient.ApplyReachabilityEvidence(r.Context(), sbomID, report.Tool, ref, report.Findings)
-		if err != nil {
-			if errors.Is(err, clickhouse.ErrSBOMNotFound) {
-				writeError(w, http.StatusNotFound, "SBOM not found")
-				return
-			}
-			log.Printf("ERROR: apply evidence for %s: %v", sanitizeLogParam(sbomID), err)
-			writeError(w, http.StatusInternalServerError, "Failed to apply evidence")
-			return
-		}
-		writeJSON(w, http.StatusOK, summary)
-	})
+	mux.HandleFunc("POST /api/v1/sboms/{id}/evidence", evidenceHandler(cfg, chClient))
 
 	// Licenses for a specific SBOM.
 	mux.HandleFunc("GET /api/v1/sboms/{id}/vex", func(w http.ResponseWriter, r *http.Request) {
@@ -1209,7 +1228,7 @@ func main() {
 	handler := securityHeadersMiddleware(
 		rateLimitMiddleware(cfg.RateLimitMax,
 			corsMiddleware(cfg,
-				authMiddleware(cfg.AuthEnabled, cfg.BadgesPublic, cfg.ServiceToken, cfg.APIKeys, mux),
+				authMiddleware(cfg.AuthEnabled, cfg.BadgesPublic, cfg.ServiceToken, cfg.APIKeys, cfg.NamedAPIKeys, mux),
 			),
 		),
 	)
@@ -1219,6 +1238,13 @@ func main() {
 		modes := []string{}
 		if cfg.ServiceToken != "" {
 			modes = append(modes, "service-token")
+		}
+		if len(cfg.NamedAPIKeys) > 0 {
+			keyNames := make([]string, len(cfg.NamedAPIKeys))
+			for i, k := range cfg.NamedAPIKeys {
+				keyNames[i] = k.Name
+			}
+			modes = append(modes, "named-api-keys("+strings.Join(keyNames, ", ")+")")
 		}
 		if len(cfg.APIKeys) > 0 {
 			modes = append(modes, "api-keys("+strconv.Itoa(len(cfg.APIKeys))+")")
@@ -1644,7 +1670,7 @@ func isBadgePath(path string) bool {
 // All comparisons use constant-time equality to prevent timing attacks.
 // When AUTH_ENABLED=false, this middleware is a no-op pass-through.
 // When badgesPublic=true, GET requests matching exact badge paths bypass authentication.
-func authMiddleware(enabled bool, badgesPublic bool, serviceToken string, apiKeys []string, next http.Handler) http.Handler {
+func authMiddleware(enabled bool, badgesPublic bool, serviceToken string, apiKeys []string, namedKeys []apikey.Key, next http.Handler) http.Handler {
 	if !enabled {
 		return next
 	}
@@ -1654,6 +1680,10 @@ func authMiddleware(enabled bool, badgesPublic bool, serviceToken string, apiKey
 	apiKeyBytes := make([][]byte, len(apiKeys))
 	for i, k := range apiKeys {
 		apiKeyBytes[i] = []byte(k)
+	}
+	namedKeyBytes := make([][]byte, len(namedKeys))
+	for i, k := range namedKeys {
+		namedKeyBytes[i] = []byte(k.Secret)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1695,6 +1725,15 @@ func authMiddleware(enabled bool, badgesPublic bool, serviceToken string, apiKey
 		if len(serviceTokenBytes) > 0 && subtle.ConstantTimeCompare(presented, serviceTokenBytes) == 1 {
 			next.ServeHTTP(w, r)
 			return
+		}
+
+		// Named API keys check (constant-time over each configured key secret).
+		for i, k := range namedKeyBytes {
+			if subtle.ConstantTimeCompare(presented, k) == 1 {
+				ctx := apikey.WithKey(r.Context(), &namedKeys[i])
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
 		}
 
 		// API key check (constant-time over each configured key).
@@ -1785,7 +1824,8 @@ type uploadStore interface {
 	FindImageByDigestOwner(ctx context.Context, digest, imageRef, cluster, namespace, project, origin string) (*clickhouse.ImageSBOMRef, error)
 	FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin string) (*models.IngestionJob, error)
 	FindSBOMByHash(ctx context.Context, hash string) (*clickhouse.ImageSBOMRef, error)
-	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin string, tags []string) (string, error)
+	FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error)
+	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string) (string, error)
 	EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error
 }
 
@@ -1945,11 +1985,33 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				return
 			}
 		}
+		authKey := apikey.FromContext(r.Context())
+
+		defaultOrigin := cfg.Origin
+		defaultCluster := cfg.ClusterName
+		defaultNamespace := cfg.Namespace
+		defaultProject := cfg.Project
+
+		if authKey != nil {
+			if d := authKey.Scope.DefaultOrigin(); d != "" {
+				defaultOrigin = d
+			}
+			if d := authKey.Scope.DefaultCluster(); d != "" {
+				defaultCluster = d
+			}
+			if d := authKey.Scope.DefaultNamespace(); d != "" {
+				defaultNamespace = d
+			}
+			if d := authKey.Scope.DefaultProject(); d != "" {
+				defaultProject = d
+			}
+		}
+
 		if len(r.URL.Query()["origin"]) > 1 {
 			writeError(w, http.StatusBadRequest, "?origin= may be specified only once")
 			return
 		}
-		uploadOrigin := originpkg.Normalize(queryOverride(r, "origin", cfg.Origin))
+		uploadOrigin := originpkg.Normalize(queryOverride(r, "origin", defaultOrigin))
 		if uploadOrigin != "" && !originpkg.IsValid(uploadOrigin) {
 			writeError(w, http.StatusBadRequest, "origin must be one of cluster-scan, ci, registry, vendor, manual")
 			return
@@ -2084,9 +2146,21 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			// existing ?cluster= contract (#131) -- a pushing CI job names where the
 			// artifact belongs, the server cannot infer it for an uploaded body the
 			// way the watcher can from an object key.
-			cluster := queryOverride(r, "cluster", cfg.ClusterName)
-			namespace := queryOverride(r, "namespace", cfg.Namespace)
-			project := queryOverride(r, "project", cfg.Project)
+			cluster := queryOverride(r, "cluster", defaultCluster)
+			namespace := queryOverride(r, "namespace", defaultNamespace)
+			project := queryOverride(r, "project", defaultProject)
+
+			// Validate scope restrictions for named API keys (#456).
+			var uploadedBy string
+			if authKey != nil {
+				uploadedBy = authKey.Name
+				if err := authKey.Scope.CheckUpload(authKey.Name, uploadOrigin, cluster, namespace, project); err != nil {
+					log.Printf("AUTH: upload forbidden for key %q from %s: %v", authKey.Name, clientIP(r), err)
+					writeError(w, http.StatusForbidden, err.Error())
+					return
+				}
+			}
+
 			// ?parent= names the product this upload belongs to explicitly; it
 			// outranks the mapping file and the automatic grouping signals.
 			parent := queryOverride(r, "parent", cfg.Parent)
@@ -2110,6 +2184,29 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				}
 				if _, err := uuid.Parse(targetSBOMID); err != nil {
 					writeError(w, http.StatusBadRequest, "?sbom_id= must be a valid SBOM UUID")
+					return
+				}
+			}
+
+			// Authorize VEX target against key's scope (#456 review)
+			if fileType == models.JobTypeVEX && authKey != nil && !authKey.Scope.IsUnscoped() {
+				if targetSBOMID == "" {
+					writeError(w, http.StatusBadRequest, "VEX uploads with a scoped API key require an explicit ?sbom_id= matching the key scope")
+					return
+				}
+				targetSBOM, err := store.FindSBOMByID(r.Context(), targetSBOMID)
+				if err != nil {
+					log.Printf("ERROR: find target sbom %s: %v", sanitizeLogParam(targetSBOMID), err)
+					writeError(w, http.StatusInternalServerError, "Failed to verify target SBOM")
+					return
+				}
+				if targetSBOM == nil {
+					writeError(w, http.StatusNotFound, "Target SBOM not found")
+					return
+				}
+				if err := authKey.Scope.CheckUpload(authKey.Name, targetSBOM.Origin, targetSBOM.Cluster, targetSBOM.Namespace, targetSBOM.Project); err != nil {
+					log.Printf("AUTH: VEX target SBOM forbidden for key %q: %v", authKey.Name, err)
+					writeError(w, http.StatusForbidden, "Target SBOM is outside credential scope: "+err.Error())
 					return
 				}
 			}
@@ -2190,7 +2287,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					}
 				}
 				if existingImage != nil {
-					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadTags)
+					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags)
 					if err != nil {
 						log.Printf("ERROR: clone image SBOM: %v", err)
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing image SBOM")
@@ -2260,6 +2357,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				Origin:       uploadOrigin,
 				ImageRef:     imageRef,
 				ImageDigest:  imageDigest,
+				UploadedBy:   uploadedBy,
 			}
 			// Single-row insert, deliberately: the API contract returns job_id
 			// synchronously, so the row has to be durable before we respond — there
@@ -2294,7 +2392,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				sanitizeLogParam(cluster), sanitizeLogParam(namespace), sanitizeLogParam(project),
 				sanitizeLogParam(sourceFile))
 
-			writeJSON(w, http.StatusAccepted, map[string]string{
+			resp := map[string]string{
 				"status":       "pending",
 				"job_id":       job.JobID.String(),
 				"sha256_hash":  hash,
@@ -2306,7 +2404,11 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				"origin":       uploadOrigin,
 				"image_ref":    imageRef,
 				"image_digest": imageDigest,
-			})
+			}
+			if uploadedBy != "" {
+				resp["uploaded_by"] = uploadedBy
+			}
+			writeJSON(w, http.StatusAccepted, resp)
 		}
 
 		if !cfg.DedupByImageDigest || len(r.URL.Query()["image"]) == 0 {
@@ -2498,4 +2600,50 @@ func noticeFilename(target string) string {
 		return "NOTICE.txt"
 	}
 	return "NOTICE-" + clean + ".txt"
+}
+
+// evidenceStore is the slice of ClickHouse client needed by POST /api/v1/sboms/{id}/evidence.
+type evidenceStore interface {
+	sbomTargetFinder
+	ApplyReachabilityEvidence(ctx context.Context, sbomID, tool, ref string, reportFindings []evidence.FindingEvidence) (*dto.ReachabilitySummary, error)
+}
+
+// evidenceHandler implements POST /api/v1/sboms/{id}/evidence (#535, #456).
+func evidenceHandler(cfg *config.Config, store evidenceStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !cfg.AuthEnabled {
+			log.Printf("AUTH: rejected evidence ingest from %s -- AUTH_ENABLED=false", clientIP(r))
+			writeError(w, http.StatusForbidden, "Evidence ingest requires AUTH_ENABLED=true")
+			return
+		}
+		sbomID := r.PathValue("id")
+		if !isValidUUID(sbomID) {
+			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
+			return
+		}
+		if !authorizeSBOMTarget(w, r, store, sbomID, "evidence ingest") {
+			return
+		}
+		ref := r.URL.Query().Get("ref")
+		if ref == "" {
+			ref = r.Header.Get("X-Evidence-Ref")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
+		report, err := evidence.ParseGovulncheck(r.Body)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		summary, err := store.ApplyReachabilityEvidence(r.Context(), sbomID, report.Tool, ref, report.Findings)
+		if err != nil {
+			if errors.Is(err, clickhouse.ErrSBOMNotFound) {
+				writeError(w, http.StatusNotFound, "SBOM not found")
+				return
+			}
+			log.Printf("ERROR: apply evidence for %s: %v", sanitizeLogParam(sbomID), err)
+			writeError(w, http.StatusInternalServerError, "Failed to apply evidence")
+			return
+		}
+		writeJSON(w, http.StatusOK, summary)
+	}
 }

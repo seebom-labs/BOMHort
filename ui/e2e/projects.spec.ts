@@ -30,7 +30,7 @@ test.describe('Projects', () => {
     await expect(page.getByRole('heading', { level: 1, name: project.project_name })).toBeVisible();
     await expect(page.locator('.tabs button.active')).toHaveText('Overview');
 
-    await page.locator('.tabs button', { hasText: 'Versions' }).click();
+    await page.locator('.tabs button', { hasText: 'Documents' }).click();
     await expect(page.locator('cdk-virtual-scroll-viewport .row')).toHaveCount(project.sbom_count);
 
     await page.locator('.tabs button', { hasText: 'Vulnerabilities' }).click();
@@ -40,7 +40,7 @@ test.describe('Projects', () => {
     await expect(page.getByPlaceholder('Filter components by name or PURL…')).toBeVisible();
     await expect(page.locator('.pkg-row').first()).toBeVisible();
 
-    await page.locator('.tabs button', { hasText: 'Versions' }).click();
+    await page.locator('.tabs button', { hasText: 'Documents' }).click();
     await page.locator('cdk-virtual-scroll-viewport .row-link').first().click();
     await expect(page).toHaveURL(/\/sboms\/[0-9a-f-]{36}$/);
   });

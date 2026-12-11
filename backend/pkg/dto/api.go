@@ -61,14 +61,16 @@ type SBOMListItem struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	DocumentVersion  string `json:"document_version,omitempty"`
+	PackageCount     uint64 `json:"package_count"`
+	VulnCount        uint64 `json:"vuln_count"`
+	CryptoInspected  bool   `json:"crypto_inspected"`
+	CryptoAssetCount uint64 `json:"crypto_asset_count"`
+	IngestedAt       string `json:"ingested_at"`
+	SourceRepo       string `json:"source_repo,omitempty"`
+	SourceRef        string `json:"source_ref,omitempty"`
+	ImageRef         string `json:"image_ref,omitempty"`
+	ImageDigest      string `json:"image_digest,omitempty"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
@@ -78,6 +80,8 @@ type SBOMListItem struct {
 	Namespace string `json:"namespace,omitempty"`
 	Project   string `json:"project,omitempty"`
 	Origin    string `json:"origin,omitempty"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	UploadedBy string `json:"uploaded_by,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).
 	QualityScore uint8 `json:"quality_score"`
 	// QualityFlags lists reasons for quality deductions (#537).
@@ -371,10 +375,12 @@ type SBOMDetail struct {
 	Namespace       string `json:"namespace,omitempty"`
 	Project         string `json:"project,omitempty"`
 	Origin          string `json:"origin,omitempty"`
-	CriticalVulns   uint64 `json:"critical_vulns"`
-	HighVulns       uint64 `json:"high_vulns"`
-	MediumVulns     uint64 `json:"medium_vulns"`
-	LowVulns        uint64 `json:"low_vulns"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	UploadedBy    string `json:"uploaded_by,omitempty"`
+	CriticalVulns uint64 `json:"critical_vulns"`
+	HighVulns     uint64 `json:"high_vulns"`
+	MediumVulns   uint64 `json:"medium_vulns"`
+	LowVulns      uint64 `json:"low_vulns"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).

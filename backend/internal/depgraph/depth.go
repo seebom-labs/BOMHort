@@ -82,6 +82,7 @@ func classifyRelationship(relType string) edgeDirection {
 	key := strings.ToLower(strings.ReplaceAll(relType, "_", ""))
 	switch key {
 	case "dependson",
+		"provides",
 		"contains",
 		"hasprerequisite", "prerequisite",
 		"staticlink", "dynamiclink",

@@ -95,6 +95,48 @@ func (c *Client) AdvisoryRecordVersions(ctx context.Context, source string) (map
 	return out, nil
 }
 
+// LookupAdvisoryRecordsByIDs returns the latest non-tombstoned rows of source
+// matching ids, keyed by record ID.
+func (c *Client) LookupAdvisoryRecordsByIDs(ctx context.Context, source string, ids []string) (map[string]advisory.Row, error) {
+	out := make(map[string]advisory.Row)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	for i := 0; i < len(ids); i += advisoryLookupChunk {
+		chunk := ids[i:min(i+advisoryLookupChunk, len(ids))]
+		rows, err := c.Conn.Query(ctx, `
+			SELECT id, argMax(modified, synced_at) AS mod, argMax(record_json, synced_at) AS raw
+			FROM advisory_records
+			WHERE source = ? AND id IN (?)
+			GROUP BY id
+			HAVING raw != ''
+		`, source, chunk)
+		if err != nil {
+			return nil, fmt.Errorf("failed to query advisory records by id: %w", err)
+		}
+		for rows.Next() {
+			var id, raw string
+			var mod time.Time
+			if err := rows.Scan(&id, &mod, &raw); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("failed to scan advisory record by id: %w", err)
+			}
+			out[id] = advisory.Row{
+				Source:     source,
+				ID:         id,
+				Modified:   mod.UTC(),
+				RecordJSON: raw,
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read advisory records by id: %w", err)
+		}
+	}
+	return out, nil
+}
+
 // advisoryComponents decodes vulnerabilities.component_location. A value
 // that does not decode is dropped: it is display context, not the finding.
 func advisoryComponents(raw string) []dto.AdvisoryComponent {
