@@ -544,7 +544,7 @@ func main() {
 		switch r.URL.Query().Get("format") {
 		case "":
 		case vexFormatOpenVEX:
-			serveOpenVEX(w, "sbom-"+sbomID, "SBOM not found", func() (*clickhouse.VEXExport, bool, error) {
+			serveOpenVEX(w, r, "sbom-"+sbomID, "SBOM not found", func() (*clickhouse.VEXExport, bool, error) {
 				return chClient.QuerySBOMVEXExport(r.Context(), sbomID)
 			})
 			return
@@ -863,7 +863,7 @@ func main() {
 			writeError(w, http.StatusBadRequest, "format must be openvex")
 			return
 		}
-		serveOpenVEX(w, "project-"+safeFileName(name), "Project not found", func() (*clickhouse.VEXExport, bool, error) {
+		serveOpenVEX(w, r, "project-"+safeFileName(name), "Project not found", func() (*clickhouse.VEXExport, bool, error) {
 			return chClient.QueryProjectVEXExport(r.Context(), name)
 		})
 	})
@@ -1439,11 +1439,11 @@ const vexFormatOpenVEX = "openvex"
 
 // serveOpenVEX writes the decisions load returns as one OpenVEX document,
 // offered for download as <name>.openvex.json, or 404 with notFound when the
-// SBOM or project does not exist.
-func serveOpenVEX(w http.ResponseWriter, name, notFound string, load func() (*clickhouse.VEXExport, bool, error)) {
+// SBOM or project does not exist. Failures are logged with r's request ID.
+func serveOpenVEX(w http.ResponseWriter, r *http.Request, name, notFound string, load func() (*clickhouse.VEXExport, bool, error)) {
 	export, found, err := load()
 	if err != nil {
-		log.Printf("ERROR: vex export %s: %v", sanitizeLogParam(name), err)
+		logRequestErrorf(r, "ERROR: vex export %s: %v", sanitizeLogParam(name), err)
 		writeError(w, http.StatusInternalServerError, "Failed to export VEX")
 		return
 	}
@@ -1453,7 +1453,7 @@ func serveOpenVEX(w http.ResponseWriter, name, notFound string, load func() (*cl
 	}
 	doc, err := vex.Export(export.Statements, export.Issued)
 	if err != nil {
-		log.Printf("ERROR: vex export %s: %v", sanitizeLogParam(name), err)
+		logRequestErrorf(r, "ERROR: vex export %s: %v", sanitizeLogParam(name), err)
 		writeError(w, http.StatusInternalServerError, "Failed to export VEX")
 		return
 	}
