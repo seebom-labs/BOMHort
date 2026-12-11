@@ -19,6 +19,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/cyclonedx"
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
+	"github.com/seebom-labs/bomhort/backend/internal/integrity"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/sbomname"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -225,6 +226,7 @@ func convertDocument(doc *sbom.Document, sourceFile, sha256Hash string) (*ParseR
 		versions []string
 		purls    []string
 		licenses []string
+		hashes   []string
 	)
 
 	for i, node := range doc.NodeList.GetNodes() {
@@ -249,6 +251,7 @@ func convertDocument(doc *sbom.Document, sourceFile, sha256Hash string) (*ParseR
 		// Extract license: prefer declared licenses, fall back to concluded.
 		lic := extractNodeLicense(node)
 		licenses = append(licenses, lic)
+		hashes = append(hashes, strongestNodeHash(node))
 	}
 
 	// Build relationship arrays from edges.
@@ -293,6 +296,7 @@ func convertDocument(doc *sbom.Document, sourceFile, sha256Hash string) (*ParseR
 		PackageVersions:  versions,
 		PackagePURLs:     purls,
 		PackageLicenses:  licenses,
+		PackageHashes:    hashes,
 		RelSourceIndices: relSources,
 		RelTargetIndices: relTargets,
 		RelTypes:         relTypes,
@@ -381,4 +385,12 @@ func detectFormat(doc *sbom.Document) string {
 	}
 
 	return "Unknown"
+}
+
+func strongestNodeHash(node *sbom.Node) string {
+	hashes := make([]integrity.Hash, 0, len(node.GetHashes()))
+	for algo, value := range node.GetHashes() {
+		hashes = append(hashes, integrity.Hash{Algorithm: sbom.HashAlgorithm(algo).String(), Value: value})
+	}
+	return integrity.Strongest(hashes)
 }
