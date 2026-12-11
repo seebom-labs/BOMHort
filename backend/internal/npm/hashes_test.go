@@ -17,6 +17,8 @@ func TestRegistryHashes(t *testing.T) {
 		case "/lodash/4.17.21":
 			// sha512 of "x" would not matter; the SRI value is base64 of bytes 0x01 0x02 0xff.
 			_, _ = w.Write([]byte(`{"license":"MIT","dist":{"integrity":"sha512-AQL/","shasum":"ABCDEF"}}`))
+		case "/badsri/1.0.0":
+			_, _ = w.Write([]byte(`{"dist":{"integrity":"sha512-!!! nodash sha256-AQ=="}}`))
 		case "/nodist/1.0.0":
 			_, _ = w.Write([]byte(`{"license":"MIT"}`))
 		case "/flaky/1.0.0":
@@ -38,6 +40,14 @@ func TestRegistryHashes(t *testing.T) {
 		want := []string{"sha512:0102ff", "sha1:abcdef"}
 		if !handled || !definite || !reflect.DeepEqual(got, want) {
 			t.Errorf("got (%v, %v, %v), want (%v, true, true)", got, handled, definite, want)
+		}
+	})
+
+	t.Run("skips malformed SRI entries", func(t *testing.T) {
+		r := NewResolverWithRegistry(srv.URL)
+		got, _, definite := r.RegistryHashes(ctx, "pkg:npm/badsri@1.0.0")
+		if !definite || !reflect.DeepEqual(got, []string{"sha256:01"}) {
+			t.Errorf("got (%v, %v), want ([sha256:01], true)", got, definite)
 		}
 	})
 

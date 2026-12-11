@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	json "github.com/goccy/go-json"
@@ -42,6 +43,8 @@ type Resolver struct {
 	httpClient *http.Client
 	license.ResolverCache
 	limiter *ratelimit.TokenBucket
+	// hashes caches registry tarball hashes per "name@version" (#516).
+	hashes sync.Map
 }
 
 // NewResolver creates a resolver against the public npm registry.
