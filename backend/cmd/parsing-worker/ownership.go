@@ -1,6 +1,11 @@
 package main
 
 import (
+	"log"
+	"regexp"
+	"strings"
+
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -54,6 +59,66 @@ func ownershipOf(job models.IngestionJob) ownership {
 		origin:       job.Origin,
 		uploadedBy:   job.UploadedBy,
 	}
+}
+
+var (
+	uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+	recognizedWorkloadKinds = map[string]string{
+		"deployment":            "Deployment",
+		"daemonset":             "DaemonSet",
+		"statefulset":           "StatefulSet",
+		"job":                   "Job",
+		"cronjob":               "CronJob",
+		"pod":                   "Pod",
+		"replicaset":            "ReplicaSet",
+		"replicationcontroller": "ReplicationController",
+		"rollout":               "Rollout",
+	}
+)
+
+// withProducerIdentifiers fills empty cluster/namespace/project and workload
+// identity dimensions from document-extracted producer identifiers (#461).
+// Explicit job/config values always win; conflicts are logged at warning level.
+func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
+	if len(ids) == 0 {
+		return o
+	}
+	o.cluster = mergeOwnershipDim("k8s_cluster", "cluster", o.cluster, ids["k8s_cluster"])
+	o.namespace = mergeOwnershipDim("k8s_namespace", "namespace", o.namespace, ids["k8s_namespace"])
+	if kind := recognizedWorkloadKinds[strings.ToLower(strings.TrimSpace(ids["k8s_workload_kind"]))]; kind != "" {
+		o.workloadKind = mergeOwnershipDim("k8s_workload_kind", "workload_kind", o.workloadKind, kind)
+	}
+	o.workloadName = mergeOwnershipDim("k8s_workload_name", "workload_name", o.workloadName, ids["k8s_workload_name"])
+	if uid := strings.TrimSpace(ids["k8s_workload_uid"]); uuidPattern.MatchString(uid) {
+		o.workloadUID = mergeOwnershipDim("k8s_workload_uid", "workload_uid", o.workloadUID, uid)
+	}
+	if o.project == "" && o.workloadName != "" {
+		o.project = o.workloadName
+	}
+	return o
+}
+
+func mergeOwnershipDim(srcKey, dimName, explicit, extracted string) string {
+	if extracted == "" {
+		return explicit
+	}
+	// Reject values with control characters or exceeding 200 bytes so
+	// document-derived dimensions match api-gateway detail/filter limits.
+	if len(extracted) > 200 {
+		return explicit
+	}
+	if clean := sanitize.LogParamLimit(extracted, 200); clean == "" || clean != extracted {
+		return explicit
+	}
+	if explicit == "" {
+		return extracted
+	}
+	if explicit != extracted {
+		log.Printf("  WARNING: provenance %s=%q conflicts with explicit %s=%q (explicit wins)",
+			srcKey, sanitize.LogParamLimit(extracted, 0), dimName, sanitize.LogParamLimit(explicit, 0))
+	}
+	return explicit
 }
 
 func (o ownership) applySBOM(m *models.SBOM) {
