@@ -72,26 +72,32 @@ func (c *Client) QueryTEAProducts(ctx context.Context, page, pageSize uint64) ([
 		return nil, 0, fmt.Errorf("counting tea products: %w", err)
 	}
 
+	// Product metadata feeds ComponentUUID, so it must be deterministic: take
+	// parent and root_purl from the project's latest release with the same
+	// latestKey ordering as every other project view (#494). any() returns an
+	// arbitrary row and ClickHouse merges may change it between requests.
+	latestKeyExpr := fmt.Sprintf(latestKey, "p")
 	query := fmt.Sprintf(`
 		SELECT
 			project_name,
-			any(parent),
-			any(root_purl),
+			argMax(parent, %[1]s) AS parent,
+			argMax(root_purl, %[1]s) AS root_purl,
 			count() AS sbom_count,
 			max(ingested_at) AS latest_time
 		FROM (
 			SELECT
 				s.parent AS parent,
 				s.root_purl AS root_purl,
+				s.document_version AS document_version,
 				s.ingested_at AS ingested_at,
-				%s AS project_name
+				%[2]s AS project_name
 			FROM (SELECT * FROM sboms FINAL) AS s
-		)
+		) AS p
 		WHERE project_name != ''
 		GROUP BY project_name
 		ORDER BY project_name ASC
 		LIMIT ? OFFSET ?
-	`, projectKeyExpr)
+	`, latestKeyExpr, projectKeyExpr)
 
 	rows, err := c.Conn.Query(ctx, query, pageSize, offset)
 	if err != nil {
@@ -125,25 +131,29 @@ func (c *Client) QueryTEAProducts(ctx context.Context, page, pageSize uint64) ([
 
 // QueryTEAProductByName retrieves product summary for a specific project name (#534).
 func (c *Client) QueryTEAProductByName(ctx context.Context, projectName string) (*TEAProductSummary, error) {
+	// Same deterministic aggregation as QueryTEAProducts: metadata comes from
+	// the latest release, never an arbitrary any() row.
+	latestKeyExpr := fmt.Sprintf(latestKey, "p")
 	query := fmt.Sprintf(`
 		SELECT
 			project_name,
-			any(parent),
-			any(root_purl),
+			argMax(parent, %[1]s) AS parent,
+			argMax(root_purl, %[1]s) AS root_purl,
 			count() AS sbom_count,
 			max(ingested_at) AS latest_time
 		FROM (
 			SELECT
 				s.parent AS parent,
 				s.root_purl AS root_purl,
+				s.document_version AS document_version,
 				s.ingested_at AS ingested_at,
-				%s AS project_name
+				%[2]s AS project_name
 			FROM (SELECT * FROM sboms FINAL) AS s
-		)
+		) AS p
 		WHERE project_name = ?
 		GROUP BY project_name
 		LIMIT 1
-	`, projectKeyExpr)
+	`, latestKeyExpr, projectKeyExpr)
 
 	var sum TEAProductSummary
 	var latestTime time.Time
