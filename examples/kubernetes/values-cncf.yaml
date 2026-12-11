@@ -133,6 +133,7 @@ parsingWorker:
   skipNuGetResolve: false
   skipDepsDevResolve: false
   skipPackagistResolve: false
+  skipMavenResolve: false
   skipPyPIResolve: false
   resources:
     requests: { cpu: 250m, memory: 512Mi }

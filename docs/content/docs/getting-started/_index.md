@@ -104,6 +104,7 @@ cp .env.example .env
 | `SKIP_NUGET_RESOLVE` | `false` | Skip NuGet license resolution |
 | `SKIP_DEPSDEV_RESOLVE` | `false` | Skip deps.dev fallback license resolution |
 | `SKIP_PACKAGIST_RESOLVE` | `false` | Skip Packagist (Composer) license resolution |
+| `SKIP_MAVEN_RESOLVE` | `false` | Skip Maven parent-POM license resolution |
 | `SKIP_PYPI_RESOLVE` | `false` | Skip PyPI license resolution |
 | `CLICKHOUSE_MAX_EXECUTION_TIME` | `30` | API gateway only: seconds one ClickHouse query may run (`0` = unset). See [Deployment → Query limits](/docs/deployment/#query-limits) |
 | `CLICKHOUSE_MAX_MEMORY_USAGE` | `0` | API gateway only: bytes one ClickHouse query may allocate (`0` = unset; Helm default 512 MiB) |

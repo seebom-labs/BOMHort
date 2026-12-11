@@ -464,6 +464,7 @@ parsingWorker:
   skipNuGetResolve: false   # Skip NuGet license resolution for unknown NuGet licenses
   skipDepsDevResolve: false # Skip deps.dev license resolution for unknown package licenses
   skipPackagistResolve: false # Skip Packagist license resolution for unknown Composer licenses
+  skipMavenResolve: false   # Skip Maven parent-POM license resolution for unknown Java licenses
   skipPyPIResolve: false    # Skip PyPI license resolution for unknown Python licenses
   skipClearlyDefinedResolve: false # Skip ClearlyDefined license resolution and discrepancy check
   # Max size of any SBOM/VEX document the worker reads, in MB (MAX_DOCUMENT_SIZE_MB);

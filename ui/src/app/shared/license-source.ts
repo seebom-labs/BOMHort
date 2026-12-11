@@ -12,6 +12,7 @@ const ORIGIN_LABELS: Record<string, string> = {
   nuget: 'NuGet registry',
   depsdev: 'deps.dev',
   packagist: 'Packagist',
+  maven: 'Maven Central (parent POM)',
   pypi: 'PyPI',
   clearlydefined: 'ClearlyDefined',
 };

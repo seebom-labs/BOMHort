@@ -38,7 +38,7 @@ insert, so the stored package licenses are already final
 |------|--------------|-----------------|
 | 1. Parse | Declared licenses are read from the SBOM. Broken Yarn Berry PURLs are repaired here (see [D7](#d7-repair-yarn-berry-purls)). | `declared` |
 | 2. GitHub | For unknown licenses whose PURL maps to a GitHub repository, the repository license is used. | `github` |
-| 3. Registries | Still-unknown packages are offered to the registry resolvers, **in this order**: npm → NuGet → deps.dev → Packagist → PyPI. The first resolver that returns a license wins. | `npm`, `nuget`, `depsdev`, `packagist`, `pypi` |
+| 3. Registries | Still-unknown packages are offered to the registry resolvers, **in this order**: npm → NuGet → deps.dev → Packagist → Maven → PyPI. The first resolver that returns a license wins. | `npm`, `nuget`, `depsdev`, `packagist`, `maven`, `pypi` |
 | 4. Normalize | Every license (declared or resolved) is rewritten to its SPDX form (see [D2](#d2-normalize-only-unambiguous-free-text)). If that changed it, `+normalized` is appended. | `…+normalized` |
 | 5. Explain | Every package that is *still* unknown gets the reason why (see the vocabulary below). | a reason |
 | 6. Compliance | First-party packages are excluded; everything else is categorized against the license policy. | – |
@@ -58,6 +58,7 @@ up at most once across all workers and restarts.
 | `nuget` | origin | NuGet V3 catalog entry (`licenseExpression`, well-known `licenseUrl`). |
 | `depsdev` | origin | deps.dev version batch API (Maven, PyPI, Cargo, Go, npm, NuGet). |
 | `packagist` | origin | repo.packagist.org (Composer). |
+| `maven` | origin | repo1.maven.org POM, following parent POMs for inherited licenses. |
 | `pypi` | origin | pypi.org JSON API. |
 | `clearlydefined` | origin | clearlydefined.io definitions API (Linux Foundation). |
 | `latest` | modifier | The exact version had no license (or the SBOM gave no usable version), so the newest release's license was used. |
@@ -201,9 +202,11 @@ it off, and which test pins it.
 
 ### D10. Resolver order and precedence
 
-- **Decision:** GitHub first, then npm → NuGet → deps.dev → Packagist → PyPI. The
-  first license found wins. Native registries run before deps.dev for their own
-  ecosystem. PyPI runs last, so it only sees what deps.dev could not map.
+- **Decision:** GitHub first, then npm → NuGet → deps.dev → Packagist → Maven →
+  PyPI. The first license found wins. Native registries run before deps.dev for
+  their own ecosystem. Maven follows deps.dev because deps.dev maps many Maven
+  licenses but does not walk parent POMs. PyPI runs last, so it only sees what
+  deps.dev could not map.
 - **Why:** The ecosystem's own registry is authoritative. deps.dev covers several
   ecosystems with one batch call. PyPI's free-text fields need the most
   heuristics, so they are only consulted when nothing better exists.
@@ -292,6 +295,28 @@ it off, and which test pins it.
 - **Test:** `internal/clearlydefined/resolver_test.go`, `TestLicensePipelineGolden`
   (row `clearlydefined-pkg`).
 
+### D17. Maven licenses follow the parent POM chain
+
+- **Decision:** For a `pkg:maven/` package that is still unknown after deps.dev,
+  fetch `{group path}/{artifact}/{version}/{artifact}-{version}.pom` from Maven
+  Central, then each `<parent>` POM in turn (at most 10 levels, cycles stop the
+  walk). The first POM with a `<licenses>` entry wins; its license names are
+  interpolated with `project.*`, `pom.*` and `<properties>` values, and several
+  entries are joined with `OR` because Maven lists the licenses a project may be
+  used under. A 404 on the artifact itself is `not-published`; a chain with no
+  license is `no-license-upstream`. Transient errors, cycles and oversized chains
+  are not cached.
+- **Why:** Many Java artifacts declare no license themselves and inherit it from
+  a parent POM, so deps.dev reports nothing and they used to stay
+  `no-license-upstream` although Maven Central publishes the answer.
+- **Risk:** A parent POM can describe a different project than the child (for
+  example a shared build parent that is itself licensed). The declared SBOM
+  license is never overridden (D1), and an ambiguous name is never guessed (D3).
+- **Switch:** `SKIP_MAVEN_RESOLVE=true`.
+- **Test:** `internal/maven/resolver_test.go` (parent chain, own license wins,
+  property interpolation, OR expression, missing artifact, missing parent,
+  cycle, malformed XML, caching).
+
 ## Deliberately not guessed
 
 | Input | Stays | Why |
@@ -302,14 +327,9 @@ it off, and which test pins it.
 | `GPL`, `LGPL` without a version | unapproved | -only vs -or-later, version 2 vs 3 |
 | A license URL | unknown | A URL can point anywhere and change over time |
 | The latest release's license for a missing PyPI version | unknown | Probably a private package with the same name |
-| A Maven parent POM's license | unknown | Not implemented, see below |
 
 ## Known limitations
 
-- **Maven parent POM inheritance.** Many Maven artifacts inherit their license
-  from a parent POM, and deps.dev reports no license for them
-  (`org.apache.commons:commons-pool2:2.13.1`). Resolving parent chains would need
-  a Maven-specific resolver. Such packages show `no-license-upstream`.
 - **Artifacts outside Maven Central** (for example Confluent's repository) are
   `not-published` from deps.dev's point of view.
 - **NuGet** does not report reasons yet; unresolved NuGet packages show
@@ -408,7 +428,7 @@ otherwise.
 | Setting | Effect |
 |---------|--------|
 | `SKIP_GITHUB_RESOLVE=true` | Disable step 2 |
-| `SKIP_NPM_RESOLVE`, `SKIP_NUGET_RESOLVE`, `SKIP_DEPSDEV_RESOLVE`, `SKIP_PACKAGIST_RESOLVE`, `SKIP_PYPI_RESOLVE`, `SKIP_CLEARLYDEFINED_RESOLVE` | Disable one registry resolver |
+| `SKIP_NPM_RESOLVE`, `SKIP_NUGET_RESOLVE`, `SKIP_DEPSDEV_RESOLVE`, `SKIP_PACKAGIST_RESOLVE`, `SKIP_MAVEN_RESOLVE`, `SKIP_PYPI_RESOLVE`, `SKIP_CLEARLYDEFINED_RESOLVE` | Disable one registry resolver |
 | `LICENSE_EXPRESSION_MODE` | How expressions fold ([D6](#d6-expressions-fold-into-one-category)) |
 
 Resolution happens at ingest. After changing settings or upgrading, re-process
@@ -461,6 +481,6 @@ ALTER TABLE registry_license_cache DELETE WHERE registry = 'depsdev' AND positio
 | `cmd/parsing-worker/docs_sync_test.go` | This page's vocabulary, resolver order, normalization and worked-example tables match the code |
 | `cmd/parsing-worker/first_party_test.go` | First-party detection ([D8](#d8-first-party-code-is-not-a-dependency)) |
 | `internal/license/normalize_test.go`, `expression_test.go` | Normalization, deprecated IDs, expression folding |
-| `internal/{npm,nuget,depsdev,packagist,pypi}/*_test.go` | Each registry's parsing, version fallback and negative reasons (recorded HTTP responses) |
+| `internal/{npm,nuget,depsdev,packagist,maven,pypi}/*_test.go` | Each registry's parsing, version fallback and negative reasons (recorded HTTP responses) |
 | `internal/github/purl_test.go` | PURL → repository mapping |
 | `internal/github/ratelimit_test.go`, `internal/clickhouse/queue_defer_integration_test.go` | Rate limit → `ErrRateLimited` without sleep or cache; deferred job invisible to `ClaimJobs` until `retry_after` ([D15](#d15-a-github-rate-limit-defers-the-job-nothing-is-guessed)) |

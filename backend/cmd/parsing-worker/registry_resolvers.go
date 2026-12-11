@@ -10,6 +10,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/depsdev"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/maven"
 	"github.com/seebom-labs/bomhort/backend/internal/npm"
 	"github.com/seebom-labs/bomhort/backend/internal/nuget"
 	"github.com/seebom-labs/bomhort/backend/internal/packagist"
@@ -102,6 +103,15 @@ func buildRegistryResolvers(cfg *config.Config, ghResolver *gh.Resolver) []regis
 		log.Println("Packagist license resolver enabled (repo.packagist.org)")
 	} else {
 		log.Println("Packagist license resolver disabled (SKIP_PACKAGIST_RESOLVE=true)")
+	}
+
+	// Maven follows deps.dev: deps.dev maps many Maven licenses, but it does
+	// not walk parent POMs, where a lot of Java artifacts declare theirs.
+	if !cfg.SkipMavenResolve {
+		out = append(out, registryResolver{name: "maven", resolver: maven.NewResolver()})
+		log.Println("Maven license resolver enabled (repo1.maven.org)")
+	} else {
+		log.Println("Maven license resolver disabled (SKIP_MAVEN_RESOLVE=true)")
 	}
 
 	// PyPI runs after deps.dev: it only sees what deps.dev could not map.

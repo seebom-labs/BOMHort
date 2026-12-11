@@ -47,6 +47,7 @@ data:
   SKIP_NUGET_RESOLVE: {{ .Values.parsingWorker.skipNuGetResolve | default false | quote }}
   SKIP_DEPSDEV_RESOLVE: {{ .Values.parsingWorker.skipDepsDevResolve | default false | quote }}
   SKIP_PACKAGIST_RESOLVE: {{ .Values.parsingWorker.skipPackagistResolve | default false | quote }}
+  SKIP_MAVEN_RESOLVE: {{ .Values.parsingWorker.skipMavenResolve | default false | quote }}
   SKIP_PYPI_RESOLVE: {{ .Values.parsingWorker.skipPyPIResolve | default false | quote }}
   SKIP_CLEARLYDEFINED_RESOLVE: {{ .Values.parsingWorker.skipClearlyDefinedResolve | default false | quote }}
   MAX_DOCUMENT_SIZE_MB: {{ ternary 50 .Values.parsingWorker.maxDocumentSizeMB (kindIs "invalid" .Values.parsingWorker.maxDocumentSizeMB) | quote }}
