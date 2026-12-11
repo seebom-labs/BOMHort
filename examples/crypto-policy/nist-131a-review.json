@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "id": "review-rsa-parameter-under-2048",
+      "asset_type": "algorithm",
+      "name": "RSA",
+      "parameter_set_below": 2048,
+      "action": "warning"
+    }
+  ],
+  "exceptions": []
+}

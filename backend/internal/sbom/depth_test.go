@@ -82,6 +82,22 @@ func TestParse_CycloneDXDepthsFromMetadataComponent(t *testing.T) {
 	}
 }
 
+func TestParse_OrdinaryCycloneDXProvidesDepths(t *testing.T) {
+	raw := `{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"metadata":{"component":{"type":"application","bom-ref":"root","name":"app"}},
+		"components":[{"type":"library","bom-ref":"provider","name":"provider"},
+			{"type":"library","bom-ref":"provided","name":"provided"}],
+		"dependencies":[{"ref":"root","provides":["provider"]},{"ref":"provider","provides":["provided"]}]}`
+	result, err := Parse(strings.NewReader(raw), "app.cdx.json", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Packages.RelTypes, []string{"PROVIDES"}) ||
+		!reflect.DeepEqual(result.Packages.PackageDepths, []uint16{1, 2}) {
+		t.Fatalf("relationships/depths = %v/%v", result.Packages.RelTypes, result.Packages.PackageDepths)
+	}
+}
+
 func TestParse_NoGraphLeavesDepthsUnknown(t *testing.T) {
 	cdxJSON := `{
 		"bomFormat": "CycloneDX",
@@ -100,5 +116,137 @@ func TestParse_NoGraphLeavesDepthsUnknown(t *testing.T) {
 		if d != depgraph.Unknown {
 			t.Fatalf("package %d: depth %d, want Unknown (no graph)", i, d)
 		}
+	}
+}
+
+func TestParse_CryptoGraphDepths(t *testing.T) {
+	tests := []struct {
+		name, metadata, components, dependencies string
+		want                                     []uint16
+		sources, targets                         []uint32
+	}{
+		{
+			name:     "shortest paths through crypto and software",
+			metadata: `"component":{"type":"application","bom-ref":"root","name":"app"}`,
+			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+					{"type":"library","bom-ref":"lib","name":"lib","purl":"pkg:generic/lib@1"},
+					{"type":"library","bom-ref":"nested","name":"nested","purl":"pkg:generic/nested@1"},
+					{"type":"library","bom-ref":"direct","name":"direct"},
+					{"type":"library","bom-ref":"tail","name":"tail"},
+					{"type":"library","bom-ref":"orphan","name":"orphan"}`,
+			dependencies: `{"ref":"root","dependsOn":["crypto","direct","missing"]},
+					{"ref":"crypto","dependsOn":["lib"]},{"ref":"lib","dependsOn":["nested","tail","crypto"]},
+					{"ref":"direct","dependsOn":["nested"]}`,
+			want: []uint16{2, 2, 1, 3, depgraph.Unknown}, sources: []uint32{0, 0, 2}, targets: []uint32{1, 3, 1},
+		},
+		{
+			name:     "explicit root repeated in components",
+			metadata: `"component":{"type":"application","bom-ref":"root","name":"app"}`,
+			components: `{"type":"application","bom-ref":"root","name":"app"},
+					{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+					{"type":"library","bom-ref":"lib","name":"lib"}`,
+			dependencies: `{"ref":"root","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]}`,
+			want:         []uint16{0, 2},
+		},
+		{
+			name:     "explicit root without a dependency entry infers the declared software graph",
+			metadata: `"component":{"type":"application","bom-ref":"root","name":"app"}`,
+			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+					{"type":"library","bom-ref":"lib","name":"lib"},{"type":"library","bom-ref":"nested","name":"nested"}`,
+			dependencies: `{"ref":"lib","dependsOn":["nested"]}`,
+			want:         []uint16{0, 1}, sources: []uint32{0}, targets: []uint32{1},
+		},
+		{
+			name: "missing root uses full graph fallback",
+			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+					{"type":"library","bom-ref":"lib","name":"lib"},{"type":"library","bom-ref":"nested","name":"nested"}`,
+			dependencies: `{"ref":"crypto","dependsOn":["lib"]},{"ref":"lib","dependsOn":["nested"]}`,
+			want:         []uint16{1, 2}, sources: []uint32{0}, targets: []uint32{1},
+		},
+		{
+			name: "missing root with ambiguous graph",
+			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+					{"type":"library","bom-ref":"lib","name":"lib"},{"type":"library","bom-ref":"other","name":"other"}`,
+			dependencies: `{"ref":"crypto","dependsOn":["lib"]},{"ref":"other","dependsOn":["lib"]}`,
+			want:         []uint16{depgraph.Unknown, depgraph.Unknown}, sources: []uint32{1}, targets: []uint32{0},
+		},
+		{
+			name:         "nested crypto under metadata root",
+			metadata:     `"component":{"type":"application","bom-ref":"root","name":"app","components":[{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"},"components":[{"type":"library","bom-ref":"lib","name":"lib"}]}]}`,
+			dependencies: `{"ref":"root","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]}`,
+			want:         []uint16{2},
+		},
+		{
+			name: "missing graph",
+			components: `{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+					{"type":"library","bom-ref":"lib","name":"lib"}`,
+			want: []uint16{depgraph.Unknown},
+		},
+		{
+			name:         "no crypto preserves inferred root behavior",
+			metadata:     `"component":{"type":"application","bom-ref":"root","name":"app"}`,
+			components:   `{"type":"library","bom-ref":"lib","name":"lib"},{"type":"library","bom-ref":"nested","name":"nested"}`,
+			dependencies: `{"ref":"lib","dependsOn":["nested"]}`,
+			want:         []uint16{0, 1}, sources: []uint32{0}, targets: []uint32{1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{` + tt.metadata +
+				`},"components":[` + tt.components + `],"dependencies":[` + tt.dependencies + `]}`
+			result, err := Parse(strings.NewReader(raw), "app.json", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := result.Packages
+			if !reflect.DeepEqual(p.PackageDepths, tt.want) {
+				t.Errorf("depths = %v, want %v", p.PackageDepths, tt.want)
+			}
+			if !reflect.DeepEqual(p.RelSourceIndices, tt.sources) || !reflect.DeepEqual(p.RelTargetIndices, tt.targets) {
+				t.Errorf("relationships = %v -> %v, want %v -> %v", p.RelSourceIndices, p.RelTargetIndices, tt.sources, tt.targets)
+			}
+		})
+	}
+}
+
+func TestParse_CryptoDepthThroughNestedServices(t *testing.T) {
+	raw := `{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"metadata":{"component":{"type":"application","bom-ref":"root","name":"app"}},
+		"components":[{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+			{"type":"library","bom-ref":"lib","name":"lib"},
+			{"type":"library","bom-ref":"nested","name":"nested"},
+			{"type":"library","bom-ref":"unreachable","name":"unreachable"}],
+		"services":[{"bom-ref":"service","services":[{"bom-ref":"nested-service"}]}],
+		"dependencies":[{"ref":"root","dependsOn":["service","undeclared"]},
+			{"ref":"service","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]},
+			{"ref":"lib","dependsOn":["nested"]},{"ref":"nested-service","dependsOn":["nested"]},
+			{"ref":"undeclared","dependsOn":["unreachable"]}]}`
+	result, err := Parse(strings.NewReader(raw), "app.json", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := result.Packages
+	if want := []uint16{3, 4, depgraph.Unknown}; !reflect.DeepEqual(p.PackageDepths, want) {
+		t.Errorf("depths = %v, want %v", p.PackageDepths, want)
+	}
+	if !reflect.DeepEqual(p.RelSourceIndices, []uint32{0}) || !reflect.DeepEqual(p.RelTargetIndices, []uint32{1}) || len(p.DirectIndices) != 0 {
+		t.Errorf("software relationships = %v -> %v, direct = %v", p.RelSourceIndices, p.RelTargetIndices, p.DirectIndices)
+	}
+}
+
+func TestParse_CryptoDepthThroughNestedServicePath(t *testing.T) {
+	raw := `{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"metadata":{"component":{"type":"application","bom-ref":"root","name":"app"}},
+		"services":[{"bom-ref":"parent","services":[{"bom-ref":"child"}]}],
+		"components":[{"type":"cryptographic-asset","bom-ref":"crypto","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},
+			{"type":"library","bom-ref":"lib","name":"lib"}],
+		"dependencies":[{"ref":"root","dependsOn":["parent"]},{"ref":"parent","dependsOn":["child"]},
+			{"ref":"child","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]}]}`
+	result, err := Parse(strings.NewReader(raw), "app.json", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uint16{4}; !reflect.DeepEqual(result.Packages.PackageDepths, want) {
+		t.Fatalf("depths = %v, want %v", result.Packages.PackageDepths, want)
 	}
 }

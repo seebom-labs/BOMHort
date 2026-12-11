@@ -132,8 +132,22 @@ func TestExtractGitHubRepo(t *testing.T) {
 		{
 			name:      "go.yaml.in/yaml/v4 (well-known with version suffix)",
 			purl:      "pkg:golang/go.yaml.in/yaml/v4@v4.0.0-rc.4",
-			wantOwner: "go-yaml",
-			wantRepo:  "yaml",
+			wantOwner: "yaml",
+			wantRepo:  "go-yaml",
+			wantOK:    true,
+		},
+		{
+			name:      "go.yaml.in/yaml/v3 (not the archived go-yaml/yaml)",
+			purl:      "pkg:golang/go.yaml.in/yaml/v3@v3.0.4",
+			wantOwner: "yaml",
+			wantRepo:  "go-yaml",
+			wantOK:    true,
+		},
+		{
+			name:      "go.yaml.in/yaml/v2",
+			purl:      "pkg:golang/go.yaml.in/yaml/v2@v2.4.2",
+			wantOwner: "yaml",
+			wantRepo:  "go-yaml",
 			wantOK:    true,
 		},
 		{
