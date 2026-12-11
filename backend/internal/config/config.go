@@ -134,6 +134,7 @@ type Config struct {
 	SkipDepsDevResolve        bool     // Skip deps.dev license resolution for unknown licenses
 	SkipPackagistResolve      bool     // Skip Packagist (Composer) license resolution for unknown licenses
 	SkipPyPIResolve           bool     // Skip PyPI license resolution for unknown licenses
+	SkipIntegrityCheck        bool     // Skip comparing SBOM package hashes with registry hashes (#516)
 	SkipClearlyDefinedResolve bool     // Skip ClearlyDefined license resolution and discrepancy check
 	PrivatePackagePrefixes    []string // PURL or scope prefixes for internal/private packages (never queried externally)
 	SBOMLimit                 int      // Max number of SBOMs to enqueue (0 = unlimited)
@@ -303,6 +304,7 @@ func Load() (*Config, error) {
 		SkipDepsDevResolve:         getEnvBool("SKIP_DEPSDEV_RESOLVE", false),
 		SkipPackagistResolve:       getEnvBool("SKIP_PACKAGIST_RESOLVE", false),
 		SkipPyPIResolve:            getEnvBool("SKIP_PYPI_RESOLVE", false),
+		SkipIntegrityCheck:         getEnvBool("SKIP_INTEGRITY_CHECK", false),
 		SkipClearlyDefinedResolve:  getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),
 		PrivatePackagePrefixes:     parseCSV(getEnv("PRIVATE_PACKAGE_PREFIXES", "")),
 		SBOMLimit:                  getEnvInt("SBOM_LIMIT", 0),

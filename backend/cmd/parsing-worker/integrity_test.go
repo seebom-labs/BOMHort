@@ -77,3 +77,9 @@ func TestCheckPackageIntegrity_ShortHashColumnReadsAsNoHash(t *testing.T) {
 		t.Errorf("got %v, want [unverifiable]", got)
 	}
 }
+
+func TestCountStatus(t *testing.T) {
+	if n := countStatus([]string{"mismatch", "verified", "mismatch"}, "mismatch"); n != 2 {
+		t.Errorf("countStatus = %d, want 2", n)
+	}
+}

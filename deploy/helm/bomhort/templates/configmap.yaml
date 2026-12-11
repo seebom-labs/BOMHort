@@ -48,6 +48,7 @@ data:
   SKIP_DEPSDEV_RESOLVE: {{ .Values.parsingWorker.skipDepsDevResolve | default false | quote }}
   SKIP_PACKAGIST_RESOLVE: {{ .Values.parsingWorker.skipPackagistResolve | default false | quote }}
   SKIP_PYPI_RESOLVE: {{ .Values.parsingWorker.skipPyPIResolve | default false | quote }}
+  SKIP_INTEGRITY_CHECK: {{ .Values.parsingWorker.skipIntegrityCheck | default false | quote }}
   SKIP_CLEARLYDEFINED_RESOLVE: {{ .Values.parsingWorker.skipClearlyDefinedResolve | default false | quote }}
   PRIVATE_PACKAGE_PREFIXES: {{ .Values.parsingWorker.privatePackagePrefixes | default "" | quote }}
   SBOM_LIMIT: {{ .Values.ingestionWatcher.sbomLimit | quote }}

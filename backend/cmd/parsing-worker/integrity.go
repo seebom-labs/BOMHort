@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"slices"
 
 	"github.com/seebom-labs/bomhort/backend/internal/clearlydefined"
@@ -65,4 +66,20 @@ func at(values []string, i int) string {
 		return values[i]
 	}
 	return ""
+}
+
+func logIntegritySummary(statuses []string) {
+	if n := countStatus(statuses, integrity.Mismatch); n > 0 {
+		log.Printf("  ⚠️  %d packages do not match the hash their registry publishes", n)
+	}
+}
+
+func countStatus(statuses []string, status integrity.Status) int {
+	n := 0
+	for _, s := range statuses {
+		if s == string(status) {
+			n++
+		}
+	}
+	return n
 }
