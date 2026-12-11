@@ -364,6 +364,7 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		cryptoRefs          []string
 		needsCryptoAnalysis bool
 	)
+	fileRefs := make(map[string]bool)
 
 	var addComponent func(CDXComponent)
 	addComponent = func(comp CDXComponent) {
@@ -376,6 +377,9 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 			// image as a component of type "file"; as packages they would have no
 			// PURL and an unknown license (#662). Edges to them are dropped below
 			// because their bom-ref never gets an index.
+			if comp.BomRef != "" {
+				fileRefs[comp.BomRef] = true
+			}
 		case "cryptographic-asset":
 			cryptoRefs = append(cryptoRefs, comp.BomRef)
 		default:
@@ -556,7 +560,10 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 		for _, dep := range doc.Dependencies {
 			src, ok := fullRefs[dep.Ref]
 			if !ok {
-				unresolvedSource = true
+				// A skipped file is declared, so it does not block root inference.
+				if !fileRefs[dep.Ref] {
+					unresolvedSource = true
+				}
 				continue
 			}
 			for _, relationship := range []struct {
