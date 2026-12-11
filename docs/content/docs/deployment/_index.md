@@ -1341,7 +1341,7 @@ The data lives in `exploit_refs` (migration `033`). Findings are matched against
 
 ### CISA KEV Catalogue
 
-The `cve-refresher` CronJob also downloads the CISA Known Exploited Vulnerabilities (KEV) catalogue JSON (~1 MB) on each run and stores it in `kev_catalog` (migration `039`). When both `catalogVersion` and `dateReleased` match the latest stored snapshot, the insert is skipped.
+The `cve-refresher` CronJob also downloads the CISA Known Exploited Vulnerabilities (KEV) catalogue JSON (~2 MB, defaulting to CISA's official `cisagov/kev-data` GitHub mirror) on each run and stores it in `kev_catalog` with sync outcomes recorded in `kev_sync_status` (migration `043`). When both `catalogVersion` and `dateReleased` match the latest stored snapshot, the insert is skipped.
 
 ```yaml
 cveRefresher:

@@ -54,6 +54,7 @@ func HTTPFetcher(client *http.Client) Fetcher {
 				return nil, err
 			}
 			req.Header.Set("User-Agent", "BOMHort-cve-refresher")
+			req.Header.Set("Accept", "application/json")
 			resp, err := client.Do(req)
 			if err != nil {
 				return nil, err
@@ -148,9 +149,9 @@ type Result struct {
 
 const maxErrorRunes = 500
 
-// sanitizeSyncError removes URLs/query tokens from err and caps length so
-// mirror credentials cannot leak into kev_sync_status or /api/v1/kev/status.
-func sanitizeSyncError(err error) string {
+// SanitizeSyncError removes URLs and query tokens from err and caps length so
+// mirror credentials cannot leak into logs, kev_sync_status, or /api/v1/kev/status.
+func SanitizeSyncError(err error) string {
 	if err == nil {
 		return ""
 	}
@@ -208,7 +209,7 @@ func SyncCISA(ctx context.Context, store Store, fetch Fetcher, feedURL string, n
 			EntryCount:     prev.EntryCount,
 			LastAttemptAt:  now,
 			LastSuccessAt:  prev.LastSuccessAt,
-			LastError:      sanitizeSyncError(cause),
+			LastError:      SanitizeSyncError(cause),
 		})
 	}
 
