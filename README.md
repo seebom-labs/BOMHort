@@ -154,6 +154,12 @@ The `seebom-labs` organization hosts additional BOMHort subprojects:
 
 See all repositories: <https://github.com/seebom-labs>
 
+## Observability
+
+`api-gateway` exposes Prometheus metrics at `/metrics` on the API port (protected by auth when `AUTH_ENABLED=true`) and unauthenticated on `METRICS_PORT` for internal cluster scraping. `parsing-worker` and `ingestion-watcher` expose `/metrics` when `METRICS_PORT` is set.
+
+The Helm chart includes optional `ServiceMonitor`, `PodMonitor`, and `PrometheusRule` resources under `metrics.*` in `deploy/helm/bomhort/values.yaml`.
+
 ## Contributing
 
 We welcome contributions! See the [Contributing Guide](CONTRIBUTING.md) for how to get started.

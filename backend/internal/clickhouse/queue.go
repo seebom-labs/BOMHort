@@ -374,3 +374,22 @@ func (c *Client) KnownHashes(ctx context.Context) (map[string]struct{}, error) {
 	}
 	return known, rows.Err()
 }
+
+// QueryQueueDepth returns the count of ingestion jobs grouped by latest status.
+func (c *Client) QueryQueueDepth(ctx context.Context) (map[string]uint64, error) {
+	rows, err := c.Conn.Query(ctx, "SELECT latest_status, count() FROM ("+latestJobs("")+") GROUP BY latest_status")
+	if err != nil {
+		return nil, fmt.Errorf("failed to query queue depth: %w", err)
+	}
+	defer rows.Close()
+	counts := make(map[string]uint64)
+	for rows.Next() {
+		var status string
+		var n uint64
+		if err := rows.Scan(&status, &n); err != nil {
+			return nil, fmt.Errorf("failed to scan queue depth: %w", err)
+		}
+		counts[status] = n
+	}
+	return counts, rows.Err()
+}

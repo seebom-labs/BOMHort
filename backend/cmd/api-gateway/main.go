@@ -15,12 +15,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,6 +37,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/metrics"
 	originpkg "github.com/seebom-labs/bomhort/backend/internal/origin"
 	"github.com/seebom-labs/bomhort/backend/internal/repo"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
@@ -218,7 +221,23 @@ func main() {
 		cdResolver.SetPrivatePrefixes(cfg.PrivatePackagePrefixes)
 	}
 
+	srvCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	m := metrics.New()
+	chClient.SetMetrics(m)
+	if cfg.MetricsPort > 0 {
+		metricsAddr := ":" + strconv.Itoa(cfg.MetricsPort)
+		log.Printf("Metrics server listening on %s", metricsAddr)
+		go func() {
+			if err := m.ListenAndServe(srvCtx, metricsAddr); err != nil {
+				log.Printf("Metrics server failed: %v", err)
+			}
+		}()
+	}
+
 	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", m.Handler())
 
 	// Health check (legacy/general).
 	mux.HandleFunc("GET /healthz", livezHandler())
@@ -1224,6 +1243,7 @@ func main() {
 		pushBucket:     pushBucket,
 		useS3Push:      hasPushBucket,
 		localWritable:  localUploadWritable,
+		metrics:        m,
 	}))
 
 	// Manual source attribution override (#332): the escape hatch for SBOMs
@@ -1250,12 +1270,14 @@ func main() {
 	mux.Handle("HEAD /tea", teaHandler)
 
 	// CORS + security middleware for Angular dev server.
-	// Order (outermost first): security headers → rate limit → CORS → auth → mux.
-	// Auth sits closest to the mux so 401s still get CORS + security headers.
+	// Order (outermost first): security headers → metrics → rate limit → CORS → auth → mux.
+	// Metrics sits outside rateLimit/auth so 401/403/429 responses are also recorded.
 	handler := securityHeadersMiddleware(
-		rateLimitMiddleware(cfg.RateLimitMax,
-			corsMiddleware(cfg,
-				authMiddleware(cfg.AuthEnabled, cfg.BadgesPublic, cfg.ServiceToken, cfg.APIKeys, cfg.NamedAPIKeys, mux),
+		metricsMiddleware(m,
+			rateLimitMiddleware(cfg.RateLimitMax,
+				corsMiddleware(cfg,
+					authMiddleware(cfg.AuthEnabled, cfg.BadgesPublic, cfg.ServiceToken, cfg.APIKeys, cfg.NamedAPIKeys, mux),
+				),
 			),
 		),
 	)
@@ -1964,7 +1986,8 @@ func resolveUploadStorage(cfg *config.Config, s3Available bool) (pushBucket conf
 // parameters — two of them bools, which read ambiguously and are easy to
 // transpose by accident at the call site.
 type uploadDeps struct {
-	cfg *config.Config
+	metrics *metrics.Metrics
+	cfg     *config.Config
 
 	store          uploadStore
 	imageDedupLock claimlock.KeyedLocker
@@ -2140,6 +2163,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				return
 			}
 			if exists && !(cfg.DedupByImageDigest && imageDigest != "") {
+				recordUploadMetric(deps.metrics, uploadOrigin, queryOverride(r, "cluster", ""), "duplicate", r.ContentLength)
 				writeJSON(w, http.StatusOK, map[string]string{
 					"status":      "duplicate",
 					"sha256_hash": hash,
@@ -2331,6 +2355,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					return
 				}
 				if matchingOwner != nil {
+					recordUploadMetric(deps.metrics, uploadOrigin, cluster, "duplicate", r.ContentLength)
 					writeJSON(w, http.StatusOK, map[string]any{
 						"status":       "duplicate",
 						"duplicate":    true,
@@ -2379,6 +2404,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing image SBOM")
 						return
 					}
+					recordUploadMetric(deps.metrics, uploadOrigin, cluster, "reused", r.ContentLength)
 					writeJSON(w, http.StatusOK, map[string]any{
 						"status":       "reused",
 						"duplicate":    false,
@@ -2476,6 +2502,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				return
 			}
 
+			recordUploadMetric(deps.metrics, uploadOrigin, cluster, "accepted", r.ContentLength)
 			log.Printf("Upload accepted: %s (job=%s, type=%s, cluster=%s, namespace=%s, project=%s, source=%s)",
 				sanitizeLogParam(filename), job.JobID, fileType,
 				sanitizeLogParam(cluster), sanitizeLogParam(namespace), sanitizeLogParam(project),
@@ -2744,4 +2771,55 @@ func evidenceHandler(cfg *config.Config, store evidenceStore) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, summary)
 	}
+}
+
+func recordUploadMetric(m *metrics.Metrics, origin, cluster, result string, contentLen int64) {
+	if m == nil {
+		return
+	}
+	if origin == "" {
+		origin = "api"
+	}
+	if cluster == "" {
+		cluster = "default"
+	}
+	m.UploadsTotal.WithLabelValues(origin, cluster, result).Inc()
+	if contentLen > 0 {
+		m.UploadBytesTotal.Add(float64(contentLen))
+	}
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (sr *statusRecorder) WriteHeader(code int) {
+	sr.status = code
+	sr.ResponseWriter.WriteHeader(code)
+}
+
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
+func (sr *statusRecorder) Flush() {
+	if f, ok := sr.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func metricsMiddleware(m *metrics.Metrics, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		route := r.Pattern
+		if route == "" {
+			route = "unmatched"
+		}
+		status := strconv.Itoa(rec.status)
+		m.HTTPRequestsTotal.WithLabelValues(route, r.Method, status).Inc()
+		m.HTTPRequestDuration.WithLabelValues(route, r.Method, status).Observe(time.Since(start).Seconds())
+	})
 }

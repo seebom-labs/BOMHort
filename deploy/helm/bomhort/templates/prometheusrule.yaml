@@ -1,0 +1,39 @@
+{{- $m := .Values.metrics | default dict -}}
+{{- $pr := $m.prometheusRule | default dict -}}
+{{- if and $m.enabled $pr.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}-rules
+  labels:
+    app.kubernetes.io/name: bomhort
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    {{- with $pr.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: bomhort.rules
+      rules:
+        - alert: BOMHortHighParseFailureRate
+          expr: rate(bomhort_parse_failures_total[5m]) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "BOMHort parsing-worker has elevated parse failures"
+        - alert: BOMHortHighHTTPErrorRate
+          expr: rate(bomhort_http_requests_total{status=~"5.."}[5m]) > 0.05
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "BOMHort api-gateway is returning 5xx responses"
+        - alert: BOMHortIngestionQueueBacklog
+          expr: bomhort_ingestion_queue_depth{status="pending"} > 100
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "BOMHort ingestion queue pending depth has exceeded threshold for 10m"
+{{- end }}

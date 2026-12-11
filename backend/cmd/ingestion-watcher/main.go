@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
+	"github.com/seebom-labs/bomhort/backend/internal/metrics"
 	"github.com/seebom-labs/bomhort/backend/internal/repo"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
@@ -93,11 +95,23 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
+	m := metrics.New()
+	if cfg.MetricsPort > 0 {
+		metricsAddr := ":" + strconv.Itoa(cfg.MetricsPort)
+		log.Printf("Metrics server listening on %s", metricsAddr)
+		go func() {
+			if err := m.ListenAndServe(context.Background(), metricsAddr); err != nil {
+				log.Printf("Metrics server failed: %v", err)
+			}
+		}()
+	}
+
 	chClient, err := clickhouse.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("Failed to connect to ClickHouse: %v", err)
 	}
 	defer chClient.Close()
+	chClient.SetMetrics(m)
 
 	ctx := context.Background()
 
@@ -127,7 +141,7 @@ func main() {
 
 	// ── Source 2: S3 buckets ───────────────────────────────────────────
 	if cfg.HasS3Sources() {
-		s3Enqueued := ingestS3Buckets(ctx, cfg, chClient, known, &sbomCount)
+		s3Enqueued := ingestS3Buckets(ctx, cfg, chClient, known, &sbomCount, m)
 		totalEnqueued += s3Enqueued
 	}
 
@@ -246,7 +260,7 @@ func ingestLocalFiles(ctx context.Context, cfg *config.Config, chClient *clickho
 }
 
 // ingestS3Buckets streams objects from all configured S3 buckets and enqueues new files.
-func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, known map[string]struct{}, sbomCount *int) int {
+func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, known map[string]struct{}, sbomCount *int, m *metrics.Metrics) int {
 	// Convert config bucket types to s3 package types.
 	bucketConfigs := make([]s3client.BucketConfig, len(cfg.S3Buckets))
 	// Build the bucket->ownership mapping: per-bucket values override the
@@ -296,7 +310,13 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 	skipped := 0
 	errors := 0
 
+	pollStart := time.Now()
 	objCh := s3c.ListObjects(ctx)
+	defer func() {
+		if m != nil {
+			m.S3PollDuration.WithLabelValues("all").Observe(time.Since(pollStart).Seconds())
+		}
+	}()
 	for result := range objCh {
 		if result.Err != nil {
 			log.Printf("WARNING: %s", sanitize.LogParamLimit(result.Err.Error(), 0))
@@ -305,11 +325,17 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 		}
 
 		obj := result.Object
+		if m != nil {
+			m.S3ObjectsSeenTotal.WithLabelValues(obj.Bucket).Inc()
+		}
 
 		// Apply SBOM_LIMIT (VEX files are never limited).
 		if obj.FileType != "vex" {
 			if cfg.SBOMLimit > 0 && *sbomCount >= cfg.SBOMLimit {
 				skipped++
+				if m != nil {
+					m.S3SkippedTotal.WithLabelValues("sbom_limit").Inc()
+				}
 				continue
 			}
 			*sbomCount++
@@ -320,9 +346,15 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 			if _, thisScan := seen[obj.ETag]; thisScan {
 				log.Printf("S3: skipping %s, same content as an earlier object in this scan (first object's ownership wins)", sanitize.LogParamLimit(obj.URI(), 0))
 			}
+			if m != nil {
+				m.S3SkippedTotal.WithLabelValues("already_seen").Inc()
+			}
 			continue
 		}
 		known[obj.ETag], seen[obj.ETag] = struct{}{}, struct{}{}
+		if m != nil {
+			m.S3EnqueuedTotal.WithLabelValues(obj.Bucket).Inc()
+		}
 
 		jobType := models.JobTypeSBOM
 		if obj.FileType == "vex" {

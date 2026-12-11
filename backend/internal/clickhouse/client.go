@@ -10,6 +10,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
 	"github.com/seebom-labs/bomhort/backend/internal/config"
+	"github.com/seebom-labs/bomhort/backend/internal/metrics"
 )
 
 // Client wraps the ClickHouse connection.
@@ -22,6 +23,50 @@ type Client struct {
 
 	// archivedListMu serialises unscoped QueryArchivedPackages calls.
 	archivedListMu sync.Mutex
+}
+
+type metricsConn struct {
+	driver.Conn
+	m *metrics.Metrics
+}
+
+func (mc *metricsConn) Query(ctx context.Context, query string, args ...any) (driver.Rows, error) {
+	start := time.Now()
+	rows, err := mc.Conn.Query(ctx, query, args...)
+	mc.m.ClickHouseDuration.WithLabelValues("query").Observe(time.Since(start).Seconds())
+	return rows, err
+}
+
+func (mc *metricsConn) QueryRow(ctx context.Context, query string, args ...any) driver.Row {
+	start := time.Now()
+	row := mc.Conn.QueryRow(ctx, query, args...)
+	mc.m.ClickHouseDuration.WithLabelValues("query_row").Observe(time.Since(start).Seconds())
+	return row
+}
+
+func (mc *metricsConn) Exec(ctx context.Context, query string, args ...any) error {
+	start := time.Now()
+	err := mc.Conn.Exec(ctx, query, args...)
+	mc.m.ClickHouseDuration.WithLabelValues("exec").Observe(time.Since(start).Seconds())
+	return err
+}
+
+func (mc *metricsConn) Select(ctx context.Context, dest any, query string, args ...any) error {
+	start := time.Now()
+	err := mc.Conn.Select(ctx, dest, query, args...)
+	mc.m.ClickHouseDuration.WithLabelValues("select").Observe(time.Since(start).Seconds())
+	return err
+}
+
+// SetMetrics instruments the ClickHouse connection with query duration metrics.
+func (c *Client) SetMetrics(m *metrics.Metrics) {
+	if m == nil || c == nil || c.Conn == nil {
+		return
+	}
+	if _, ok := c.Conn.(*metricsConn); ok {
+		return
+	}
+	c.Conn = &metricsConn{Conn: c.Conn, m: m}
 }
 
 // NewClient creates a new ClickHouse client from config.
