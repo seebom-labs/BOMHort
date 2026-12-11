@@ -79,7 +79,7 @@ const MAX_X_LABELS = 6;
 
       <details class="data">
         <summary>Data table</summary>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0">
           <table>
             <caption>{{ caption }}</caption>
             <thead>

@@ -256,7 +256,7 @@ func setupTEAGateway(t *testing.T, authEnabled bool) (http.Handler, *fakeTEAStor
 	mux.Handle("GET /.well-known/tea", teaHandler)
 	mux.Handle("GET /api/v1/tea/", teaHandler)
 
-	handler := authMiddleware(authEnabled, false, "valid-service-token", []string{"valid-api-key"}, mux)
+	handler := authMiddleware(authEnabled, false, "valid-service-token", []string{"valid-api-key"}, nil, mux)
 	return handler, store, testSBOMID, testPURL, testSHA
 }
 

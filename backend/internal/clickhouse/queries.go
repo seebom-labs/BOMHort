@@ -168,19 +168,26 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		return nil, fmt.Errorf("failed to query quality stats: %w", err)
 	}
 
-	// Origin breakdown (#455): how many SBOMs were produced under each provenance class.
+	// Origin breakdown (#455): how many SBOMs were produced under each
+	// provenance class. Scoped by the same filter as total_sboms, so the
+	// breakdown adds up to the SBOMs the rest of the response counts.
 	stats.OriginBreakdown = make(map[string]uint64)
 	originRows, err := c.Conn.Query(ctx,
-		"SELECT origin, count() AS cnt FROM sboms FINAL WHERE origin != '' GROUP BY origin")
-	if err == nil {
-		defer originRows.Close()
-		for originRows.Next() {
-			var o string
-			var cnt uint64
-			if err := originRows.Scan(&o, &cnt); err == nil {
-				stats.OriginBreakdown[o] = cnt
-			}
+		"SELECT origin, count() AS cnt FROM sboms FINAL"+w+" GROUP BY origin HAVING origin != ''", args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query origin breakdown: %w", err)
+	}
+	defer originRows.Close()
+	for originRows.Next() {
+		var o string
+		var cnt uint64
+		if err := originRows.Scan(&o, &cnt); err != nil {
+			return nil, fmt.Errorf("failed to scan origin row: %w", err)
 		}
+		stats.OriginBreakdown[o] = cnt
+	}
+	if err := originRows.Err(); err != nil {
+		return nil, fmt.Errorf("origin breakdown rows: %w", err)
 	}
 
 	return stats, nil
@@ -194,19 +201,20 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 // rule the project listing and project page use, so "the SBOMs of
 // kubernetes" is eleven documents and not every path containing the word.
 // origin (#455), when non-empty, restricts to SBOMs produced with that origin class.
+// cluster, workloadKind, workloadName, workloadUID filter by runtime ownership/workload identity (#458).
 // minQuality (#537), when > 0, restricts the list to SBOMs with quality_score >= minQuality.
 // The filters compose.
-func (c *Client) QuerySBOMs(ctx context.Context, page, pageSize uint64, search, project, origin string, minQuality uint8) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-	return c.querySBOMs(ctx, page, pageSize, search, project, origin, minQuality, "", "")
+func (c *Client) QuerySBOMs(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
+	return c.querySBOMs(ctx, page, pageSize, search, project, cluster, origin, workloadKind, workloadName, workloadUID, minQuality, "", "")
 }
 
 // QuerySBOMsByImage adds digest and image-reference prefix filters to the
 // regular SBOM listing filters.
-func (c *Client) QuerySBOMsByImage(ctx context.Context, page, pageSize uint64, search, project, origin string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-	return c.querySBOMs(ctx, page, pageSize, search, project, origin, minQuality, digest, imagePrefix)
+func (c *Client) QuerySBOMsByImage(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
+	return c.querySBOMs(ctx, page, pageSize, search, project, cluster, origin, workloadKind, workloadName, workloadUID, minQuality, digest, imagePrefix)
 }
 
-func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, project, origin string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
+func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
 	if page == 0 {
 		page = 1
 	}
@@ -224,6 +232,22 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 	if origin != "" {
 		conds = append(conds, "s.origin = ?")
 		whereArgs = append(whereArgs, origin)
+	}
+	if cluster != "" {
+		conds = append(conds, "s.cluster = ?")
+		whereArgs = append(whereArgs, cluster)
+	}
+	if workloadKind != "" {
+		conds = append(conds, "s.workload_kind = ?")
+		whereArgs = append(whereArgs, workloadKind)
+	}
+	if workloadName != "" {
+		conds = append(conds, "s.workload_name = ?")
+		whereArgs = append(whereArgs, workloadName)
+	}
+	if workloadUID != "" {
+		conds = append(conds, "s.workload_uid = ?")
+		whereArgs = append(whereArgs, workloadUID)
 	}
 	if search != "" {
 		conds = append(conds, "(s.document_name ILIKE ? OR s.source_file ILIKE ?)")
@@ -270,6 +294,10 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			s.namespace,
 			s.project,
 			s.origin,
+			s.uploaded_by,
+			s.workload_kind,
+			s.workload_name,
+			s.workload_uid,
 			ifNull(p.pkg_count, 0) AS package_count,
 			ifNull(v.vuln_count, 0) AS vuln_count,
 			s.quality_score,
@@ -305,7 +333,8 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			&item.DocumentName, &item.DocumentVersion, &ingestedAt,
 			&item.SourceRepo, &item.SourceRef,
 			&item.ImageRef, &item.ImageDigest,
-			&item.Cluster, &item.Namespace, &item.Project, &item.Origin,
+			&item.Cluster, &item.Namespace, &item.Project, &item.Origin, &item.UploadedBy,
+			&item.WorkloadKind, &item.WorkloadName, &item.WorkloadUID,
 			&item.PackageCount, &item.VulnCount,
 			&item.QualityScore, &item.QualityFlags,
 		); err != nil {
@@ -320,6 +349,13 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 
 	if items == nil {
 		items = []dto.SBOMListItem{}
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
 	}
 
 	return &dto.PaginatedResponse[dto.SBOMListItem]{
@@ -402,6 +438,18 @@ type VulnFilter struct {
 	CWE string
 	// Source filters findings by advisory_source ("private", "osv", etc.).
 	Source string
+	// MinCVSS (#408) keeps findings with cvss_score >= *MinCVSS.
+	MinCVSS *float32
+	// Sort (#408) selects an explicit ordering ("cvss_score"); empty keeps the
+	// default severity + discovery order.
+	Sort string
+}
+
+// VulnListOptions carries optional CVSS filtering and ordering for per-SBOM
+// and per-project vulnerability listings (#408).
+type VulnListOptions struct {
+	MinCVSS *float32
+	Sort    string
 }
 
 // ownerPredicate restricts sbom_id to the SBOMs matching f, or returns ""
@@ -468,6 +516,10 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 		preds = append(preds, "advisory_source = ?")
 		args = append(args, f.Source)
 	}
+	if f.MinCVSS != nil {
+		preds = append(preds, "cvss_score >= ?")
+		args = append(args, *f.MinCVSS)
+	}
 	owner, ownerArgs := ownerPredicate(f, false)
 	if owner != "" {
 		preds = append(preds, owner)
@@ -483,9 +535,17 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 }
 
 func vulnerabilityListSQL(scopeWhere string) string {
+	return vulnerabilityListSQLSorted(scopeWhere, "")
+}
+
+func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
+	orderBy := "v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
+	if sortBy == "cvss_score" {
+		orderBy = "v.cvss_score DESC, " + orderBy
+	}
 	return `
 		SELECT
-			v.vuln_id, v.severity, v.purl, v.summary,
+			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
 			v.dependency_depth, v.aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
@@ -534,7 +594,7 @@ func vulnerabilityListSQL(scopeWhere string) string {
 		) AS vx ON vx.vuln_id = v.vuln_id
 			AND vx.purl = v.purl
 			AND vx.sbom_id = toString(v.sbom_id)
-		ORDER BY v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC
+		ORDER BY ` + orderBy + `
 `
 }
 
@@ -547,7 +607,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	var components string
 	var hasNoDepGraph uint8
 	if err := rows.Scan(
-		&item.VulnID, &item.Severity, &item.PURL,
+		&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL,
 		&item.Summary, &item.FixedVersion, &item.SourceFile,
 		&discoveredAt, &depth, &aliases, &item.CWEIDs,
 		&item.AdvisorySource, &item.AdvisoryStatus, &components,
@@ -611,7 +671,7 @@ const streamBatch = 500
 // written anything to its client.
 func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f VulnFilter) (*VulnerabilityCursor, error) {
 	where, args := vulnWhere(scope, f)
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQL(where), args...)
+	rows, err := c.Conn.Query(ctx, vulnerabilityListSQLSorted(where, f.Sort), args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
@@ -699,7 +759,7 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
 	}
 
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQL(scopeWhere)+`
+	rows, err := c.Conn.Query(ctx, vulnerabilityListSQLSorted(scopeWhere, f.Sort)+`
 		LIMIT ? OFFSET ?
 	`, append(args, pageSize, offset)...)
 	if err != nil {

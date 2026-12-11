@@ -172,6 +172,38 @@ describe('ProjectDetailComponent', () => {
     httpMock.expectNone((r) => r.url.includes('/packages'));
   });
 
+  it('groups separate documents by product version across pages without counting documents as versions', async () => {
+    const { harness, component } = await open('argo');
+    const doc = (id: string, version: string, inspected = false) => ({
+      sbom_id: id, source_file: `${id}.json`, document_name: 'argo', document_version: version,
+      spdx_version: inspected ? 'CycloneDX-1.6' : 'SPDX-2.3', crypto_inspected: inspected,
+      crypto_asset_count: inspected ? 0 : undefined, package_count: 1, vuln_count: 0, ingested_at: '',
+    });
+    httpMock.expectOne('/api/v1/projects/argo').flush(detail({ project_name: 'argo', sbom_count: 4 }));
+    httpMock.expectOne(r => r.url === '/api/v1/projects/argo/sboms').flush({
+      data: [doc('sbom', 'v1'), doc('other', 'v2'), doc('unknown', '')], total: 4, page: 1, page_size: 100,
+    });
+    httpMock.expectOne('/api/v1/projects/argo/vulnerabilities').flush([]);
+    harness.detectChanges();
+
+    expect(harness.routeNativeElement!.querySelector('.header .badge')?.textContent).toContain('4 documents');
+    expect(harness.routeNativeElement!.textContent).toContain('Documents (4)');
+    component.loadMoreSboms();
+    const req = httpMock.expectOne(r => r.url === '/api/v1/projects/argo/sboms');
+    expect(req.request.params.get('page')).toBe('2');
+    req.flush({ data: [doc('cbom', 'v1', true)], total: 4, page: 2, page_size: 100 });
+    const rows = component.documentRows;
+    expect(rows.map(row => row.kind === 'version' ? row.version : row.document.sbom_id))
+      .toEqual(['v1', 'sbom', 'cbom', 'v2', 'other', '', 'unknown']);
+    expect(rows.filter(row => row.kind === 'document').length).toBe(4);
+    component.activeTab = 'versions';
+    harness.detectChanges();
+    httpMock.expectOne('/api/v1/projects/argo/trend').flush({ project: 'argo', points: [] });
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('app-project-trend h2')?.textContent).toContain('Findings per version');
+    expect(harness.routeNativeElement!.textContent).toContain('Matching versions do not prove the same artifact');
+  });
+
   it('should render not-found when the detail call fails', async () => {
     const { harness, component } = await open('nope');
     httpMock.expectOne((r) => r.url === '/api/v1/projects/nope')
@@ -308,7 +340,6 @@ describe('ProjectDetailComponent', () => {
     expect(component.copiedBadges).toBe(false);
   });
 });
-
 
 
 

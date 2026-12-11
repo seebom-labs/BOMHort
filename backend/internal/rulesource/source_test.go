@@ -134,6 +134,161 @@ func TestHTTPFetcherTransportErrorHidesQuery(t *testing.T) {
 	}
 }
 
+type redirectTransport func(*http.Request) (*http.Response, error)
+
+func (f redirectTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHTTPFetcherRedirectSecurity(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		targets   []string
+		wantAuth  []bool
+		wantError bool
+	}{
+		{"same origin", []string{"https://example.com/next"}, []bool{true, true}, false},
+		{"default port", []string{"https://EXAMPLE.com:443/next"}, []bool{true, true}, false},
+		{"default port chain", []string{"https://EXAMPLE.com:443/next", "https://example.com/end"}, []bool{true, true, true}, false},
+		{"different port", []string{"https://example.com:8443/next"}, []bool{true, false}, false},
+		{"different port and back", []string{"https://example.com:8443/next", "https://example.com/end"}, []bool{true, false, false}, false},
+		{"subdomain", []string{"https://sub.example.com/next"}, []bool{true, false}, false},
+		{"other host", []string{"https://other.example/next"}, []bool{true, false}, false},
+		{"other host userinfo", []string{"https://user:pass@other.example/next"}, []bool{true, false}, false},
+		{"cross origin and back", []string{"https://other.example/next", "https://example.com/end"}, []bool{true, false, false}, false},
+		{"downgrade same host", []string{"http://example.com/next?secret=value"}, []bool{true}, true},
+		{"downgrade after redirect", []string{"https://other.example/next", "http://other.example/end"}, []bool{true, false}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests int
+			client := &http.Client{Transport: redirectTransport(func(r *http.Request) (*http.Response, error) {
+				if requests >= len(tt.wantAuth) {
+					t.Fatalf("unexpected request to %s", r.URL)
+				}
+				if got := r.Header.Get("Authorization") != ""; got != tt.wantAuth[requests] {
+					t.Errorf("request %d authorization present = %v", requests, got)
+				}
+				if requests > 0 && !tt.wantAuth[requests] && r.URL.User != nil {
+					t.Errorf("cross-origin userinfo retained")
+				}
+				if requests > 0 && !tt.wantAuth[requests] && r.URL.Hostname() != "example.com" && r.Header.Get("Referer") != "" {
+					t.Errorf("cross-origin referer retained")
+				}
+				i := requests
+				requests++
+				resp := &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("rules")), Request: r}
+				if i < len(tt.targets) {
+					resp.StatusCode = http.StatusFound
+					resp.Header.Set("Location", tt.targets[i])
+				}
+				return resp, nil
+			})}
+			f, err := New(Options{Source: "https://example.com/rules?signature=secret", Token: "token", HTTPClient: client})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.Fetch(context.Background())
+			if (err != nil) != tt.wantError || requests != len(tt.wantAuth) {
+				t.Fatalf("requests = %d, err = %v", requests, err)
+			}
+			if err != nil && strings.Contains(err.Error(), "secret=value") {
+				t.Fatalf("redirect URL leaked: %v", err)
+			}
+			if client.CheckRedirect != nil {
+				t.Fatal("New mutated the supplied client")
+			}
+		})
+	}
+}
+
+func TestHTTPFetcherRedirectWithTLS(t *testing.T) {
+	headers := make(chan http.Header, 1)
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers <- r.Header.Clone()
+		fmt.Fprint(w, "rules")
+	}))
+	defer target.Close()
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer token" {
+			t.Error("initial token missing")
+		}
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer source.Close()
+	f, err := New(Options{Source: source.URL + "?signature=secret", Token: "token", HTTPClient: source.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := mustFetch(t, f)
+	header := <-headers
+	if got != "rules" || header.Get("Authorization") != "" || header.Get("Referer") != "" {
+		t.Fatalf("body=%q auth present=%v referer=%q", got, header.Get("Authorization") != "", header.Get("Referer"))
+	}
+}
+
+func TestWatcherKeepsRulesOnUnsafeRedirect(t *testing.T) {
+	var redirect atomic.Bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if redirect.Load() {
+			http.Redirect(w, r, "http://"+r.Host+"/rules", http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, "good")
+	}))
+	defer srv.Close()
+	f, err := New(Options{Source: srv.URL, Token: "token", HTTPClient: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := NewWatcher(f, func(b []byte) (string, error) { return string(b), nil })
+	if _, err := w.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	redirect.Store(true)
+	if changed, err := w.Refresh(context.Background()); changed || err == nil {
+		t.Fatalf("unsafe redirect: changed=%v err=%v", changed, err)
+	}
+	if s := w.Current(); s.Value != "good" || s.Err == nil {
+		t.Fatalf("last good rules not retained: %+v", s)
+	}
+}
+
+func TestHTTPFetcherRedirectClientPolicy(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		check     func(*http.Request, []*http.Request) error
+		wantCalls int
+		wantError bool
+	}{
+		{"default limit", nil, 10, true},
+		{"caller stops", func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, 1, true},
+		{"caller rewrites to http", func(r *http.Request, _ []*http.Request) error { r.URL.Scheme = "http"; return nil }, 1, true},
+		{"caller adds auth", func(r *http.Request, _ []*http.Request) error { r.Header.Set("Authorization", "secret"); return nil }, 2, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			client := &http.Client{CheckRedirect: tt.check, Transport: redirectTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if calls > 1 && tt.name == "caller adds auth" && r.Header.Get("Authorization") != "" {
+					t.Error("cross-origin authorization was forwarded")
+				}
+				resp := &http.Response{StatusCode: http.StatusFound, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}
+				resp.Header.Set("Location", "https://other.example/next")
+				if calls == 2 && tt.name == "caller adds auth" {
+					resp.StatusCode = http.StatusOK
+				}
+				return resp, nil
+			})}
+			f, err := New(Options{Source: "https://example.com/rules", Token: "token", HTTPClient: client})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.Fetch(context.Background())
+			if (err != nil) != tt.wantError || calls != tt.wantCalls {
+				t.Fatalf("calls = %d, err = %v", calls, err)
+			}
+		})
+	}
+}
+
 func TestS3Fetcher(t *testing.T) {
 	f, err := New(Options{Source: "s3://rules/team/exceptions.json", S3: fakeS3{"rules/team/exceptions.json": "s3 rules"}})
 	if err != nil {

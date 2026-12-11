@@ -38,6 +38,10 @@ import (
 // filters by reachability evidence (#535). cwe ("", or "CWE-79", case-normalised
 // by the handler) keeps only findings of that weakness class (#409).
 func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, scope string, reachability string, cwe string) ([]dto.VulnerabilityListItem, error) {
+	return c.QuerySBOMVulnerabilitiesWithOptions(ctx, sbomID, scope, reachability, cwe, VulnListOptions{})
+}
+
+func sbomVulnerabilitiesQuery(sbomID, scope, reachability, cwe string, opts VulnListOptions) (string, []any) {
 	scopeAnd := ""
 	if pred := depthPredicate(scope, "v.dependency_depth"); pred != "" {
 		scopeAnd = " AND " + pred
@@ -51,9 +55,17 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 		scopeAnd += " AND has(v.cwe_ids, ?)"
 		args = append(args, cwe)
 	}
-	rows, err := c.Conn.Query(ctx, `
+	if opts.MinCVSS != nil {
+		scopeAnd += " AND v.cvss_score >= ?"
+		args = append(args, *opts.MinCVSS)
+	}
+	orderBy := "v.severity ASC, v.discovered_at DESC"
+	if opts.Sort == "cvss_score" {
+		orderBy = "v.cvss_score DESC, " + orderBy
+	}
+	query := `
 		SELECT
-			v.vuln_id, v.severity, v.purl, v.summary,
+			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
 			v.dependency_depth, v.aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
@@ -95,10 +107,18 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 			WHERE s.product_purl = f.purl OR s.product_purl = '*'
 			GROUP BY f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id AND vx.purl = v.purl
-		WHERE v.sbom_id = ?`+scopeAnd+`
-		ORDER BY v.severity ASC, v.discovered_at DESC
+		WHERE v.sbom_id = ?` + scopeAnd + `
+		ORDER BY ` + orderBy + `
 		LIMIT 1 BY v.vuln_id, v.purl
-	`, args...)
+	`
+	return query, args
+}
+
+// QuerySBOMVulnerabilitiesWithOptions is QuerySBOMVulnerabilities with
+// optional CVSS filtering and ordering (#408).
+func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID string, scope string, reachability string, cwe string, opts VulnListOptions) ([]dto.VulnerabilityListItem, error) {
+	query, args := sbomVulnerabilitiesQuery(sbomID, scope, reachability, cwe, opts)
+	rows, err := c.Conn.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulns for sbom %s: %w", sbomID, err)
 	}
@@ -113,7 +133,7 @@ func (c *Client) QuerySBOMVulnerabilities(ctx context.Context, sbomID string, sc
 		var components string
 		var hasNoDepGraph uint8
 		if err := rows.Scan(
-			&item.VulnID, &item.Severity, &item.PURL,
+			&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL,
 			&item.Summary, &item.FixedVersion, &item.SourceFile,
 			&discoveredAt, &depth, &aliases, &item.CWEIDs,
 			&item.AdvisorySource, &item.AdvisoryStatus, &components,
@@ -313,7 +333,8 @@ func (c *Client) QuerySBOMDetail(ctx context.Context, sbomID string) (*dto.SBOMD
 		SELECT
 			s.sbom_id, s.source_file, s.spdx_version, s.document_name, s.document_version, s.ingested_at,
 			s.source_repo, s.source_ref, s.image_ref, s.image_digest,
-			s.cluster, s.namespace, s.project, s.origin,
+			s.cluster, s.namespace, s.project, s.origin, s.uploaded_by,
+			s.workload_kind, s.workload_name, s.workload_uid,
 			ifNull(p.pkg_count, 0) AS package_count,
 			s.quality_score, s.quality_flags
 		FROM (SELECT * FROM sboms FINAL) AS s
@@ -327,7 +348,8 @@ func (c *Client) QuerySBOMDetail(ctx context.Context, sbomID string) (*dto.SBOMD
 		&detail.SBOMID, &detail.SourceFile, &detail.SPDXVersion,
 		&detail.DocumentName, &detail.DocumentVersion, &ingestedAt,
 		&detail.SourceRepo, &detail.SourceRef, &detail.ImageRef, &detail.ImageDigest,
-		&detail.Cluster, &detail.Namespace, &detail.Project, &detail.Origin,
+		&detail.Cluster, &detail.Namespace, &detail.Project, &detail.Origin, &detail.UploadedBy,
+		&detail.WorkloadKind, &detail.WorkloadName, &detail.WorkloadUID,
 		&detail.PackageCount,
 		&detail.QualityScore, &detail.QualityFlags,
 	)
@@ -472,6 +494,9 @@ func (c *Client) QueryAffectedProjectsByCVE(ctx context.Context, vulnID string, 
 			ifNull(s.document_name, p.source_file) AS document_name,
 			ifNull(s.cluster, '') AS cluster,
 			ifNull(s.namespace, '') AS namespace,
+			ifNull(s.workload_kind, '') AS workload_kind,
+			ifNull(s.workload_name, '') AS workload_name,
+			ifNull(s.workload_uid, '') AS workload_uid,
 			hit,
 			indexOf(p.package_purls, hit) AS idx,
 			arrayElement(p.package_names, idx) AS name,
@@ -480,7 +505,7 @@ func (c *Client) QueryAffectedProjectsByCVE(ctx context.Context, vulnID string, 
 				arrayFilter((i, x) -> x = hit, arrayEnumerate(p.package_purls), p.package_purls))) AS depth
 		FROM sbom_packages AS p
 		ARRAY JOIN arrayFilter(x -> x IN (?), p.package_purls) AS hit
-		LEFT JOIN (SELECT sbom_id, document_name, cluster, namespace FROM sboms) AS s ON s.sbom_id = p.sbom_id
+		LEFT JOIN (SELECT sbom_id, document_name, cluster, namespace, workload_kind, workload_name, workload_uid FROM sboms) AS s ON s.sbom_id = p.sbom_id
 	`+ownerWhere, append([]any{purls}, ownerArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query projects for %s: %w", vulnID, err)
@@ -490,10 +515,10 @@ func (c *Client) QueryAffectedProjectsByCVE(ctx context.Context, vulnID string, 
 	var items []dto.AffectedProject
 	seen := map[vexKey]bool{}
 	for rows.Next() {
-		var sbomID, sourceFile, documentName, cluster, namespace, hit, pkgName, version string
+		var sbomID, sourceFile, documentName, cluster, namespace, workloadKind, workloadName, workloadUID, hit, pkgName, version string
 		var idx uint64
 		var depthRaw uint16
-		if err := rows.Scan(&sbomID, &sourceFile, &documentName, &cluster, &namespace, &hit, &idx, &pkgName, &version, &depthRaw); err != nil {
+		if err := rows.Scan(&sbomID, &sourceFile, &documentName, &cluster, &namespace, &workloadKind, &workloadName, &workloadUID, &hit, &idx, &pkgName, &version, &depthRaw); err != nil {
 			return nil, fmt.Errorf("failed to scan project row: %w", err)
 		}
 		// No FINAL above: skip a duplicate pre-merge row.
@@ -511,6 +536,9 @@ func (c *Client) QueryAffectedProjectsByCVE(ctx context.Context, vulnID string, 
 			DocumentName:    documentName,
 			Cluster:         cluster,
 			Namespace:       namespace,
+			WorkloadKind:    workloadKind,
+			WorkloadName:    workloadName,
+			WorkloadUID:     workloadUID,
 			PURL:            hit,
 			PackageName:     pkgName,
 			Version:         version,

@@ -40,6 +40,17 @@ const calls: Record<string, unknown[]> = {
   getOrigins: [],
   getProjectDetail: ['org/project'],
   getProjectTrend: ['org/project'],
+  getProjectCrypto: ['org/project', '1.0', 2],
+  getProjectCryptoHistory: ['org/project', 2],
+  getDocumentCrypto: ['id-1', 2],
+  getCryptoInventory: ['pqc', true, 2, 'org/project', { cluster: 'prod', namespace: 'ns', tag: 'cncf', q: 'ML-KEM', suite_class: 'pqc' }],
+  getCryptoPolicy: ['pqc', true, 2, 'org/project', { cluster: 'prod', namespace: 'ns', tag: 'cncf', q: 'ML-KEM', version: '2', suite_class: 'hybrid' }],
+  getCryptoLibraries: ['org/project', '1.0', true, 2, 'prod', 'cncf', 'ns'],
+  getCryptoLibrarySummary: ['org/project', '1.0', true, 2, 'prod', 'cncf', 'ns'],
+  getCryptoCoverage: [true, { project: 'org/project', cluster: 'prod', namespace: 'ns', tag: 'cncf' }],
+  getCryptoSummary: [{ project: 'org/project', version: '2', cluster: 'prod', namespace: 'ns', tag: 'cncf', historical: true }],
+  getCryptoAgility: [{ project: 'org/project', version: '2', cluster: 'prod', namespace: 'ns', tag: 'cncf', historical: true }],
+  getCryptoCertificates: ['org/project', true, 30, 2, { cluster: 'prod', namespace: 'ns', tag: 'cncf' }],
   getProjectSboms: ['org/project', 1, 50],
   getProjectVulnerabilities: ['org/project', 'root'],
   getProjectPackages: ['org/project', 1, 50, 'x'],
@@ -104,11 +115,26 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     expect(client.trendReportUrl(range, { cluster: 'prod-eu', namespace: '' })).toBe(service.trendReportUrl(range, { cluster: 'prod-eu', namespace: '' }));
     expect(client.trendReportUrl()).toBe(service.trendReportUrl());
     expect(client.projectTrendReportUrl('acme/api')).toBe(service.projectTrendReportUrl('acme/api'));
+    expect(client.cryptoInventoryReportUrl('pqc', true)).toBe(service.cryptoInventoryReportUrl('pqc', true));
+    expect(client.cryptoInventoryReportUrl('', false)).toBe(service.cryptoInventoryReportUrl('', false));
+    expect(client.cryptoPolicyReportUrl('pqc', true)).toBe(service.cryptoPolicyReportUrl('pqc', true));
+    expect(client.cryptoPolicyReportUrl('', false)).toBe(service.cryptoPolicyReportUrl('', false));
+    expect(client.cryptoMigrationReportUrl('pqc', true)).toBe(service.cryptoMigrationReportUrl('pqc', true));
+    for (const [actual, expected] of [
+      [client.cryptoInventoryReportUrl('pqc', true, 'org/project'), service.cryptoInventoryReportUrl('pqc', true, 'org/project')],
+      [client.cryptoPolicyReportUrl('pqc', true, 'org/project'), service.cryptoPolicyReportUrl('pqc', true, 'org/project')],
+      [client.cryptoMigrationReportUrl('pqc', true, 'org/project'), service.cryptoMigrationReportUrl('pqc', true, 'org/project')],
+    ]) {
+      const a = new URL(actual, 'http://h');
+      const b = new URL(expected, 'http://h');
+      expect(a.pathname).toBe(b.pathname);
+      expect([...a.searchParams.entries()]).toEqual([...b.searchParams.entries()]);
+    }
   });
 
   it('every ApiService method has a counterpart', () => {
     const own = Object.getOwnPropertyNames(ApiService.prototype).filter((n) => n !== 'constructor');
-    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl', 'trendReportUrl', 'projectTrendReportUrl']);
+    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl', 'trendReportUrl', 'projectTrendReportUrl', 'cryptoInventoryReportUrl', 'cryptoPolicyReportUrl', 'cryptoMigrationReportUrl']);
     expect(own.filter((n) => !covered.has(n))).toEqual([]);
     for (const n of own) expect(typeof (BomhortApiClient.prototype as never)[n]).toBe('function');
   });
@@ -137,6 +163,13 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     });
 
     const controller = new AbortController();
+
+    await client.getCryptoInventory('', false, 1, controller.signal);
+    expect(capturedUrl).toBe('/api/v1/crypto/inventory?page=1&page_size=50');
+    expect(capturedSignal).toBe(controller.signal);
+    await client.getCryptoPolicy('', false, 1, 'org/project', controller.signal);
+    expect(new URL(capturedUrl, 'http://h').searchParams.get('project')).toBe('org/project');
+    expect(capturedSignal).toBe(controller.signal);
 
     // 1. getFleet(controller.signal)
     await client.getFleet(controller.signal);

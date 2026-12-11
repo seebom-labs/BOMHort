@@ -17,6 +17,11 @@ export const routes: Routes = [
       import('./features/projects/project-list.component').then((m) => m.ProjectListComponent),
   },
   {
+    path: 'cryptography',
+    loadComponent: () =>
+      import('./features/crypto/crypto-inventory.component').then((m) => m.CryptoInventoryComponent),
+  },
+  {
     // One project as a unit (#398). The name may contain "/" in the
     // org/project fallback shape; routerLink encodes it, and paramMap decodes.
     path: 'projects/:name',

@@ -1,0 +1,47 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "root",
+      "name": "review-regression",
+      "description": { "source": "nonconforming producer value" }
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "parent",
+      "name": "parent",
+      "components": [
+        { "type": "library", "bom-ref": "child", "name": "nested-child" }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "rsa",
+      "name": "RSA-PSS",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "certificationLevel": "FIPS 140-3",
+          "classicalSecurityLevel": "112"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "hybrid",
+      "name": "X25519Kyber768Draft00",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "ellipticCurve": "curve25519" }
+      }
+    }
+  ],
+  "dependencies": [
+    { "ref": "root", "provides": ["parent"] },
+    { "ref": "parent", "dependsOn": ["child", "rsa", "hybrid"] }
+  ]
+}

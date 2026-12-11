@@ -2,11 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/seebom-labs/bomhort/backend/internal/apikey"
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
+	"github.com/seebom-labs/bomhort/backend/internal/config"
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
@@ -154,4 +158,87 @@ func TestEvidenceHandler_ValidPayload(t *testing.T) {
 	if resp.Reachable != 1 || resp.NotReachable != 1 || resp.TotalFindings != 2 {
 		t.Errorf("unexpected counts: %+v", resp)
 	}
+}
+
+type fakeEvidenceStore struct {
+	target     *clickhouse.ImageSBOMRef
+	applyCalls int
+}
+
+func (f *fakeEvidenceStore) FindSBOMByID(_ context.Context, _ string) (*clickhouse.ImageSBOMRef, error) {
+	return f.target, nil
+}
+
+func (f *fakeEvidenceStore) ApplyReachabilityEvidence(_ context.Context, sbomID, tool, ref string, findings []evidence.FindingEvidence) (*dto.ReachabilitySummary, error) {
+	f.applyCalls++
+	return &dto.ReachabilitySummary{
+		SBOMID:        sbomID,
+		Tool:          tool,
+		Ref:           ref,
+		TotalFindings: len(findings),
+	}, nil
+}
+
+func TestEvidenceHandler_ScopedAPIKeyAuthorization(t *testing.T) {
+	const sbomID = "c8734994-df7a-4ec6-8964-b8166c303115"
+	govulnPayload := `{"config":{"scanner_name":"govulncheck","scanner_version":"v1.1.3"}}
+{"osv":{"id":"GO-2022-0965","aliases":["CVE-2022-32149"]}}
+{"finding":{"osv":"GO-2022-0965","trace":[{"module":"example.com/mod","package":"example.com/mod","function":"main"}]}}
+`
+	key := &apikey.Key{
+		Name:   "team-a-key",
+		Secret: "sec-a",
+		Scope: apikey.Scope{
+			Projects: []string{"team-a"},
+		},
+	}
+
+	serve := func(store *fakeEvidenceStore, withKey bool) *httptest.ResponseRecorder {
+		mux := http.NewServeMux()
+		mux.HandleFunc("POST /api/v1/sboms/{id}/evidence", evidenceHandler(&config.Config{AuthEnabled: true}, store))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/"+sbomID+"/evidence", bytes.NewReader([]byte(govulnPayload)))
+		if withKey {
+			req = req.WithContext(apikey.WithKey(req.Context(), key))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("scoped key forbidden on foreign project", func(t *testing.T) {
+		store := &fakeEvidenceStore{
+			target: &clickhouse.ImageSBOMRef{Project: "team-b"},
+		}
+		rec := serve(store, true)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for foreign project evidence, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if store.applyCalls != 0 {
+			t.Errorf("applyCalls = %d, want 0", store.applyCalls)
+		}
+	})
+
+	t.Run("scoped key returns 404 when SBOM missing", func(t *testing.T) {
+		store := &fakeEvidenceStore{target: nil}
+		rec := serve(store, true)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for missing SBOM, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if store.applyCalls != 0 {
+			t.Errorf("applyCalls = %d, want 0", store.applyCalls)
+		}
+	})
+
+	t.Run("scoped key allowed on own project", func(t *testing.T) {
+		store := &fakeEvidenceStore{
+			target: &clickhouse.ImageSBOMRef{Project: "team-a"},
+		}
+		rec := serve(store, true)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for own project evidence, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if store.applyCalls != 1 {
+			t.Errorf("applyCalls = %d, want 1", store.applyCalls)
+		}
+	})
 }

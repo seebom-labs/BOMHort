@@ -1,6 +1,7 @@
 import { Inject, Injectable, InjectionToken, Optional } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { CryptoAgility, CryptoCoverage, CryptoDocument, CryptoHistoryRow, CryptoInventoryItem, CryptoLibraryItem, CryptoLibrarySummaryItem, CryptoPolicyResponse, CryptoProject, CryptoSummary } from './crypto.models';
 import {
   OwnerFilter,
   VulnListFilter,
@@ -43,6 +44,8 @@ import {
   TrendQuery,
   TrendSeries,
   ProjectTrend,
+  SbomListOptions,
+  ClusterSbomOptions,
 } from './api.models';
 
 /** Base URL of the REST API; the app uses the nginx proxy at `/api/v1`, embedded elements point it elsewhere. */
@@ -52,7 +55,7 @@ export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL');
 function ownerParams(owner: OwnerFilter): HttpParams {
   let params = new HttpParams();
   for (const [k, v] of Object.entries(owner)) {
-    if (v) params = params.set(k, v);
+    if (v !== undefined && v !== null && v !== '') params = params.set(k, String(v));
   }
   return params;
 }
@@ -68,6 +71,9 @@ function trendParams(range: TrendQuery, owner: OwnerFilter): HttpParams {
   }
   return params;
 }
+
+export type { CryptoAssetScope } from '@bomhort/api-client';
+import type { CryptoAssetScope } from '@bomhort/api-client';
 
 @Injectable({
   providedIn: 'root',
@@ -104,21 +110,63 @@ export class ApiService {
    * SBOM list. `search` is a substring match on document name / source path;
    * `project` (#398) is the exact project identity and scopes the list to
    * one project's versions. They compose. `minQuality` filters by minimum quality score (#537).
+   * `workloadKind`, `workloadName`, `workloadUID` filter by runtime workload identity (#458).
    */
+  getSboms(options?: SbomListOptions): Observable<PaginatedResponse<SBOMListItem>>;
   getSboms(page?: number, pageSize?: number, search?: string, project?: string, minQuality?: number): Observable<PaginatedResponse<SBOMListItem>>;
   getSboms(page?: number, pageSize?: number, search?: string, project?: string, origin?: string, minQuality?: number): Observable<PaginatedResponse<SBOMListItem>>;
   getSboms(page?: number, pageSize?: number, search?: string, project?: string, origin?: string, minQuality?: number, digest?: string): Observable<PaginatedResponse<SBOMListItem>>;
+  getSboms(page?: number, pageSize?: number, search?: string, project?: string, workloadKind?: string, workloadName?: string, workloadUID?: string, minQuality?: number): Observable<PaginatedResponse<SBOMListItem>>;
   getSboms(
-    page = 1,
+    pageOrOptions: number | SbomListOptions = 1,
     pageSize = 50,
     search = '',
     project = '',
-    originOrMinQuality: string | number = '',
+    originOrWorkloadKindOrMinQuality: string | number = '',
+    maybeWorkloadNameOrMinQuality: string | number = '',
+    maybeWorkloadUIDOrDigest = '',
     maybeMinQuality = 0,
-    digest = '',
   ): Observable<PaginatedResponse<SBOMListItem>> {
-    const origin = typeof originOrMinQuality === 'string' ? originOrMinQuality : '';
-    const minQuality = typeof originOrMinQuality === 'number' ? originOrMinQuality : maybeMinQuality;
+    if (typeof pageOrOptions === 'object' && pageOrOptions !== null) {
+      const opts = pageOrOptions;
+      let params = new HttpParams()
+        .set('page', (opts.page ?? 1).toString())
+        .set('page_size', (opts.pageSize ?? 50).toString());
+      if (opts.search) params = params.set('search', opts.search);
+      if (opts.project) params = params.set('project', opts.project);
+      if (opts.cluster) params = params.set('cluster', opts.cluster);
+      if (opts.origin) params = params.set('origin', opts.origin);
+      if (opts.workloadKind) params = params.set('workload_kind', opts.workloadKind);
+      if (opts.workloadName) params = params.set('workload_name', opts.workloadName);
+      if (opts.workloadUID) params = params.set('workload_uid', opts.workloadUID);
+      if (opts.minQuality && opts.minQuality > 0) params = params.set('min_quality', opts.minQuality.toString());
+      if (opts.digest) params = params.set('digest', opts.digest);
+      return this.http.get<PaginatedResponse<SBOMListItem>>(`${this.baseUrl}/sboms`, { params });
+    }
+
+    const page = typeof pageOrOptions === 'number' ? pageOrOptions : 1;
+    let origin = '';
+    let workloadKind = '';
+    let workloadName = '';
+    let workloadUID = '';
+    let minQuality = 0;
+    let digest = '';
+
+    if (typeof originOrWorkloadKindOrMinQuality === 'number') {
+      minQuality = originOrWorkloadKindOrMinQuality;
+    } else if (typeof originOrWorkloadKindOrMinQuality === 'string' && originOrWorkloadKindOrMinQuality) {
+      if (typeof maybeWorkloadNameOrMinQuality === 'number') {
+        origin = originOrWorkloadKindOrMinQuality;
+        minQuality = maybeWorkloadNameOrMinQuality;
+        digest = maybeWorkloadUIDOrDigest;
+      } else {
+        workloadKind = originOrWorkloadKindOrMinQuality;
+        workloadName = typeof maybeWorkloadNameOrMinQuality === 'string' ? maybeWorkloadNameOrMinQuality : '';
+        workloadUID = maybeWorkloadUIDOrDigest;
+        minQuality = maybeMinQuality;
+      }
+    }
+
     let params = new HttpParams()
       .set('page', page.toString())
       .set('page_size', pageSize.toString());
@@ -130,6 +178,15 @@ export class ApiService {
     }
     if (origin) {
       params = params.set('origin', origin);
+    }
+    if (workloadKind) {
+      params = params.set('workload_kind', workloadKind);
+    }
+    if (workloadName) {
+      params = params.set('workload_name', workloadName);
+    }
+    if (workloadUID) {
+      params = params.set('workload_uid', workloadUID);
     }
     if (minQuality > 0) {
       params = params.set('min_quality', minQuality.toString());
@@ -406,6 +463,114 @@ export class ApiService {
     return `${this.baseUrl}/projects/${encodeURIComponent(name)}/trend?format=csv`;
   }
 
+  getProjectCrypto(name: string, version: string, page = 1): Observable<CryptoProject> {
+    let params = new HttpParams().set('page', page).set('page_size', 50);
+    if (version) params = params.set('version', version);
+    return this.http.get<CryptoProject>(`${this.baseUrl}/projects/${encodeURIComponent(name)}/crypto`, { params });
+  }
+
+  getProjectCryptoHistory(name: string, page = 1): Observable<PaginatedResponse<CryptoHistoryRow>> {
+    const params = new HttpParams().set('page', page).set('page_size', 50);
+    return this.http.get<PaginatedResponse<CryptoHistoryRow>>(`${this.baseUrl}/projects/${encodeURIComponent(name)}/crypto/history`, { params });
+  }
+
+  getDocumentCrypto(id: string, page = 1): Observable<CryptoDocument> {
+    const params = new HttpParams().set('page', page).set('page_size', 50);
+    return this.http.get<CryptoDocument>(`${this.baseUrl}/sboms/${encodeURIComponent(id)}/crypto`, { params });
+  }
+
+  getCryptoInventory(cryptoClass: string, historical: boolean, page = 1, project = '', scope: CryptoAssetScope = {}): Observable<PaginatedResponse<CryptoInventoryItem>> {
+    let params = ownerParams(scope).set('page', page).set('page_size', 50);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    return this.http.get<PaginatedResponse<CryptoInventoryItem>>(`${this.baseUrl}/crypto/inventory`, { params });
+  }
+
+  getCryptoPolicy(cryptoClass: string, historical: boolean, page = 1, project = '', scope: CryptoAssetScope = {}): Observable<CryptoPolicyResponse> {
+    let params = ownerParams(scope).set('page', page).set('page_size', 50);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    return this.http.get<CryptoPolicyResponse>(`${this.baseUrl}/crypto/policy`, { params });
+  }
+
+  getCryptoLibraries(project: string, version: string, historical: boolean, page = 1, cluster = '', tag = '', namespace = ''): Observable<PaginatedResponse<CryptoLibraryItem>> {
+    let params = new HttpParams().set('page', page).set('page_size', 50);
+    if (project) params = params.set('project', project);
+    if (version) params = params.set('version', version);
+    if (historical) params = params.set('historical', 'true');
+    if (cluster) params = params.set('cluster', cluster);
+    if (tag) params = params.set('tag', tag);
+    if (namespace) params = params.set('namespace', namespace);
+    return this.http.get<PaginatedResponse<CryptoLibraryItem>>(`${this.baseUrl}/crypto/libraries`, { params });
+  }
+
+  getCryptoLibrarySummary(project: string, version: string, historical: boolean, page = 1, cluster = '', tag = '', namespace = ''): Observable<PaginatedResponse<CryptoLibrarySummaryItem>> {
+    let params = new HttpParams().set('page', page).set('page_size', 50);
+    if (project) params = params.set('project', project);
+    if (version) params = params.set('version', version);
+    if (historical) params = params.set('historical', 'true');
+    if (cluster) params = params.set('cluster', cluster);
+    if (tag) params = params.set('tag', tag);
+    if (namespace) params = params.set('namespace', namespace);
+    return this.http.get<PaginatedResponse<CryptoLibrarySummaryItem>>(`${this.baseUrl}/crypto/libraries/summary`, { params });
+  }
+
+  getCryptoCoverage(historical: boolean, scope: Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> = {}): Observable<CryptoCoverage> {
+    let params = ownerParams(scope);
+    if (historical) params = params.set('historical', 'true');
+    return this.http.get<CryptoCoverage>(`${this.baseUrl}/crypto/coverage`, { params });
+  }
+
+  getCryptoSummary(scope: Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> & { version?: string; historical?: boolean } = {}): Observable<CryptoSummary> {
+    let params = ownerParams({ project: scope.project, cluster: scope.cluster, namespace: scope.namespace, tag: scope.tag });
+    if (scope.version) params = params.set('version', scope.version);
+    if (scope.historical) params = params.set('historical', 'true');
+    return this.http.get<CryptoSummary>(`${this.baseUrl}/crypto/summary`, { params });
+  }
+
+  getCryptoAgility(scope: Pick<OwnerFilter, 'project' | 'cluster' | 'namespace' | 'tag'> & { version?: string; historical?: boolean } = {}): Observable<CryptoAgility> {
+    let params = ownerParams({ project: scope.project, cluster: scope.cluster, namespace: scope.namespace, tag: scope.tag });
+    if (scope.version) params = params.set('version', scope.version);
+    if (scope.historical) params = params.set('historical', 'true');
+    return this.http.get<CryptoAgility>(`${this.baseUrl}/crypto/agility`, { params });
+  }
+
+  getCryptoCertificates(project: string, historical: boolean, days = 90, page = 1, scope: Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> = {}): Observable<PaginatedResponse<CryptoInventoryItem>> {
+    let params = ownerParams(scope).set('expires_within', `${days}d`).set('page', page).set('page_size', 50);
+    if (project) params = params.set('project', project);
+    if (historical) params = params.set('historical', 'true');
+    return this.http.get<PaginatedResponse<CryptoInventoryItem>>(`${this.baseUrl}/crypto/certificates`, { params });
+  }
+
+  cryptoInventoryReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
+    let params = ownerParams(scope);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    const query = params.toString();
+    return `${this.baseUrl}/reports/crypto-inventory${query ? '?' + query : ''}`;
+  }
+
+  cryptoPolicyReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
+    let params = ownerParams(scope);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    const query = params.toString();
+    return `${this.baseUrl}/reports/crypto-policy${query ? '?' + query : ''}`;
+  }
+
+  cryptoMigrationReportUrl(cryptoClass: string, historical: boolean, project = '', scope: CryptoAssetScope = {}): string {
+    let params = ownerParams(scope);
+    if (cryptoClass) params = params.set('class', cryptoClass);
+    if (historical) params = params.set('historical', 'true');
+    if (project) params = params.set('project', project);
+    const query = params.toString();
+    return `${this.baseUrl}/reports/crypto-migration${query ? '?' + query : ''}`;
+  }
+
   getProjectSboms(name: string, page = 1, pageSize = 50): Observable<PaginatedResponse<SBOMListItem>> {
     const params = new HttpParams()
       .set('page', page.toString())
@@ -461,7 +626,28 @@ export class ApiService {
     return this.http.get<ClusterStats>(`${this.baseUrl}/clusters/${encodeURIComponent(cluster)}/stats`);
   }
 
-  getClusterSboms(cluster: string, page = 1, pageSize = 50, origin = ''): Observable<PaginatedResponse<SBOMListItem>> {
+  getClusterSboms(cluster: string, options?: ClusterSbomOptions): Observable<PaginatedResponse<SBOMListItem>>;
+  getClusterSboms(cluster: string, page?: number, pageSize?: number, origin?: string): Observable<PaginatedResponse<SBOMListItem>>;
+  getClusterSboms(
+    cluster: string,
+    pageOrOptions: number | ClusterSbomOptions = 1,
+    pageSize = 50,
+    origin = '',
+  ): Observable<PaginatedResponse<SBOMListItem>> {
+    if (typeof pageOrOptions === 'object' && pageOrOptions !== null) {
+      const opts = pageOrOptions;
+      let params = new HttpParams()
+        .set('page', (opts.page ?? 1).toString())
+        .set('page_size', (opts.pageSize ?? 50).toString());
+      if (opts.origin) params = params.set('origin', opts.origin);
+      if (opts.workloadKind) params = params.set('workload_kind', opts.workloadKind);
+      if (opts.workloadName) params = params.set('workload_name', opts.workloadName);
+      if (opts.workloadUID) params = params.set('workload_uid', opts.workloadUID);
+      return this.http.get<PaginatedResponse<SBOMListItem>>(
+        `${this.baseUrl}/clusters/${encodeURIComponent(cluster)}/sboms`, { params });
+    }
+
+    const page = typeof pageOrOptions === 'number' ? pageOrOptions : 1;
     let params = new HttpParams()
       .set('page', page.toString())
       .set('page_size', pageSize.toString());
@@ -510,4 +696,3 @@ export class ApiService {
       `${this.baseUrl}/namespaces/${encodeURIComponent(namespace)}/sboms`, { params });
   }
 }
-
