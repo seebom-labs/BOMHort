@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	json "github.com/goccy/go-json"
@@ -50,6 +51,8 @@ type Resolver struct {
 	httpClient *http.Client
 	limiter    *ratelimit.TokenBucket
 	license.ResolverCache
+	// hashes caches release file digests per "name@version" (#516).
+	hashes sync.Map
 }
 
 // NewResolver creates a resolver against pypi.org.
