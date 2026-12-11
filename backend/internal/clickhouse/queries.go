@@ -277,6 +277,7 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			s.namespace,
 			s.project,
 			s.origin,
+			s.uploaded_by,
 			ifNull(p.pkg_count, 0) AS package_count,
 			ifNull(v.vuln_count, 0) AS vuln_count,
 			s.quality_score,
@@ -312,7 +313,7 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			&item.DocumentName, &item.DocumentVersion, &ingestedAt,
 			&item.SourceRepo, &item.SourceRef,
 			&item.ImageRef, &item.ImageDigest,
-			&item.Cluster, &item.Namespace, &item.Project, &item.Origin,
+			&item.Cluster, &item.Namespace, &item.Project, &item.Origin, &item.UploadedBy,
 			&item.PackageCount, &item.VulnCount,
 			&item.QualityScore, &item.QualityFlags,
 		); err != nil {
@@ -327,6 +328,13 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 
 	if items == nil {
 		items = []dto.SBOMListItem{}
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
 	}
 
 	return &dto.PaginatedResponse[dto.SBOMListItem]{

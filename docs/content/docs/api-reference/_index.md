@@ -40,12 +40,17 @@ curl -H "X-Service-Token: <service-token>" \
   https://api.bomhort.example.com/api/v1/stats/dashboard
 ```
 
-**API Keys** — multiple pre-shared keys for direct API consumers (CI/CD pipelines, scripts):
+**API Keys** — pre-shared keys for direct API consumers (CI/CD pipelines, scripts). Can be configured as a flat list (`API_KEYS`) or as **named, scoped API keys** (`API_KEYS_JSON` or Helm `apiGateway.auth.apiKeys[]`):
 
 ```bash
 curl -H "X-API-Key: <api-key>" \
   https://api.bomhort.example.com/api/v1/stats/dashboard
 ```
+
+When using named, scoped API keys (#456), each credential has a name and an optional scope restricting allowed `origins`, `clusters`, `namespaces`, or `projects`. On upload (`POST /api/v1/sboms/upload`):
+- If an upload parameter is omitted and the key's scope defines a single allowed value (e.g. `origins: ["ci"]`), that value is automatically applied as the default.
+- If an upload parameter violates the key's scope restrictions, the request is rejected with `403 Forbidden` naming the credential (`credential "ci-key" is not permitted for origin "manual"`). Secrets are never leaked in error responses or startup logs.
+- The key's name is recorded in `uploaded_by` for full attribution.
 
 ### Public endpoints (always accessible)
 
@@ -381,13 +386,13 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 | `cluster` | string | Overrides this instance's configured `CLUSTER_NAME` for the resulting ingestion job. |
 | `namespace` | string | Overrides the configured `NAMESPACE` (#138). The deployment namespace the artifact belongs to, e.g. `payments`. |
 | `project` | string | Overrides the configured `PROJECT` (#57), e.g. `payment-service`. |
+| `origin` | string | SBOM provenance (#455): `cluster-scan`, `ci`, `registry`, `vendor`, or `manual`. Overrides the configured `ORIGIN`; empty is allowed when unknown. |
 | `parent` | string | Overrides the configured `PARENT`: the parent (product) this SBOM's project belongs to. Outranks the mapping file and the automatic grouping ([Project groups](#project-groups)). |
-| `origin` | string | SBOM provenance: `cluster-scan`, `ci`, `registry`, `vendor`, or `manual`. Overrides the configured `ORIGIN`; empty is allowed when unknown. |
 | `tags` | string | Comma-separated grouping labels (#357), e.g. `sandbox-applications,platform`. **Merged** with the instance-wide `TAGS` rather than overriding them — a CI job adding a grouping does not contradict a configured one. Normalised (trimmed, lowercased, deduplicated, max 32 × 64 chars). |
 | `image` | string | SBOM uploads only: OCI reference pinned as `<ref>@sha256:<64 lowercase hex characters>`. Overrides image identity extracted from the root OCI PURL. |
 | `sbom_id` | — | **VEX uploads only** (#350): scopes every statement in the document to this SBOM. Must be a valid SBOM UUID; rejected with `400` on SBOM uploads or malformed values. Without it, the worker resolves the statement's OpenVEX product `@id` against `sboms` (`source_repo`, `document_namespace`, `document_name`); if nothing matches the statement is stored **unscoped** and suppresses nothing — until a later ingest of the product's SBOM lets the **VEX rescue** pass (migration `020`) re-resolve and scope it. |
 
-The ownership parameters are optional and independent. A parameter that is absent **or blank** inherits the instance default — `?namespace=` and omitting it entirely mean the same thing, so a client cannot accidentally blank out a configured value. Values are trimmed. `origin` is normalized to lowercase and values outside its listed vocabulary are rejected.
+The ownership parameters are optional and independent. A parameter that is absent **or blank** inherits the instance default (or the key's single scoped value if uploaded with a scoped API key) — `?namespace=` and omitting it entirely mean the same thing, so a client cannot accidentally blank out a configured value. Values are trimmed. `origin` is normalized to lowercase and values outside its listed vocabulary are rejected.
 
 `tags` is the one exception to that override model: because groupings are many-to-many, upload tags are added to the configured ones instead of replacing them. `project` and `tags` also answer different questions — `project` names *what the artifact is*, `tags` say *what kind of thing it is* — so tagging an upload never collapses it into the tag. See [Fleet Views]({{< relref "/docs/ownership" >}}).
 
@@ -405,7 +410,9 @@ Unlike the bucket/directory ingestion path, the server cannot infer these from a
   "job_type": "sbom",
   "cluster": "production",
   "namespace": "payments",
-  "project": "payment-service"
+  "project": "payment-service",
+  "origin": "ci",
+  "uploaded_by": "ci-pipeline"
 }
 ```
 
@@ -506,6 +513,8 @@ names until re-processed. Project-scoped license exceptions match the exact reso
       "document_version": "1.7.2",
       "package_count": 245,
       "vuln_count": 12,
+      "crypto_inspected": false,
+      "crypto_asset_count": 0,
       "ingested_at": "2026-05-20T14:30:00Z",
       "source_repo": "https://github.com/containerd/containerd",
       "source_ref": "v1.7.2",
@@ -540,6 +549,351 @@ plus `origin`, `total`, `page`, and `page_size`. An unset origin is omitted.
 `image_ref` and `image_digest` are populated from the root OCI PURL in SPDX/CycloneDX documents or overridden by the upload `image` parameter. They are omitted when no digest is available.
 
 `cluster` / `namespace` / `project` (#177) are the three ownership dimensions the SBOM was tagged with at ingest (see [Ownership Data Model]({{< relref "/docs/architecture" >}}#ownership-data-model)). Each is omitted when unset, so single-instance deployments see the same payload as before. The same fields are returned by `GET /api/v1/clusters/{name}/sboms`.
+
+`crypto_inspected` reports whether a crypto snapshot exists; when true,
+`crypto_asset_count` counts declarations in its latest generation. A zero
+count does not prove complete coverage, and a false inspection flag is not an
+assertion that no cryptography exists. These fields are also returned by the
+project, cluster and namespace SBOM list endpoints.
+
+### `GET /api/v1/sboms/{id}/crypto`
+
+Returns paginated cryptographic assets declared in one CycloneDX JSON document.
+`page` defaults to 1 and `page_size` to 50 (maximum 500). The response contains
+`inspected`, `data`, `total`, `page`, and `page_size`. Each asset includes its
+document-local `ref`, `name`, selected `properties`, `used_by_refs` and
+`quantum_class` (`quantum_vulnerable`, `quantum_reduced`, `pqc`, `hybrid`, or `unknown`).
+`used_by_refs` lists direct dependency references and references from declared
+certificate, protocol, cipher-suite, IKEv2 and related-material properties.
+For CycloneDX 1.7 this includes `relatedCryptographicAssets` references in
+certificate, protocol and related-material properties, and IKEv2 transform
+`algorithm` references.
+IKEv2 transforms expose only the standard fields for each transform type
+(`name`, `keyLength`, `group`, and `algorithm` where applicable), plus `esn`;
+legacy string references are retained. The same filtering applies to older
+stored snapshots at read time.
+`used_by_components`, when available, resolves direct references to names in
+the same document only when the reference uniquely identifies a named component.
+Older snapshots may lack names until reinspection; unresolved references remain
+visible in `used_by_refs`. Extraction retains up to 128 references per asset
+and 4,096 per document, and limits each reference to 1,024 bytes and each
+resolved component name to 512 bytes. `used_by_truncated: true` means one or
+more references or names were omitted or shortened; the visible list is
+incomplete and must not be interpreted as the complete set of users.
+For certificates, `signature_algorithm` is the name of the uniquely
+referenced algorithm asset, when resolvable within the same document. It is
+declared metadata, not cryptographic verification of a certificate. To keep
+repeated cross-asset references bounded, this copied name is limited to 512
+bytes; `signature_algorithm_truncated: true` marks an abbreviated value.
+Certificate assets may also contain `certificate_evidence` with source-reported
+`serial_number` and `sha256_fingerprint`, copied only from the corresponding
+`x509:serial-number` and `x509:sha256-fingerprint` component properties.
+`schema_serial_number` and `schema_fingerprint` (`alg` and `content`) come
+instead from CycloneDX `certificateProperties.serialNumber` and `fingerprint`.
+Both serials are retained when they disagree; neither is authoritative.
+CycloneDX defines its fingerprint as a hash of the certificate excluding its
+signature. The extension's fingerprint scope is unspecified and the two
+fingerprints must not be treated as equivalent, even if both use SHA-256.
+Serials are 1–40 hexadecimal characters. The extension fingerprint is 64
+hexadecimal characters, contiguous or as 32 colon-separated octets. Schema
+fingerprints require a CycloneDX hash algorithm and a contiguous hexadecimal
+digest of the corresponding length. Missing, invalid or duplicated properties
+are omitted. These are unverified claims, not evidence that certificates match
+or are trusted. Existing snapshots retain previously captured extension values;
+reinspection of the original document is needed to capture schema values.
+Links involving duplicate component `bom-ref` values are omitted as ambiguous;
+these references do not imply transitive or runtime use.
+
+Document crypto responses can also contain source-reported provenance and TLS
+endpoint probe metadata. This is separate from the asset classification:
+`source` identifies the document timestamp, tool names and description;
+`endpoints` associates source component references and names with explicit TLS
+probe properties. A component name is not independently verified Kubernetes
+ownership. Endpoint dependencies are document associations, not per-connection
+observations.
+
+The recognized property vocabulary is `tls:default:group`,
+`tls:default:signature`, `tls:default:cipher-suite`,
+`tls:tls1.2:group`, `tls:tls1.2:signature`,
+`tls:tls1.2:cipher-suite`, `tls:tls1.3:accepted-groups` and
+`tls:tls1.2:accepted-groups`. Default-probe values, TLS-1.2-probe values
+and accepted groups remain separate; supported groups do not prove passive
+runtime use. Missing values are unknown, not a negative TLS finding.
+Duplicate properties are ambiguous, not a basis for a positive security
+verdict. Other extension properties are not exposed by this extraction.
+The response has optional `source: {timestamp, tools, description}` and
+document-wide `endpoints` and `endpoints_truncated`, independent of the
+requested asset page. Each endpoint contains `ref`, `name`, `default_probe`,
+`tls12_probe`, `tls13_accepted_groups`, `tls12_accepted_groups`,
+`ambiguous_properties`, `ambiguous_ref`, `dependency_refs` and
+`dependency_refs_truncated` and optional `dependency_refs_status`. Each probe retains `group`, `signature` and
+`cipher_suite`, plus `group_class` and `signature_class`. These role-specific
+classes use the asset classification vocabulary but only recognize algorithms
+appropriate to key exchange or authentication respectively. Missing,
+unrecognized, wrong-role or ambiguous values produce `unknown`; a cipher-suite
+name is never used to infer key exchange. They are computed when reading stored
+evidence, so classification-only updates do not need reinspection. Previously
+discarded endpoint properties still require reinspection to populate them.
+Endpoint dependencies are omitted for missing, invalid or
+duplicated component references.
+`dependency_refs_status` is `complete` when a dependency record was reported
+and all its references could be retained, `unreported` when no record exists,
+and `incomplete` when the endpoint reference is ambiguous, the dependency
+record lacks a `dependsOn` array, a target is missing, invalid or ambiguous, or
+the limit was exceeded. A missing status in an older
+snapshot means unknown, not complete or unreported. Duplicate identical target
+references are deduplicated and do not alone make the list incomplete.
+Reinspection is needed to populate this status for historical snapshots.
+An empty list does not establish that no dependency was reported unless its
+status is `complete`.
+
+Extraction retains at most 1,000 endpoints and 4 MiB of serialized endpoint
+data, with `endpoints_truncated` marking omitted records. Each endpoint retains
+up to 256 unique, resolvable dependency references and marks omitted references
+with `dependency_refs_truncated`. TLS property values are limited to 4,096
+ASCII bytes, with up to 128 accepted-group tokens of at most 256 bytes each;
+invalid or duplicated values are listed in `ambiguous_properties` rather
+than selected. Source metadata is display-sanitized and bounded: timestamp
+128 characters, description 4,096, and up to 32 tool names of 256 characters.
+Tool names and timestamps are not identity or authenticity verification.
+See the [TLS evidence guide](/docs/cryptography/#tls-scan-documents-what-the-evidence-means)
+for the distinction between supported algorithms, probe negotiation and
+recorded traffic. No handshake counts, peers or cleartext findings are
+reconstructed from dependencies.
+
+`inspected: false` means no crypto extraction was recorded for this document:
+for example, it predates the feature or is not CycloneDX JSON. An inspected
+document with no assets only means the document declared none; neither result
+proves that a product uses no cryptography or is post-quantum secure.
+Classifications are conservative indicators based on explicit algorithm names
+or recognized classical curve fields; they do not establish runtime use.
+CycloneDX 1.7 `algorithmProperties.ellipticCurve` is retained and its final
+path segment is checked against the recognized classical curves.
+The recognized ECDSA curve names include secp224r1, secp256r1, secp384r1 and
+secp521r1, including the `ECDSA-secp…` names observed in CBOMkit output.
+Recognized aliases also include the classical signature names
+`SHA256withECDSA`, `SHA384withECDSA`, `SHA256withRSA` and
+`RSASSA-PSS with SHA-256`, `RSA-PSS` and `SHA512withRSA`, and classical
+`ffdhe2048`/`ffdhe3072` groups. Recognized PQC aliases include `Kyber512`,
+`Kyber768` and `Kyber1024`; the explicit hybrid names
+`X25519Kyber768Draft00` and `X25519Kyber768` remain hybrid even when a
+classical curve is also declared.
+TLS probe signatures additionally recognize the exact standard RSA-PSS-RSAE,
+RSA-PSS-PSS (SHA-256/384/512), and RSA-PKCS1 (SHA-1/256/384/512)
+signature-scheme names as quantum-vulnerable, never as groups.
+`SecP384r1MLKEM1024` is an explicit recognized hybrid, not a classical-curve-only
+algorithm. Unrecognized hybrid/PQC-marked names do not inherit a vulnerable
+classification merely from a classical curve field; they remain unknown.
+`quantum_reduced` identifies explicitly named AES-128, AES-128-GCM and SHA-256 as having
+reduced theoretical quantum security margins; it does not assert a practical
+break or equate them with quantum-vulnerable public-key algorithms.
+An explicit recognized algorithm name takes precedence over its curve field;
+a curve alone does not establish a hybrid. Key-material values are not included in the extracted assets.
+Protocol assets may include `suite_indicators` for each declared cipher suite.
+Their classes describe uniquely resolved algorithm references, not the whole
+protocol. Missing, ambiguous and unrecognized references are counted separately.
+Merely declaring both classical and PQC algorithms does not establish a hybrid
+construction. Existing crypto snapshots need `-crypto-backfill -crypto-reinspect`
+to acquire these indicators; their stored classifications can also become
+stale when algorithm classification rules change.
+The original document store, if enabled, still preserves the original bytes.
+An invalid ID returns `400`; an unknown SBOM returns `404`.
+
+### `GET /api/v1/projects/{name}/crypto`
+
+Lists documents for a project and product version, defaulting to the latest
+version using the same ordering as the project detail view. Select an older
+version with `?version=`, and paginate with `?page=` and `?page_size=`. Each
+entry reports its `sbom_id`, `source_file`, `version`, `cluster`, `namespace`,
+`inspected` and `asset_count`. Documents remain separate: matching project and
+version does not establish that they describe the same artifact or deployment.
+Use the SBOM crypto endpoint to inspect each document's assets.
+
+### `GET /api/v1/projects/{name}/crypto/history`
+
+Returns paginated product-version rows grouped separately by cluster and namespace,
+ordered by the latest document ingestion time rather than release order. Each row
+contains `documents`, `inspected`, `with_assets`, `assets`, `quantum_vulnerable`,
+`quantum_reduced`, `pqc`, `hybrid` and `unknown`. Uninspected documents have unknown coverage; the declaration counts are
+not runtime or deployment counts. Unknown versions are retained as an empty string.
+`page_size` is capped at 500.
+
+### `GET /api/v1/crypto/inventory`
+
+Returns a paginated, fleet-wide list of declared crypto assets and their
+project, product version, document, source file, cluster and namespace.
+`?class=quantum_vulnerable|quantum_reduced|pqc|hybrid|unknown` filters the conservative
+algorithm classification; `?project=` selects an exact project name.
+`?q=` searches asset names by case-insensitive literal substring (up to 200
+Unicode characters). It also applies to the policy view and all three crypto
+CSV exports. Coverage, summary and certificate endpoints reject non-empty
+`class` or non-blank `q` with `400`; library views do not use these filters.
+`primitive`, `parameter_set`, `protocol_version` and `cert_issuer` match the
+corresponding declared field by case-insensitive literal substring, up to 200
+characters each. Multiple asset filters are intersected; they apply to policy
+and CSV exports too, but are rejected by coverage, summary and certificates.
+`suite_class=quantum_vulnerable|quantum_reduced|pqc|hybrid|unresolved` selects
+protocol assets with at least one matching suite indicator. `unresolved` also
+includes suites without recognized references. These filters use persisted
+document-local reference resolution, so historical snapshots need reinspection
+after extractor changes. They are intersected with the other asset filters.
+`sort=references` orders assets by the number of declared incoming references,
+then document identity; the same order is used by CSV exports. Reference count
+is a prioritization hint, not a count of deployed components or proof of use.
+`?cluster=`, `?namespace=`, and `?tag=` select exact ownership and tag values.
+By default only each project's latest product version within that scope is included.
+`?historical=true` includes all versions. Pagination uses `page` and
+`page_size` (maximum 500).
+`?version=` selects an exact product version and overrides the latest-version
+default; it can also be used with `historical=true`.
+
+This endpoint contains declared assets only. An empty response does not imply
+that a project has no cryptography, and declared algorithms do not prove
+runtime use or post-quantum readiness. Use the project crypto endpoint to
+distinguish uninspected documents from documents without declared assets.
+The inventory page applies its exact-project selection to the inventory,
+policy view, CSV exports, certificate view, library view, and document coverage.
+
+### `GET /api/v1/crypto/coverage`
+
+Returns document counts for the same latest-version selection as the inventory:
+`documents`, `inspected`, `with_assets`, `without_assets`, and `uninspected`.
+`?historical=true` counts documents across all versions. The `project`, `cluster`,
+`version`, `namespace`, and `tag` filters match inventory selection. These are document
+counts, not project counts or proof that inspection captured all cryptography.
+Non-empty `class` and non-blank `q` are rejected with `400`, rather than changing the counts.
+
+### `GET /api/v1/crypto/summary`
+
+Returns declaration counts by `quantum_vulnerable`, `quantum_reduced`, `pqc`,
+`hybrid`, and `unknown`, plus `total`, using the inventory's project,
+version, ownership, tag, and historical selection. These count assets, not
+projects, components, runtime usage, or complete cryptographic coverage.
+Certificates and other non-algorithm assets currently count as unknown.
+`primitives` contains up to ten most frequent declared algorithm primitive
+names and their counts, including `(unspecified)` for missing values. Names
+are limited to 200 characters; non-algorithm assets are excluded.
+Pair this with coverage; no readiness percentage is inferred.
+Non-empty `class` and non-blank `q` are rejected with `400`.
+
+### `GET /api/v1/crypto/agility`
+
+Accepts the same project, version, ownership, tag and historical selection as
+summary; asset filters are rejected. Returns `suites`, `suites_pqc`,
+`suites_hybrid`, `suites_unresolved`, `protocols_without_suite_indicators`,
+`algorithms_without_function`, and up to 20 `functions` with the number of
+distinct normalized algorithm names for each declared function. Suite counts may
+overlap. A suite with no recognized references is unresolved; missing suite
+indicators can also mean an older snapshot requires reinspection. Function names
+are limited to 200 characters. Aggregation across documents is not evidence that
+one deployment can switch algorithms, that PQC is configured, or that a
+classical/PQC combination is hybrid.
+
+### `GET /api/v1/crypto/certificates`
+
+Lists declared certificates with parseable RFC 3339 expiration dates at or
+before the requested horizon, including already-expired certificates.
+`?expires_within=90d` is the default; whole days from `0d` to `36500d` are
+accepted. `?project=` selects an exact project, `?historical=true` includes
+older versions; `cluster`, `namespace` and `tag` have the inventory's scope
+semantics, `version` selects an exact product version, and `page`/`page_size`
+paginate the result. Non-empty `class` and non-blank `q` are rejected with `400`. The response has
+the same shape as crypto inventory, ordered by expiration. Dates outside
+the supported year range (1900–2261) and missing or invalid dates are
+excluded, as are uninspected documents. A zero count is not evidence that
+all certificates have been discovered or are valid.
+
+### `GET /api/v1/crypto/libraries`
+
+Lists SBOM package declarations matching the configured exact-PURL catalogue,
+with project, product version, document, ownership, package PURL and version,
+catalogue name, `pqc_capability`, `reason`, and `open_vulnerabilities`.
+`project_count` is the number of distinct projects declaring the same
+catalogue identity and package version in the current selection; rows remain
+individual declarations, not merged artifacts. Empty package versions are
+grouped as unknown, not as evidence of equal binaries.
+The count uses the same SBOM-scoped, alias-aware VEX resolution as the SBOM
+vulnerability view: only a `not_affected` statement suppresses a finding.
+`?project=` selects an exact project; `?cluster=`, `?namespace=` and `?tag=`
+restrict documents by exact ownership and tag. Latest versions are selected within the
+filtered scope. `?version=` selects an exact product
+version and overrides the latest-version default; `?historical=true` includes
+all versions when `version` is absent. `page_size` is capped at 50.
+
+The default catalogue includes the upstream OpenSSL 3.5.0 PQC threshold for
+`pkg:conan/openssl` and
+Bouncy Castle 1.79 for `pkg:maven/org.bouncycastle/bcprov-jdk18on` and
+`pkg:maven/org.bouncycastle/bcprov-jdk15to18`; the latter artifact's
+[published 1.79 jar](https://repo.maven.apache.org/maven2/org/bouncycastle/bcprov-jdk15to18/1.79/bcprov-jdk15to18-1.79.jar)
+contains the ML-DSA implementation. These are
+conservative confirmed versions, not necessarily the first PQC-capable releases.
+Other entries without a reviewed threshold remain unknown.
+Even a catalogued capability only describes upstream release features: a
+specific build can disable algorithms, and the result does not prove that PQC
+is used or configured. A package absent from the catalogue is not evidence
+that it is non-cryptographic.
+
+### `GET /api/v1/crypto/libraries/summary`
+
+Returns paginated groups by exact catalogue identity (`match`) and declared
+package version, with distinct `project_count` and `document_count` and an
+`open_vulnerabilities` count of distinct document, vulnerability and PURL
+associations after the same VEX evaluation as the individual-declaration
+endpoint. It is not a fleet-wide unique CVE count. Duplicate declarations in
+one document do not multiply findings; the same finding in two documents
+counts twice. Multiple distinct PURLs in a group make its PQC capability
+`unknown`; inspect individual declarations for details. An empty package
+version is unknown and does not imply identical binaries. Filters and page
+size match `/crypto/libraries`.
+
+### `GET /api/v1/reports/crypto-inventory`
+
+Streams all inventory rows as CSV, using the same `project`, `version`, `class`, `q`, `cluster`, `namespace`, `tag`, and
+`historical` filters as the inventory endpoint. The export is not limited to
+the current page. Spreadsheet-formula prefixes in document-provided fields are
+escaped. It lists declared assets only and is not a readiness assessment.
+All three crypto CSV exports abort the HTTP response if a database read or
+write fails mid-stream. A successful status may already have been sent: clients
+must detect failed or incomplete downloads and discard partial CSV files rather
+than treating them as complete.
+
+### `GET /api/v1/crypto/policy`
+
+Evaluates the declared assets selected by the same `project`, `version`, `class`, `q`, `cluster`, `namespace`, `tag`,
+`historical`, `page`, and `page_size` parameters as the crypto inventory.
+The response contains the same inventory fields and `policy_present`, plus a
+`findings` array per asset. Findings identify a `rule_id` when applicable and
+have a `status` of `allowed`, `violation`, `warning`, `deprecated`, `exception`,
+or `unknown`, with an optional `reason` and `sunset`. Multiple matching rules produce multiple findings; an
+`allowed` finding does not override a violation or an unknown finding.
+When missing or invalid metadata prevents assessing a potentially applicable
+restrictive rule, it produces an `unknown` finding even if another rule allows
+the asset.
+Unmatched assets are `unknown`. A missing or malformed certificate expiry is
+unknown; an expired certificate is a violation independent of other rules.
+
+Rules, sunsets, exception expirations and certificate expirations are evaluated
+at request time, not ingest time. An invalid policy returns `500`; an
+unavailable source without a previously loaded version returns `503`. An
+absent local policy is reported as `policy_present: false`, not approval.
+Policy findings cover declared assets only and do not establish completeness
+or runtime use. [Configure the policy](/docs/deployment/#crypto-policy).
+
+### `GET /api/v1/reports/crypto-policy`
+
+Streams policy findings as CSV for all inventory rows selected by `project`,
+`version`, `class`, `q`, `cluster`, `namespace`, `tag` and `historical`. Each matching finding has its own row. Document and
+policy strings are spreadsheet-formula escaped. This uses one policy snapshot
+and evaluation time per export.
+
+### `GET /api/v1/reports/crypto-migration`
+
+Streams declared inventory assets with a conservative review action per
+classification, declared primitive, parameter set, and direct `used_by_count`.
+Reference counts are document-local and are not counts of runtime uses.
+It accepts the inventory's `project`, `version`, `class`, `q`, `cluster`, `namespace`, `tag`, and
+`historical` filters and is not a deployment assessment or an automated
+migration plan; uninspected documents and undeclared cryptography are absent.
 
 ### `GET /api/v1/sboms/{id}/detail`
 

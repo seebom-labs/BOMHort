@@ -257,12 +257,28 @@ type ObjectResult struct {
 // GetObject returns the content of an S3 object as a ReadCloser.
 // The caller must close the returned reader.
 func (c *Client) GetObject(ctx context.Context, bucket, key string) (io.ReadCloser, error) {
+	return c.getObject(ctx, bucket, key, minio.GetObjectOptions{})
+}
+
+// GetObjectIfMatch reads only the version identified by the source ETag.
+func (c *Client) GetObjectIfMatch(ctx context.Context, bucket, key, etag string) (io.ReadCloser, error) {
+	if etag == "" {
+		return nil, fmt.Errorf("cannot read S3 object without an ETag")
+	}
+	var opts minio.GetObjectOptions
+	if err := opts.SetMatchETag(etag); err != nil {
+		return nil, fmt.Errorf("invalid S3 ETag: %w", err)
+	}
+	return c.getObject(ctx, bucket, key, opts)
+}
+
+func (c *Client) getObject(ctx context.Context, bucket, key string, opts minio.GetObjectOptions) (io.ReadCloser, error) {
 	mc, ok := c.clients[bucket]
 	if !ok {
 		return nil, fmt.Errorf("no S3 client configured for bucket %q", bucket)
 	}
 
-	obj, err := mc.GetObject(ctx, bucket, key, minio.GetObjectOptions{})
+	obj, err := mc.GetObject(ctx, bucket, key, opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get S3 object %s/%s: %w", bucket, key, err)
 	}
