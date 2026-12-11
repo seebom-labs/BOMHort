@@ -306,6 +306,20 @@ type LicenseAffectedSBOM struct {
 	DocumentName string `json:"document_name"`
 }
 
+// PackageIntegrityItem is one row of GET /api/v1/packages/integrity: a
+// package, the strongest hash its SBOM states and the result of comparing it
+// with the registry's published hash (#516).
+type PackageIntegrityItem struct {
+	SBOMID         string `json:"sbom_id"`
+	DocumentName   string `json:"document_name,omitempty"`
+	Project        string `json:"project,omitempty"`
+	PackageName    string `json:"package_name"`
+	PackageVersion string `json:"package_version"`
+	PURL           string `json:"purl,omitempty"`
+	Hash           string `json:"hash,omitempty"`
+	Integrity      string `json:"integrity"`
+}
+
 // LicenseDiscrepancyItem is one item in GET /api/v1/licenses/discrepancies.
 // It reports a package where the discovered license (e.g. from ClearlyDefined
 // scan results) differs from the declared license. Declared license remains
