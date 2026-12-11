@@ -516,7 +516,7 @@ one bucket is nested and another flat.
 | `vex_statements` | ReplacingMergeTree | (vuln_id, product_purl, vex_id) | OpenVEX statements |
 | `cve_refresh_log` | MergeTree | (started_at, refresh_id) | CVE refresh run history (timestamp, results, status) |
 | `exploit_refs` | ReplacingMergeTree(last_seen) | (source, cve_id, ref) | Public exploit code per CVE (migration `033`): Nuclei templates, Metasploit modules, Exploit-DB entries. Reference data keyed by CVE, no ownership columns; each source is a snapshot (rows of its newest `last_seen` are current) |
-| `scorecard_results` | ReplacingMergeTree(fetched_at) | (repo) | OpenSSF Scorecard per GitHub repository (migration `039`): status (`ok` / `not-found`), score, checks as parallel arrays, Scorecard date and version. Reference data keyed by repository, no ownership columns; packages are mapped to it at query time |
+| `scorecard_results` | ReplacingMergeTree(fetched_at) | (repo) | OpenSSF Scorecard per GitHub repository (migration `042`): status (`ok` / `not-found`), score, checks as parallel arrays, Scorecard date and version. Reference data keyed by repository, no ownership columns; packages are mapped to it at query time |
 | `github_license_cache` | ReplacingMergeTree | (repo) | Cache for resolved GitHub licenses (avoids API redundancy) |
 | `github_repo_metadata` | ReplacingMergeTree | (repo) | GitHub repo metadata (archived, fork, stars, pushed_at) for dependency health |
 | `registry_license_cache` | ReplacingMergeTree | (registry, package) | Cache for npm/NuGet/deps.dev/Packagist/PyPI resolved licenses; negatives stored as `!<reason>` |
