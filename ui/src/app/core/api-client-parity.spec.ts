@@ -34,6 +34,7 @@ const calls: Record<string, unknown[]> = {
   getArchivedRepos: [2, 20],
   searchPackages: ['net', 2, 10],
   getPackageDetail: ['golang.org/x/net', 1, 50],
+  getPackageScorecard: ['github.com/gorilla/websocket'],
   getProjects: [1, 50, '', 'sandbox'],
   getProjectGroups: [1, 50, 'api', ''],
   getTags: [],

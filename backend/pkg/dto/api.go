@@ -580,6 +580,47 @@ type PackageDetailResponse struct {
 	PageSize      uint64                    `json:"page_size"`
 }
 
+// Status values of PackageScorecardResponse.
+const (
+	// ScorecardOK: the repository has a Scorecard.
+	ScorecardOK = "ok"
+	// ScorecardNotFound: neither deps.dev nor api.scorecard.dev has a
+	// Scorecard for the repository.
+	ScorecardNotFound = "not-found"
+	// ScorecardNotFetched: the repository is known but the cve-refresher has
+	// not fetched its Scorecard yet (first run pending, lookup failed, or
+	// SKIP_SCORECARD).
+	ScorecardNotFetched = "not-fetched"
+	// ScorecardNotApplicable: the package maps to no GitHub repository
+	// (only golang and github purls are mapped).
+	ScorecardNotApplicable = "not-applicable"
+)
+
+// PackageScorecardResponse is the OpenSSF Scorecard of the upstream
+// repository of a package (#61). Score, Date, Version and Checks are only
+// set when Status is "ok".
+type PackageScorecardResponse struct {
+	PackageName string `json:"package_name"`
+	Status      string `json:"status"`
+	// Repo is the "owner/repo" on github.com, empty when not applicable.
+	Repo   string  `json:"repo"`
+	Score  float32 `json:"score"`
+	Date   string  `json:"date"`
+	Source string  `json:"source"`
+	// Version is the Scorecard release that produced the result.
+	Version string `json:"scorecard_version"`
+	// FetchedAt is when BOMHort last asked (RFC 3339), empty if never.
+	FetchedAt string           `json:"fetched_at"`
+	Checks    []ScorecardCheck `json:"checks"`
+}
+
+// ScorecardCheck is one Scorecard check: 0-10, or -1 when inconclusive.
+type ScorecardCheck struct {
+	Name   string `json:"name"`
+	Score  int8   `json:"score"`
+	Reason string `json:"reason"`
+}
+
 // GlobalSearchPackage is a package hit in the global search response.
 type GlobalSearchPackage struct {
 	PackageName  string `json:"package_name"`

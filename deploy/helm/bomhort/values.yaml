@@ -745,6 +745,13 @@ cveRefresher:
       nuclei: ""
       metasploit: ""
       exploitdb: ""
+  # OpenSSF Scorecard of the GitHub repositories the corpus' Go and GitHub
+  # packages come from, shown on the package detail page. Asks deps.dev
+  # (100 repositories per call), then api.scorecard.dev for the ones deps.dev
+  # has no Scorecard for; a result is refreshed after seven days. Disable for
+  # air-gapped installs or to keep the repository list in-house.
+  scorecard:
+    enabled: true
   resources:
     requests:
       cpu: 100m

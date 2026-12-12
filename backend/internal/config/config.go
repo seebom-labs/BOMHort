@@ -132,6 +132,11 @@ type Config struct {
 	SkipExploitRefs bool
 	ExploitFeeds    []exploit.Feed
 
+	// SkipScorecard turns off the cve-refresher's weekly OpenSSF Scorecard
+	// lookup for the corpus' GitHub repositories (deps.dev, then
+	// api.scorecard.dev).
+	SkipScorecard bool
+
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
 	DedupByImageDigest        bool     // Reuse existing image SBOMs when ?image= is supplied
@@ -397,6 +402,7 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.ExploitFeeds = feeds
+	cfg.SkipScorecard = getEnvBool("SKIP_SCORECARD", false)
 
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:
