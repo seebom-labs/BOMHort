@@ -82,17 +82,23 @@ func ExtractPyPIPackage(purl string) (name, version string, ok bool) {
 	if i := strings.LastIndex(rest, "@"); i >= 0 {
 		rest, version = rest[:i], rest[i+1:]
 	}
-	if decoded, err := url.PathUnescape(rest); err == nil {
-		rest = decoded
-	}
-	if decoded, err := url.PathUnescape(version); err == nil {
-		version = decoded
-	}
-	name = nameSeparators.ReplaceAllString(strings.ToLower(strings.TrimSpace(rest)), "-")
-	if name == "" || strings.ContainsAny(name, "/\\ ") {
+	decodedName, err := url.PathUnescape(rest)
+	if err != nil {
 		return "", "", false
 	}
-	version = strings.TrimSpace(version)
+	decodedVersion, err := url.PathUnescape(version)
+	if err != nil {
+		return "", "", false
+	}
+	rawName := strings.TrimSpace(decodedName)
+	if rawName == "" || rawName == "." || rawName == ".." || strings.Contains(rawName, "..") || strings.ContainsAny(rawName, "/\\ ") {
+		return "", "", false
+	}
+	name = nameSeparators.ReplaceAllString(strings.ToLower(rawName), "-")
+	if name == "" || name == "-" {
+		return "", "", false
+	}
+	version = strings.TrimSpace(decodedVersion)
 	switch strings.ToLower(version) {
 	case "unknown", "noassertion", "none", "*", "latest":
 		version = ""
