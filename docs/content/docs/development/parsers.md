@@ -272,3 +272,18 @@ To add support for a new SBOM format:
 {{% alert title="Note" color="info" %}}
 No file extension changes are needed — the scanner accepts all `.json` files and format is detected at parse time by the dispatch layer.
 {{% /alert %}}
+
+## What the Parser Reads: Producer Identifiers
+
+`internal/provenance.Extract` reads Kubernetes and container-image producer identifiers from SBOM documents across all supported formats (#461):
+
+| Identifier | CycloneDX | SPDX 2.3 | SPDX 3.0.1 |
+|---|---|---|---|
+| `k8s_cluster` | `metadata.properties[]` (`name: "k8s_cluster"`) or `waybill:identifiers` | `annotations[].comment` (`k8s_cluster=...` or `waybill-annotation/v1`) | `SpdxDocument.externalIdentifier[]` (`externalIdentifierType: "other"`, `comment: "original-scheme: k8s_cluster"`) |
+| `k8s_namespace` | `metadata.properties[]` (`name: "k8s_namespace"`) or `waybill:identifiers` | `annotations[].comment` (`k8s_namespace=...` or `waybill-annotation/v1`) | `SpdxDocument.externalIdentifier[]` (`original-scheme: k8s_namespace`) |
+| `k8s_workload_kind` | `metadata.properties[]` (`name: "k8s_workload_kind"`) or `waybill:identifiers` | `annotations[].comment` (`k8s_workload_kind=...` or `waybill-annotation/v1`) | `SpdxDocument.externalIdentifier[]` (`original-scheme: k8s_workload_kind`) |
+| `k8s_workload_name` | `metadata.properties[]` (`name: "k8s_workload_name"`) or `waybill:identifiers` | `annotations[].comment` (`k8s_workload_name=...` or `waybill-annotation/v1`) | `SpdxDocument.externalIdentifier[]` (`original-scheme: k8s_workload_name`) |
+| `k8s_workload_uid` | `metadata.properties[]` (`name: "k8s_workload_uid"`) or `waybill:identifiers` | `annotations[].comment` (`k8s_workload_uid=...` or `waybill-annotation/v1`) | `SpdxDocument.externalIdentifier[]` (`original-scheme: k8s_workload_uid`) |
+| `image` | `metadata.properties[]` (`name: "image"`) or `waybill:identifiers` | `annotations[].comment` (`image=...` or `waybill-annotation/v1`) | `SpdxDocument.externalIdentifier[]` (`original-scheme: image`) |
+
+In-toto attestation envelopes are unwrapped one level (`predicate`) before extraction. Explicit upload parameters, bucket config, and instance config always outrank document-extracted identifiers.
