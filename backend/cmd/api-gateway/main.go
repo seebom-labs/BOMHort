@@ -2553,16 +2553,10 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					return
 				}
 				if existingImage == nil {
-					exists, err := store.HashExists(r.Context(), hash)
-					if err != nil {
-						logRequestErrorf(r, "ERROR: source SBOM lookup for image reuse: %v", err)
-						writeError(w, http.StatusInternalServerError, "Failed to look up existing SBOM")
-						return
-					}
 					if exists {
 						existingImage, err = store.FindSBOMByHash(r.Context(), hash)
 						if err != nil {
-							log.Printf("ERROR: source SBOM lookup for image reuse: %v", err)
+							logRequestErrorf(r, "ERROR: source SBOM lookup for image reuse: %v", err)
 							writeError(w, http.StatusInternalServerError, "Failed to look up existing SBOM")
 							return
 						}
@@ -2591,7 +2585,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			} else if fileType != models.JobTypeVEX {
 				matchingOwner, err := store.FindSBOMByHashOwner(r.Context(), hash, cluster, namespace, project, uploadOrigin)
 				if err != nil {
-					log.Printf("ERROR: upload hash check for %s: %v", sanitizeLogParam(filename), err)
+					logRequestErrorf(r, "ERROR: upload hash check for %s: %v", sanitizeLogParam(filename), err)
 					writeError(w, http.StatusInternalServerError, "Failed to check for duplicate upload")
 					return
 				}
@@ -2606,7 +2600,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				}
 				pendingJob, err := store.FindPendingSBOMJob(r.Context(), hash, cluster, namespace, project, uploadOrigin)
 				if err != nil {
-					log.Printf("ERROR: pending SBOM job lookup for %s: %v", sanitizeLogParam(filename), err)
+					logRequestErrorf(r, "ERROR: pending SBOM job lookup for %s: %v", sanitizeLogParam(filename), err)
 					writeError(w, http.StatusInternalServerError, "Failed to check for a pending upload")
 					return
 				}
@@ -2620,14 +2614,14 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				}
 				existingSBOM, err := store.FindSBOMByHash(r.Context(), hash)
 				if err != nil {
-					log.Printf("ERROR: source SBOM lookup for content reuse: %v", err)
+					logRequestErrorf(r, "ERROR: source SBOM lookup for content reuse: %v", err)
 					writeError(w, http.StatusInternalServerError, "Failed to look up existing SBOM")
 					return
 				}
 				if existingSBOM != nil {
 					sbomID, err := store.CloneImageSBOM(r.Context(), *existingSBOM, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
 					if err != nil {
-						log.Printf("ERROR: clone SBOM by content hash: %v", err)
+						logRequestErrorf(r, "ERROR: clone SBOM by content hash: %v", err)
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing SBOM")
 						return
 					}
@@ -2640,68 +2634,8 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					})
 					return
 				}
-				exists, err := store.HashExists(r.Context(), hash)
-				if err != nil {
-					log.Printf("ERROR: upload hash check for %s: %v", sanitizeLogParam(filename), err)
-					writeError(w, http.StatusInternalServerError, "Failed to check for duplicate upload")
-					return
-				}
 				if exists {
 					writeError(w, http.StatusConflict, "Identical SBOM content is already queued; retry the upload after ingestion completes")
-					return
-				}
-			}
-
-			// Validate content before persisting/enqueueing so bad uploads fail
-			// fast with a 400 instead of a 202 that silently fails in the worker
-			// minutes later. This intentionally stays lightweight: a full parse
-			// (package/component extraction) belongs to the parsing-worker, not
-			// here — duplicating it would undercut the point of the push model,
-			// which is to reuse the existing ingestion pipeline unmodified.
-			if _, err := tmp.Seek(0, io.SeekStart); err != nil {
-				log.Printf("ERROR: upload seek for %s: %v", sanitizeLogParam(filename), err)
-				writeError(w, http.StatusInternalServerError, "Failed to validate upload")
-				return
-			}
-			switch fileType {
-			case models.JobTypeVEX:
-				if _, err := vex.Parse(tmp, filename); err != nil {
-					writeError(w, http.StatusBadRequest, "Invalid VEX content: "+err.Error())
-					return
-				}
-			default: // sbom
-				// We don't require a recognized format marker
-				// (bomFormat/spdxVersion/predicateType) to be present — sbom.Parse
-				// falls back to the SPDX parser for unrecognized shapes and handles
-				// unknown input gracefully. We only need to catch content that isn't
-				// a well-formed JSON document.
-				//
-				// Decode into json.RawMessage rather than a typed probe struct:
-				// Decode reads exactly one JSON value and silently ignores anything
-				// after it, and a bare `null` decodes successfully into any struct.
-				// Both would let malformed payloads through with a 202 and defer the
-				// failure to the worker — the exact outcome this check exists to
-				// prevent. The trailing-data and object-shape checks below close that gap.
-				dec := json.NewDecoder(tmp)
-				var raw json.RawMessage
-				if err := dec.Decode(&raw); err != nil {
-					writeError(w, http.StatusBadRequest, "Invalid SBOM content: not valid JSON")
-					return
-				}
-				// A second Decode must hit io.EOF, i.e. nothing but whitespace follows
-				// the first document. Deliberately not dec.More(), which is
-				// `peek() != ']' && peek() != '}'` — that catches `{...}{...}` and
-				// `{...} junk`, but reports false for a trailing `]` or `}`, so
-				// `{"spdxVersion":"x"}]` would slip through as a valid document.
-				if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
-					writeError(w, http.StatusBadRequest, "Invalid SBOM content: unexpected trailing data after the JSON document")
-					return
-				}
-				// Every supported SBOM format (SPDX, CycloneDX, in-toto envelope) is
-				// a JSON object at the top level. null / arrays / bare scalars are
-				// syntactically valid JSON but can never be a parseable SBOM.
-				if len(raw) == 0 || raw[0] != '{' {
-					writeError(w, http.StatusBadRequest, "Invalid SBOM content: expected a JSON object at the top level")
 					return
 				}
 			}
