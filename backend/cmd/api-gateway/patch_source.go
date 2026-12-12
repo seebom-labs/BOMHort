@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 
@@ -60,7 +59,7 @@ func authorizeSBOMTarget(w http.ResponseWriter, r *http.Request, finder sbomTarg
 	}
 	target, err := finder.FindSBOMByID(r.Context(), sbomID)
 	if err != nil {
-		log.Printf("ERROR: %s ownership lookup for %s: %v", action, sanitizeLogParam(sbomID), err)
+		logRequestErrorf(r, "ERROR: %s ownership lookup for %s: %v", action, sanitizeLogParam(sbomID), err)
 		writeError(w, http.StatusInternalServerError, "Failed to read SBOM")
 		return false
 	}
@@ -69,7 +68,7 @@ func authorizeSBOMTarget(w http.ResponseWriter, r *http.Request, finder sbomTarg
 		return false
 	}
 	if err := authKey.Scope.CheckUpload(authKey.Name, target.Origin, target.Cluster, target.Namespace, target.Project); err != nil {
-		log.Printf("AUTH: %s forbidden for key %q from %s: %v", action, authKey.Name, clientIP(r), err)
+		logRequestErrorf(r, "AUTH: %s forbidden for key %q from %s: %v", action, authKey.Name, clientIP(r), err)
 		writeError(w, http.StatusForbidden, err.Error())
 		return false
 	}
@@ -179,7 +178,7 @@ func patchSBOMSourceHandler(cfg *config.Config, store sourceUpdater, reader sour
 				writeError(w, http.StatusNotFound, "SBOM not found")
 				return
 			}
-			log.Printf("ERROR: patch source update for %s: %v", sanitizeLogParam(sbomID), err)
+			logRequestErrorf(r, "ERROR: patch source update for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to update SBOM")
 			return
 		}
@@ -190,7 +189,7 @@ func patchSBOMSourceHandler(cfg *config.Config, store sourceUpdater, reader sour
 				writeError(w, http.StatusNotFound, "SBOM not found")
 				return
 			}
-			log.Printf("ERROR: patch source read for %s: %v", sanitizeLogParam(sbomID), err)
+			logRequestErrorf(r, "ERROR: patch source read for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to read SBOM")
 			return
 		}

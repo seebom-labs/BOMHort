@@ -13,6 +13,7 @@ func TestLoad_Defaults(t *testing.T) {
 		"SBOM_DIR", "API_PORT", "WORKER_BATCH_SIZE", "SKIP_OSV", "SBOM_LIMIT",
 		"S3_BUCKETS", "S3_BUCKET",
 		"DEDUP_BY_IMAGE_DIGEST",
+		"MAX_CONCURRENT_UPLOADS",
 		"ORIGIN",
 		"CORS_ALLOWED_ORIGINS", "CORS_ALLOWED_METHODS", "CORS_ALLOWED_HEADERS",
 		"CORS_ALLOW_CREDENTIALS", "CORS_MAX_AGE",
@@ -70,6 +71,15 @@ func TestLoad_Defaults(t *testing.T) {
 	}
 	if cfg.WorkerID == "" {
 		t.Error("expected non-empty WorkerID (should be hostname)")
+	}
+	if cfg.MaxDocumentSizeMB != 50 {
+		t.Errorf("expected default MaxDocumentSizeMB 50, got %d", cfg.MaxDocumentSizeMB)
+	}
+	if cfg.MaxUploadSizeMB != 50 {
+		t.Errorf("expected default MaxUploadSizeMB 50, got %d", cfg.MaxUploadSizeMB)
+	}
+	if cfg.MaxConcurrentUploads != 10 {
+		t.Errorf("expected default MaxConcurrentUploads 10, got %d", cfg.MaxConcurrentUploads)
 	}
 	if len(cfg.S3Buckets) != 0 {
 		t.Errorf("expected no S3 buckets by default, got %d", len(cfg.S3Buckets))
@@ -156,6 +166,26 @@ func TestLoad_MaxUploadSizeMB_Default(t *testing.T) {
 	if cfg.MaxUploadSizeMB != 50 {
 		t.Errorf("expected default MaxUploadSizeMB=50, got %d", cfg.MaxUploadSizeMB)
 	}
+}
+
+func TestLoad_MaxConcurrentUploads(t *testing.T) {
+	t.Run("zero disables the limit", func(t *testing.T) {
+		t.Setenv("MAX_CONCURRENT_UPLOADS", "0")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() error: %v", err)
+		}
+		if cfg.MaxConcurrentUploads != 0 {
+			t.Fatalf("MaxConcurrentUploads = %d, want 0", cfg.MaxConcurrentUploads)
+		}
+	})
+
+	t.Run("negative value is rejected", func(t *testing.T) {
+		t.Setenv("MAX_CONCURRENT_UPLOADS", "-1")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "MAX_CONCURRENT_UPLOADS") {
+			t.Fatalf("Load() error = %v, want MAX_CONCURRENT_UPLOADS validation error", err)
+		}
+	})
 }
 
 func TestLoad_S3Buckets_SkipScan(t *testing.T) {
@@ -738,5 +768,18 @@ func TestLoad_CORS_MethodsNormalization(t *testing.T) {
 
 	if cfg.CORSAllowedMethods != "GET, PATCH, OPTIONS" {
 		t.Errorf("CORSAllowedMethods = %q, want 'GET, PATCH, OPTIONS'", cfg.CORSAllowedMethods)
+	}
+}
+
+func TestLoad_MaxDocumentSizeMB(t *testing.T) {
+	for in, want := range map[string]int{"0": 0, "200": 200, "-1": 50, "99999999999": 50, "abc": 50} {
+		t.Setenv("MAX_DOCUMENT_SIZE_MB", in)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.MaxDocumentSizeMB; got != want {
+			t.Errorf("MAX_DOCUMENT_SIZE_MB=%q: got %d, want %d", in, got, want)
+		}
 	}
 }

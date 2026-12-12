@@ -123,6 +123,8 @@ anything. See [Retroactive application](/docs/license-exceptions/#retroactive-ap
 
 {{% alert title="Tip" color="success" %}}
 Changes to **VEX files** do **not** require a full re-ingestion. VEX matching is applied at query time. Simply add or update your `.openvex.json` files and trigger an incremental re-ingestion to pick them up. Note that statements are scoped to the SBOM whose product they describe (#350): the worker maps the OpenVEX product `@id` to an SBOM (or use `?sbom_id=` on upload); statements whose product matches no SBOM are stored **unscoped** and suppress **nothing** — there is no global or fleet-wide VEX scope. Check the worker logs for the warning. If the product's SBOM merely had not been ingested yet, the VEX rescue pass (migration `020`) scopes the statement automatically once it arrives.
+
+**One document, several products, same CVE and component.** Each statement is stored under the product's `@id`, so an OpenVEX document that states the same vulnerability for the same component in several products (two releases, two images) keeps one decision per product (#591). If the same product, vulnerability and component appear more than once in one document, the statement with the latest `timestamp` wins. Documents ingested by older versions lost all but one of those per-product statements, and that loss cannot be repaired from the database. Re-uploading the same file does not help either: it is a hash duplicate, and the worker skips a document `@id` it has already ingested. To restore the missing decisions, re-issue the document with a **new `@id`** and ingest it again.
 {{% /alert %}}
 
 ---

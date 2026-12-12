@@ -78,6 +78,10 @@ All credential comparisons are constant-time (`crypto/subtle.ConstantTimeCompare
 
 ## Common Patterns
 
+### Request ID
+
+Every response carries an `X-Request-ID` header (exposed to browsers via CORS). A client-supplied `X-Request-ID` of at most 64 characters is echoed after control characters are stripped; otherwise a UUID is generated. The ID appears in the access log (method, path, status, duration, client IP — never headers, query strings or bodies) and in error log lines, so quote it when reporting a problem.
+
 ### Pagination
 
 Paginated endpoints accept:
@@ -374,10 +378,18 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 |--------|----------|-------------|
 | `X-Filename` | ✅ | Original filename. Must end in `.spdx.json`, `.cdx.json`, `.openvex.json`, `.vex.json`, or a generic `.json` (format auto-detected downstream, same as local scans). Only the base name is used — any directory components are stripped before the file is stored. |
 | `X-Source-Repo` | — | Source repository URL for the product this SBOM describes (#332), e.g. `https://github.com/example-org/example-app`. Must be a plain `http(s)` URL without credentials — rejected with `400` otherwise. Overrides whatever the parser would extract from the document. Normalised before storage (`.git` suffix stripped, inline `@ref` split off). |
+| `X-Workload-Kind` / `X-Workload-Name` / `X-Workload-UID` | — | Runtime workload identity (#458); same as the `workload_*` query parameters below, which take precedence. |
 | `X-Source-Ref` | — | Commit SHA, tag or branch the SBOM was generated from. No whitespace, max 256 chars. An explicit value outranks a ref embedded in `X-Source-Repo`. |
 | `Authorization` / `X-Service-Token` / `X-API-Key` | ✅ | Same credential options as the rest of the API — see [Authentication](#authentication). |
 
-**Body:** Raw SBOM or VEX JSON content (not multipart form data). Max size is `MAX_UPLOAD_SIZE_MB` (Helm: `apiGateway.maxUploadSizeMB`, default 50 MB); larger bodies are rejected with `413`.
+**Body:** Raw SBOM or VEX JSON content (not multipart form data). Max size is `MAX_UPLOAD_SIZE_MB` (Helm: `apiGateway.maxUploadSizeMB`, default 50 MB); larger bodies are rejected with `413`. The lower of this and `MAX_DOCUMENT_SIZE_MB` (default 50, `0` = unlimited) applies.
+
+Concurrent requests are limited by `MAX_CONCURRENT_UPLOADS` (Helm:
+`apiGateway.maxConcurrentUploads`, default 10 per gateway replica). When every
+slot is busy, the endpoint returns `429` with `Retry-After: 5`. Set the limit
+to `0` to disable it. A stalled request body times out after two minutes without
+read progress; progress resets this idle timeout, so large uploads can continue
+longer.
 
 **Query Parameters:**
 
@@ -389,6 +401,9 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 | `origin` | string | SBOM provenance (#455): `cluster-scan`, `ci`, `registry`, `vendor`, or `manual`. Overrides the configured `ORIGIN`; empty is allowed when unknown. |
 | `parent` | string | Overrides the configured `PARENT`: the parent (product) this SBOM's project belongs to. Outranks the mapping file and the automatic grouping ([Project groups](#project-groups)). |
 | `tags` | string | Comma-separated grouping labels (#357), e.g. `sandbox-applications,platform`. **Merged** with the instance-wide `TAGS` rather than overriding them — a CI job adding a grouping does not contradict a configured one. Normalised (trimmed, lowercased, deduplicated, max 32 × 64 chars). |
+| `workload_kind` | string | Kubernetes workload kind (#458), case-insensitive: `Deployment`, `DaemonSet`, `StatefulSet`, `Job`, `CronJob`, `Pod`, `ReplicaSet`, `ReplicationController`, `Rollout`. Stored in canonical casing; anything else is rejected with `400`. |
+| `workload_name` | string | Workload name, e.g. `payment-service`. When `project` is not set, `project` defaults to it. |
+| `workload_uid` | string | Kubernetes workload UID; must be a UUID, otherwise `400`. |
 | `image` | string | SBOM uploads only: OCI reference pinned as `<ref>@sha256:<64 lowercase hex characters>`. Overrides image identity extracted from the root OCI PURL. |
 | `sbom_id` | — | **VEX uploads only** (#350): scopes every statement in the document to this SBOM. Must be a valid SBOM UUID; rejected with `400` on SBOM uploads or malformed values. Without it, the worker resolves the statement's OpenVEX product `@id` against `sboms` (`source_repo`, `document_namespace`, `document_name`); if nothing matches the statement is stored **unscoped** and suppresses nothing — until a later ingest of the product's SBOM lets the **VEX rescue** pass (migration `020`) re-resolve and scope it. |
 
@@ -430,7 +445,8 @@ With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, defaul
 **Errors:**
 - `400` — Missing `X-Filename` header, unsupported file extension, empty body, malformed image/source metadata, or content that fails validation (SBOM uploads must be a single well-formed JSON object; VEX uploads must be a valid OpenVEX document — see below)
 - `403` — `AUTH_ENABLED` is not `true` on this instance
-- `413` — Body exceeds `MAX_UPLOAD_SIZE_MB`
+- `413` — Body exceeds `MAX_UPLOAD_SIZE_MB` or `MAX_DOCUMENT_SIZE_MB`
+- `429` — All concurrent upload slots are occupied; retry after the `Retry-After` value
 - `409` — Image digest reuse is enabled but identical content is still queued and has not been ingested yet
 - `500` — Storage (S3 or local) or ingestion-queue failure
 - `503` — No push-storage backend is configured (no `skipScan` S3 bucket, and `SBOM_DIR` isn't writable or is disabled with `SBOM_DIR_DISABLED=true`)
@@ -500,6 +516,12 @@ names until re-processed. Project-scoped license exceptions match the exact reso
 | `search` | string | — | Filter by document name or source file (case-insensitive) |
 | `digest` | string | — | Exact OCI SHA-256 digest filter |
 | `image` | string | — | Image-reference prefix filter |
+| `cluster` | string | — | Exact cluster filter (#459) |
+| `workload_kind` | string | — | Runtime workload kind filter (#458); unknown kinds return `400` |
+| `workload_name` | string | — | Exact workload name filter (#458) |
+| `workload_uid` | string | — | Exact workload UID filter (#458); must be a UUID. Names repeat across kinds and recreated workloads, the UID does not. |
+
+`workload_kind`, `workload_name` and `workload_uid` are omitted from list and detail items when unset.
 
 **Response:** `200 OK`
 ```json
@@ -2484,7 +2506,7 @@ Configured via environment variables for cross-origin web clients and dashboards
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | `*` | Comma-separated list of allowed origins (e.g. `https://dashboard.example.com`). Set to specific origins in production. |
 | `CORS_ALLOWED_METHODS` | _(route defaults)_ | Comma-separated allowed HTTP methods (e.g. `GET,POST,PATCH,OPTIONS`). When unset, defaults to route-scoped methods: `GET, HEAD, OPTIONS`, with `POST` on upload/evidence endpoints and `PATCH` on `/api/v1/sboms/{id}`. Setting this replaces the defaults globally across all routes. |
-| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
+| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref, X-Request-ID` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
 | `CORS_ALLOW_CREDENTIALS` | `false` | When `true`, emits `Access-Control-Allow-Credentials: true` for matched origins. Per W3C CORS specifications, credentials are never sent with wildcard `*` origins. |
 | `CORS_MAX_AGE` | `86400` | Preflight cache duration in seconds (`Access-Control-Max-Age`). Set to `0` to disable preflight caching. |
 

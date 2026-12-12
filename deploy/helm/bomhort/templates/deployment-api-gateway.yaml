@@ -43,6 +43,15 @@ spec:
                 name: {{ .Release.Name }}-config
             - secretRef:
                 name: {{ .Release.Name }}-secret
+          {{- $maxConcurrentUploads := .Values.apiGateway.maxConcurrentUploads }}
+          {{- /* Absent on `helm upgrade --reuse-values` from an older chart: the binary default (10) applies. */}}
+          {{- $hasMaxConcurrentUploads := not (kindIs "invalid" $maxConcurrentUploads) }}
+          {{- if and $hasMaxConcurrentUploads (not (or (kindIs "float64" $maxConcurrentUploads) (kindIs "int" $maxConcurrentUploads) (kindIs "int64" $maxConcurrentUploads))) }}
+          {{- fail (printf "apiGateway.maxConcurrentUploads must be a number (got %v)" $maxConcurrentUploads) }}
+          {{- end }}
+          {{- if and $hasMaxConcurrentUploads (lt (int64 $maxConcurrentUploads) 0) }}
+          {{- fail "apiGateway.maxConcurrentUploads must not be negative (0 = unlimited)" }}
+          {{- end }}
           {{- $queryLimits := list }}
           {{- range $key, $env := dict "maxExecutionTime" "CLICKHOUSE_MAX_EXECUTION_TIME" "maxMemoryUsage" "CLICKHOUSE_MAX_MEMORY_USAGE" "maxThreads" "CLICKHOUSE_MAX_THREADS" }}
           {{- $v := index ($.Values.apiGateway.queryLimits | default dict) $key }}
@@ -60,7 +69,7 @@ spec:
           {{- $privateVulnsEnv := include "bomhort.privateVulnerabilities.env" . }}
           {{- $cryptoPolicy := .Values.cryptoPolicy | default dict }}
           {{- $cryptoLibraries := .Values.cryptoLibraries | default dict }}
-          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled .Values.apiGateway.auth.enabled .Values.apiGateway.maxUploadSizeMB .Values.apiGateway.teaBaseUrl .Values.apiGateway.dedupByImageDigest $queryLimits $exceptionsEnv $privateVulnsEnv (and $cryptoPolicy.enabled $cryptoPolicy.tokenSecretName) }}
+          {{- if or .Values.clickhouse.userPasswordSecret.enabled .Values.s3.credentialsSecret.enabled .Values.apiGateway.auth.enabled .Values.apiGateway.maxUploadSizeMB .Values.apiGateway.teaBaseUrl .Values.apiGateway.dedupByImageDigest $queryLimits $exceptionsEnv $privateVulnsEnv (and $cryptoPolicy.enabled $cryptoPolicy.tokenSecretName) $hasMaxConcurrentUploads }}
           env:
             {{- if and $cryptoPolicy.enabled $cryptoPolicy.tokenSecretName }}
             - name: CRYPTO_POLICY_SOURCE_TOKEN
@@ -128,6 +137,10 @@ spec:
                   key: API_KEYS_JSON
                   {{- end }}
                   optional: true
+            {{- end }}
+            {{- if $hasMaxConcurrentUploads }}
+            - name: MAX_CONCURRENT_UPLOADS
+              value: {{ $maxConcurrentUploads | quote }}
             {{- end }}
             {{- if .Values.apiGateway.maxUploadSizeMB }}
             - name: MAX_UPLOAD_SIZE_MB
