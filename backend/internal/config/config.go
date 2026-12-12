@@ -69,11 +69,16 @@ type S3BucketConfig struct {
 // Config holds all configuration values, read from environment variables.
 type Config struct {
 	// ClickHouse connection
-	ClickHouseHost     string
-	ClickHousePort     int
-	ClickHouseDatabase string
-	ClickHouseUser     string
-	ClickHousePassword string
+	ClickHouseHost       string
+	ClickHousePort       int
+	ClickHouseDatabase   string
+	ClickHouseUser       string
+	ClickHousePassword   string
+	ClickHouseSecure     bool   // Enable TLS for ClickHouse connection (CLICKHOUSE_SECURE)
+	ClickHouseSkipVerify bool   // Skip TLS certificate verification (CLICKHOUSE_SKIP_VERIFY)
+	ClickHouseCAFile     string // Path to custom CA cert file (CLICKHOUSE_CA_FILE)
+	ClickHouseCertFile   string // Path to client certificate file (CLICKHOUSE_CERT_FILE)
+	ClickHouseKeyFile    string // Path to client private key file (CLICKHOUSE_KEY_FILE)
 
 	// Per-query limits sent as ClickHouse session settings on every query of
 	// this process (#344-I). 0 means "not set": the server or user profile
@@ -287,12 +292,26 @@ const (
 
 // Load reads configuration from environment variables with sensible defaults.
 func Load() (*Config, error) {
+	clickHouseSecure, err := getEnvBoolStrict("CLICKHOUSE_SECURE", false)
+	if err != nil {
+		return nil, err
+	}
+	clickHouseSkipVerify, err := getEnvBoolStrict("CLICKHOUSE_SKIP_VERIFY", false)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg := &Config{
 		ClickHouseHost:             getEnv("CLICKHOUSE_HOST", "localhost"),
 		ClickHousePort:             getEnvInt("CLICKHOUSE_PORT", 9000),
 		ClickHouseDatabase:         getEnv("CLICKHOUSE_DATABASE", "bomhort"),
 		ClickHouseUser:             getEnv("CLICKHOUSE_USER", "default"),
 		ClickHousePassword:         getEnv("CLICKHOUSE_PASSWORD", ""),
+		ClickHouseSecure:           clickHouseSecure,
+		ClickHouseSkipVerify:       clickHouseSkipVerify,
+		ClickHouseCAFile:           getEnv("CLICKHOUSE_CA_FILE", ""),
+		ClickHouseCertFile:         getEnv("CLICKHOUSE_CERT_FILE", ""),
+		ClickHouseKeyFile:          getEnv("CLICKHOUSE_KEY_FILE", ""),
 		SBOMDir:                    getEnv("SBOM_DIR", "./sboms"),
 		SBOMDirDisabled:            getEnvBool("SBOM_DIR_DISABLED", false),
 		APIPort:                    getEnvInt("API_PORT", 8080),
@@ -354,6 +373,9 @@ func Load() (*Config, error) {
 		MCPAPIKey:         getEnv("MCP_API_KEY", ""),
 		MCPServiceToken:   getEnv("MCP_SERVICE_TOKEN", ""),
 		MCPRequestTimeout: getEnvInt("MCP_REQUEST_TIMEOUT_SECONDS", 30),
+	}
+	if err := cfg.ValidateClickHouseTLS(); err != nil {
+		return nil, err
 	}
 
 	if cfg.MaxConcurrentUploads < 0 {
@@ -553,6 +575,22 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
+// ValidateClickHouseTLS rejects TLS options that would otherwise be ignored
+// and incomplete mutual-TLS credentials. It is also called by the connection
+// builder because some callers construct Config directly instead of using Load.
+func (c *Config) ValidateClickHouseTLS() error {
+	if !c.ClickHouseSecure {
+		if c.ClickHouseSkipVerify || c.ClickHouseCAFile != "" || c.ClickHouseCertFile != "" || c.ClickHouseKeyFile != "" {
+			return fmt.Errorf("ClickHouse TLS options require CLICKHOUSE_SECURE=true")
+		}
+		return nil
+	}
+	if (c.ClickHouseCertFile == "") != (c.ClickHouseKeyFile == "") {
+		return fmt.Errorf("CLICKHOUSE_CERT_FILE and CLICKHOUSE_KEY_FILE must be configured together")
+	}
+	return nil
+}
+
 // IngestLayout returns the parsed instance-wide ingestion path layout.
 // Load() already rejects a malformed layout, so the parse cannot fail here;
 // a disabled layout is returned rather than propagating a second error to
@@ -654,9 +692,16 @@ func (c *Config) OriginalStoreBucket() string {
 
 // ClickHouseDSN returns the ClickHouse connection string.
 func (c *Config) ClickHouseDSN() string {
-	return fmt.Sprintf("clickhouse://%s:%s@%s:%d/%s",
+	secureParam := ""
+	if c.ClickHouseSecure {
+		secureParam = "?secure=true"
+		if c.ClickHouseSkipVerify {
+			secureParam += "&skip_verify=true"
+		}
+	}
+	return fmt.Sprintf("clickhouse://%s:%s@%s:%d/%s%s",
 		c.ClickHouseUser, c.ClickHousePassword,
-		c.ClickHouseHost, c.ClickHousePort, c.ClickHouseDatabase)
+		c.ClickHouseHost, c.ClickHousePort, c.ClickHouseDatabase, secureParam)
 }
 
 // deduplicateBuckets removes duplicate bucket entries by name.
@@ -780,6 +825,18 @@ func getEnvBool(key string, fallback bool) bool {
 		return fallback
 	}
 	return val == "1" || val == "true" || val == "yes"
+}
+
+func getEnvBoolStrict(key string, fallback bool) (bool, error) {
+	val, ok := os.LookupEnv(key)
+	if !ok {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(strings.TrimSpace(val))
+	if err != nil {
+		return false, fmt.Errorf("invalid %s %q (want a boolean such as true or false)", key, val)
+	}
+	return parsed, nil
 }
 
 func boolPtr(v bool) *bool { return &v }
