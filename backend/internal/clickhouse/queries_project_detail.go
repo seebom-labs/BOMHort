@@ -447,7 +447,7 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows error: %w", err)
 	}
-	if err := c.enrichFindings(ctx, items); err != nil {
+	if err := c.enrichFindings(ctx, items, nil); err != nil {
 		return nil, err
 	}
 	if err := c.enrichKEV(ctx, items); err != nil {
