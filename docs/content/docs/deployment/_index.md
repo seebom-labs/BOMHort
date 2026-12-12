@@ -1300,7 +1300,7 @@ cveRefresher:
     enabled: true   # false: skip the lookup
 ```
 
-The lookup tells deps.dev and `api.scorecard.dev` which repositories the instance depends on. Disable it for air-gapped installs or when that list must stay in-house. Outside Helm the variable is `SKIP_SCORECARD`. The data lives in `scorecard_results` (migration `042`), keyed by repository, so a score is shared by every SBOM using it.
+The lookup tells deps.dev and `api.scorecard.dev` which repositories the instance depends on. Disable it for air-gapped installs or when that list must stay in-house. Outside Helm the variable is `SKIP_SCORECARD`. The data lives in `scorecard_results` (migration `043`), keyed by repository, so a score is shared by every SBOM using it.
 
 ## 9. Full Deployment Example
 
