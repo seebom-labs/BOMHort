@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -440,6 +442,145 @@ func TestResolveBatch_PaginationIsBounded(t *testing.T) {
 				t.Error("a version the server never answered must not be cached")
 			}
 		})
+	}
+}
+
+// countingTransport counts the requests a resolver sends, including those that
+// never reach a server.
+type countingTransport struct{ requests atomic.Int32 }
+
+func (c *countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	c.requests.Add(1)
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// When deps.dev is rate-limiting, failing or unreachable, the batch is not
+// replayed as one request per version: that only repeats the failure, at the
+// limiter's 2 requests a second (5,000 versions take over 40 minutes). Nothing
+// is cached, so the versions are retried on a later ingest.
+func TestResolveBatch_UnavailableDoesNotFallBack(t *testing.T) {
+	purls := []string{"pkg:npm/a@1.0.0", "pkg:npm/b@1.0.0", "pkg:npm/c@1.0.0"}
+	for _, tc := range []struct {
+		name   string
+		status int // 0: the server is gone
+	}{
+		{"rate limited", http.StatusTooManyRequests},
+		{"unavailable", http.StatusServiceUnavailable},
+		{"internal error", http.StatusInternalServerError},
+		{"unreachable", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			if tc.status == 0 {
+				srv.Close()
+			} else {
+				defer srv.Close()
+			}
+			transport := &countingTransport{}
+			r := NewResolverWithBaseURL(srv.URL)
+			r.httpClient.Transport = transport
+
+			got := r.ResolveBatch(context.Background(), purls)
+
+			if n := transport.requests.Load(); n != 1 {
+				t.Errorf("requests = %d, want 1 (the batch, no per-version lookups)", n)
+			}
+			for _, purl := range purls {
+				if got[purl] != "" {
+					t.Errorf("ResolveBatch()[%s] = %q, want empty", purl, got[purl])
+				}
+			}
+			if entries := r.CacheEntries(); len(entries) != 0 {
+				t.Errorf("nothing may be cached when deps.dev did not answer, got %v", entries)
+			}
+		})
+	}
+}
+
+// A failed later page keeps what the earlier pages answered. When deps.dev
+// is unavailable, the rest stays unanswered; when it sent something that
+// cannot be read, only the versions still unanswered are looked up one by one.
+func TestResolveBatch_FailedPageKeepsEarlierAnswers(t *testing.T) {
+	purls := []string{"pkg:npm/a@1.0.0", "pkg:npm/b@1.0.0", "pkg:npm/c@1.0.0"}
+	for _, tc := range []struct {
+		name       string
+		page2      func(w http.ResponseWriter)
+		wantSingle []string
+		want       map[string]string
+	}{
+		{
+			name:  "rate limited",
+			page2: func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
+			want:  map[string]string{"pkg:npm/a@1.0.0": "MIT", "pkg:npm/b@1.0.0": "", "pkg:npm/c@1.0.0": ""},
+		},
+		{
+			name:       "unreadable",
+			page2:      func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"responses":`)) },
+			wantSingle: []string{"b", "c"},
+			want:       map[string]string{"pkg:npm/a@1.0.0": "MIT", "pkg:npm/b@1.0.0": "Apache-2.0", "pkg:npm/c@1.0.0": "Apache-2.0"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pages atomic.Int32
+			var mu sync.Mutex
+			var single []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v3alpha/versionbatch" {
+					if pages.Add(1) == 1 {
+						_, _ = w.Write([]byte(`{"responses":[{"request":{"versionKey":{"system":"NPM","name":"a","version":"1.0.0"}},"version":{"licenses":["MIT"]}}],"nextPageToken":"page-2"}`))
+						return
+					}
+					tc.page2(w)
+					return
+				}
+				name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v3/systems/npm/packages/"), "/versions/1.0.0")
+				mu.Lock()
+				single = append(single, name)
+				mu.Unlock()
+				_, _ = w.Write([]byte(`{"licenses":["Apache-2.0"]}`))
+			}))
+			defer srv.Close()
+
+			r := NewResolverWithBaseURL(srv.URL)
+			got := r.ResolveBatch(context.Background(), purls)
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("ResolveBatch() = %v, want %v", got, tc.want)
+			}
+			mu.Lock()
+			sort.Strings(single)
+			mu.Unlock()
+			if !reflect.DeepEqual(single, tc.wantSingle) {
+				t.Errorf("per-version lookups = %v, want %v", single, tc.wantSingle)
+			}
+			if lic, _, found := r.Load("NPM:a@1.0.0"); !found || lic != "MIT" {
+				t.Errorf("the answer from page 1 must be cached, got %q (found %v)", lic, found)
+			}
+		})
+	}
+}
+
+// A batch request deps.dev rejects, here a 404 as if the alpha endpoint were
+// retired, still falls back to one lookup per version.
+func TestResolveBatch_RejectedBatchFallsBackToSingleLookups(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3alpha/versionbatch":
+			w.WriteHeader(http.StatusNotFound)
+		case "/v3/systems/npm/packages/left-pad/versions/1.3.0":
+			_, _ = w.Write([]byte(`{"licenses":["MIT"]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	r := NewResolverWithBaseURL(srv.URL)
+	got := r.ResolveBatch(context.Background(), []string{"pkg:npm/left-pad@1.3.0"})
+	if got["pkg:npm/left-pad@1.3.0"] != "MIT" {
+		t.Fatalf("ResolveBatch() = %v, want the license from the single lookup (MIT)", got)
 	}
 }
 
