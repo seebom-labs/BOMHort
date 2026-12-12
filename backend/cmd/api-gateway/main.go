@@ -180,6 +180,16 @@ func main() {
 		log.Fatalf("Invalid license exceptions source: %v", err)
 	}
 
+	internalComponents, err := watchInternalComponents(context.Background(), rulesource.Options{
+		Source: cfg.InternalComponentsSource,
+		Paths:  []string{cfg.InternalComponentsFile, cfg.SBOMDir + "/internal-components.json"},
+		Token:  cfg.InternalComponentsSourceToken,
+		S3:     rulesourceS3,
+	}, cfg.InternalComponentsRefreshInterval)
+	if err != nil {
+		log.Fatalf("Invalid internal components source: %v", err)
+	}
+
 	cryptoPolicy, err := watchCryptoPolicy(context.Background(), rulesource.Options{
 		Source: cfg.CryptoPolicySource,
 		Paths:  []string{cfg.CryptoPolicyFile},
@@ -396,7 +406,12 @@ func main() {
 	// ?license=<id> returns that one license with its affected_sboms; the
 	// unfiltered list omits them (#447).
 	mux.HandleFunc("GET /api/v1/licenses/compliance", func(w http.ResponseWriter, r *http.Request) {
-		items, err := chClient.QueryLicenseCompliance(r.Context(), r.URL.Query().Get("license"))
+		internalFilter, ok := parseInternalFilter(r.URL.Query().Get("internal"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidInternalFilterMsg)
+			return
+		}
+		items, err := chClient.QueryLicenseCompliance(r.Context(), r.URL.Query().Get("license"), internalFilter)
 		if err != nil {
 			logRequestErrorf(r, "ERROR: license compliance: %v", err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch license compliance")
@@ -535,7 +550,12 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
 			return
 		}
-		licenses, err := chClient.QuerySBOMLicenses(r.Context(), sbomID)
+		internalFilter, ok := parseInternalFilter(r.URL.Query().Get("internal"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidInternalFilterMsg)
+			return
+		}
+		licenses, err := chClient.QuerySBOMLicenses(r.Context(), sbomID, internalFilter)
 		if err != nil {
 			logRequestErrorf(r, "ERROR: sbom licenses for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOM licenses")
@@ -778,10 +798,15 @@ func main() {
 			writeError(w, http.StatusBadRequest, "Invalid project name")
 			return
 		}
+		internalFilter, ok := parseInternalFilter(r.URL.Query().Get("internal"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidInternalFilterMsg)
+			return
+		}
 		page := parseUint64(r.URL.Query().Get("page"), 1)
 		pageSize := clampPageSize(parseUint64(r.URL.Query().Get("page_size"), 50))
 		search := sanitizeSearchTerm(r.URL.Query().Get("search"))
-		resp, err := chClient.QueryProjectPackages(r.Context(), name, page, pageSize, search)
+		resp, err := chClient.QueryProjectPackages(r.Context(), name, page, pageSize, search, internalFilter)
 		if err != nil {
 			logRequestErrorf(r, "ERROR: project packages for %s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch project packages")
@@ -928,6 +953,9 @@ func main() {
 
 	// ── Remediation SLA Policy (read-only, #411) ──────────────────────
 	mux.HandleFunc("GET /api/v1/remediation-policy", remediationPolicyHandler())
+
+	// ── Internal / First-Party Component Rules (read-only, #514) ──────
+	mux.HandleFunc("GET /api/v1/internal-components", internalComponentsHandler(internalComponents))
 
 	// ── Archived GitHub Packages ───────────────────────────────────────
 	mux.HandleFunc("GET /api/v1/packages/archived", archivedPackagesHandler(chClient.QueryArchivedPackages))

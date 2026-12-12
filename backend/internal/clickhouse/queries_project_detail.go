@@ -85,15 +85,25 @@ func (c *Client) QueryProjectDetail(ctx context.Context, name string) (*dto.Proj
 		return nil, fmt.Errorf("failed to count sub-projects of %q: %w", name, err)
 	}
 
-	// Distinct components.
+	// Distinct components and internal (first-party rule) components (#514).
 	if err := c.Conn.QueryRow(ctx, fmt.Sprintf(`
-		SELECT uniqExact(pkg_key)
+		SELECT
+			uniqExact(pkg_key),
+			uniqExactIf(pkg_key, pkg_source = 'internal')
 		FROM %s AS s
 		INNER JOIN (
-			SELECT p.sbom_id AS sbom_id, arrayJoin(%s) AS pkg_key
-			FROM %s AS p
+			SELECT
+				sbom_id,
+				tupleElement(z, 1) AS pkg_key,
+				tupleElement(z, 2) AS pkg_source
+			FROM (
+				SELECT
+					p.sbom_id AS sbom_id,
+					arrayJoin(arrayZip(%s, arrayResize(p.package_license_sources, length(p.package_names), ''))) AS z
+				FROM %s AS p
+			)
 		) AS pk ON pk.sbom_id = s.sbom_id
-	`, projectSBOMs, packageKeyExpr, projectRows("*", "sbom_packages", "s.project_name = ?")), name).Scan(&d.PackageCount); err != nil {
+	`, projectSBOMs, packageKeyExpr, projectRows("*", "sbom_packages", "s.project_name = ?")), name).Scan(&d.PackageCount, &d.InternalPackages); err != nil {
 		return nil, fmt.Errorf("failed to count packages of %q: %w", name, err)
 	}
 
@@ -440,42 +450,57 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 // known against it. search matches name or PURL. Sorted by exposure first
 // (most vulnerable, then most widespread), then name, so the top of page one
 // is what a maintainer should look at.
-func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pageSize uint64, search string) (*dto.PaginatedResponse[dto.ProjectPackageItem], error) {
+func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pageSize uint64, search string, internalFilter ...string) (*dto.PaginatedResponse[dto.ProjectPackageItem], error) {
 	if page == 0 {
 		page = 1
 	}
 	offset := (page - 1) * pageSize
 
-	searchWhere := ""
+	intMode := ""
+	if len(internalFilter) > 0 {
+		intMode = internalFilter[0]
+	}
+
+	var conds []string
 	args := []interface{}{name}
 	if search != "" {
-		searchWhere = "WHERE pkg_name ILIKE ? OR purl ILIKE ?"
+		conds = append(conds, "(pkg_name ILIKE ? OR purl ILIKE ?)")
 		pattern := "%" + escapeLikePattern(search) + "%"
 		args = append(args, pattern, pattern)
 	}
+	switch intMode {
+	case "exclude":
+		conds = append(conds, "is_internal = 0")
+	case "only":
+		conds = append(conds, "is_internal = 1")
+	}
+	searchWhere := ""
+	if len(conds) > 0 {
+		searchWhere = "WHERE " + strings.Join(conds, " AND ")
+	}
 
-	// The component identity is packageKeyExpr; name/version/purl come along
-	// via arrayZip so the same arrayJoin yields all four. argMax(...) over the
-	// key picks one representative row per key — they are identical by
-	// construction, argMax just satisfies GROUP BY.
+	// The component identity is packageKeyExpr; name/version/purl/source come
+	// along via arrayZip so the same arrayJoin yields all five.
 	components := fmt.Sprintf(`
 		SELECT
 			pkg_key,
 			any(pkg_name)    AS pkg_name,
 			any(pkg_version) AS pkg_version,
 			any(purl)        AS purl,
-			uniqExact(sbom_id) AS sbom_count
+			uniqExact(sbom_id) AS sbom_count,
+			max(if(pkg_source = 'internal', toUInt8(1), toUInt8(0))) AS is_internal
 		FROM (
 			SELECT
 				pk.sbom_id AS sbom_id,
 				tupleElement(z, 1) AS pkg_key,
 				tupleElement(z, 2) AS pkg_name,
 				tupleElement(z, 3) AS pkg_version,
-				tupleElement(z, 4) AS purl
+				tupleElement(z, 4) AS purl,
+				tupleElement(z, 5) AS pkg_source
 			FROM (
 				SELECT p.sbom_id AS sbom_id,
-					arrayJoin(arrayZip(%s, p.package_names, p.package_versions, p.package_purls)) AS z
-				FROM (SELECT sbom_id, package_names, package_versions, package_purls FROM sbom_packages FINAL) AS p
+					arrayJoin(arrayZip(%s, p.package_names, p.package_versions, p.package_purls, arrayResize(p.package_license_sources, length(p.package_names), ''))) AS z
+				FROM (SELECT sbom_id, package_names, package_versions, package_purls, package_license_sources FROM sbom_packages FINAL) AS p
 				WHERE p.sbom_id IN (SELECT sbom_id FROM %s AS s WHERE s.project_name = ?)
 			) AS pk
 		)
@@ -495,7 +520,8 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 	query := fmt.Sprintf(`
 		SELECT
 			c.pkg_name, c.pkg_version, c.purl, c.sbom_count,
-			ifNull(vc.vuln_count, 0) AS vuln_count
+			ifNull(vc.vuln_count, 0) AS vuln_count,
+			c.is_internal
 		FROM (%s) AS c
 		LEFT JOIN (
 			SELECT v.purl AS purl, uniqExact(v.vuln_id) AS vuln_count
@@ -525,9 +551,11 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 	var items []dto.ProjectPackageItem
 	for rows.Next() {
 		var item dto.ProjectPackageItem
-		if err := rows.Scan(&item.Name, &item.Version, &item.PURL, &item.SBOMCount, &item.VulnCount); err != nil {
+		var isInt uint8
+		if err := rows.Scan(&item.Name, &item.Version, &item.PURL, &item.SBOMCount, &item.VulnCount, &isInt); err != nil {
 			return nil, fmt.Errorf("failed to scan project package row: %w", err)
 		}
+		item.Internal = isInt == 1
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {

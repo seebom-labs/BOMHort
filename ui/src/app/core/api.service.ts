@@ -41,6 +41,7 @@ import {
   NamespaceStats,
   QualityStatsResponse,
   RemediationPolicy,
+  InternalComponentsFile,
   OriginItem,
   SbomListOptions,
   ClusterSbomOptions,
@@ -331,6 +332,10 @@ export class ApiService {
 
   getRemediationPolicy(): Observable<RemediationPolicy> {
     return this.http.get<RemediationPolicy>(`${this.baseUrl}/remediation-policy`);
+  }
+
+  getInternalComponents(): Observable<InternalComponentsFile> {
+    return this.http.get<InternalComponentsFile>(`${this.baseUrl}/internal-components`);
   }
 
   getArchivedRepos(page = 1, pageSize = 20): Observable<PaginatedResponse<ArchivedRepoGroup>> {

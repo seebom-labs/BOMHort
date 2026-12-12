@@ -235,6 +235,29 @@ func main() {
 		log.Printf("Private vulnerabilities reloaded from %s (%s)", s.Source, s.Digest[:12])
 	})
 
+	// Internal / first-party component rules (#514).
+	internalRules, err := license.WatchInternalComponents(rulesource.Options{
+		Source: cfg.InternalComponentsSource,
+		Paths:  []string{cfg.InternalComponentsFile, cfg.SBOMDir + "/internal-components.json"},
+		Token:  cfg.InternalComponentsSourceToken,
+		S3:     objectGetter(s3c),
+	})
+	if err != nil {
+		log.Fatalf("Invalid internal components source: %v", err)
+	}
+	if _, err := internalRules.Refresh(ctx); err != nil {
+		log.Fatalf("Invalid internal components configuration: %v", err)
+	}
+	if s := internalRules.Current(); s.Present {
+		log.Printf("Loaded %d internal component rules from %s", s.Value.Len(), s.Source)
+	}
+	go internalRules.Run(ctx, cfg.InternalComponentsRefreshInterval, func(s rulesource.Snapshot[*license.InternalComponentIndex]) {
+		log.Printf("Internal component rules reloaded from %s (%s, %d rules)", s.Source, s.Digest[:12], s.Value.Len())
+		if err := ensureLicenseRecheck(ctx, chClient, combineRecheckDigest(exceptions.Current().Digest, s.Digest), delay, time.Now()); err != nil {
+			log.Printf("ERROR: internal component rules changed, but recheck could not be queued: %v", err)
+		}
+	})
+
 	// Handle graceful shutdown.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
@@ -300,7 +323,7 @@ func main() {
 		// by a cancelled write is never claimed again.
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
-			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
+			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, internalRules, ghResolver, registryResolvers, s3c, originals, job); err != nil {
 				safeSource := sanitize.LogParamLimit(job.SourceFile, 0)
 				safeErr := sanitize.LogParamLimit(err.Error(), 0)
 				var deferErr *deferError
@@ -336,7 +359,7 @@ func main() {
 	}
 }
 
-func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
+func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, internalWatcher *license.InternalComponentsWatcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
 	// Determine how to open the file: S3 URI or local path.
 	openFile := func() (io.ReadCloser, error) {
 		if strings.HasPrefix(job.SourceFile, "s3://") {
@@ -375,7 +398,14 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 		return pvtWatcher.Current().Value
 	}
 
-	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
+	internalIdx := func() *license.InternalComponentIndex {
+		if internalWatcher == nil {
+			return nil
+		}
+		return internalWatcher.Current().Value
+	}
+
+	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, internalIdx, ghResolver, registryResolvers, openFile, originals, job)
 }
 
 // maxDocumentBytes returns the maximum byte limit for worker document processing.
@@ -509,7 +539,7 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 	return outNames, outLics
 }
 
-func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
+func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, internalRules func() *license.InternalComponentIndex, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
 
 	// 1. Read the whole document once. The bytes are needed twice — for the
 	// parser and for the Tier-2 original capture (#256) — and sbom.Parse reads
@@ -570,8 +600,12 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 			return meta.SPDXID, nil
 		}
 	}
+	activeInternalRules := (*license.InternalComponentIndex)(nil)
+	if internalRules != nil {
+		activeInternalRules = internalRules()
+	}
 	sources, resolvedBy, err := resolvePackageLicenses(ctx, ghLookup, registryResolvers,
-		result.Packages.PackagePURLs, result.Packages.PackageLicenses, result.Packages.RootIndices, cfg.PrivatePackagePrefixes)
+		result.Packages.PackagePURLs, result.Packages.PackageLicenses, result.Packages.RootIndices, cfg.PrivatePackagePrefixes, activeInternalRules)
 	if err != nil {
 		if errors.Is(err, gh.ErrRateLimited) {
 			// Not a failure of this SBOM: GitHub will answer later. Put the
@@ -628,11 +662,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	}
 
 	// 5. Evaluate OSV (unless SKIP_OSV=true) and private vulnerability advisories.
-	var purls []string
-	for _, purl := range result.Packages.PackagePURLs {
-		if purl != "" {
-			purls = append(purls, purl)
-		}
+	// Packages matched by an internal-components.json rule with
+	// vulnerability_lookup=false (the default) are excluded from OSV lookups.
+	purls, skippedInternalOSV := filterOSVPURLs(result.Packages.PackagePURLs, activeInternalRules)
+	if skippedInternalOSV > 0 {
+		log.Printf("  Skipped OSV lookup for %d internal package(s) per internal-components.json", skippedInternalOSV)
 	}
 
 	var matcher *advisory.Matcher
@@ -674,10 +708,12 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// The described root (the product itself) and the project's own workspace
 	// packages are not dependencies and must not show up in the license
 	// breakdown, e.g. as NOASSERTION findings.
-	licNames, licLicenses := excludeIndices(result.Packages.PackageNames, result.Packages.PackageLicenses, licenseCheckSkips(result.Packages.RootIndices, result.Packages.PackagePURLs))
+	skipIdx := licenseCheckSkips(result.Packages.RootIndices, result.Packages.PackagePURLs)
+	licNames, licLicenses := excludeIndices(result.Packages.PackageNames, result.Packages.PackageLicenses, skipIdx)
+	_, licSources := excludeIndices(result.Packages.PackageNames, result.Packages.PackageLicenseSources, skipIdx)
 	// Read the rules here, not at job start: a long job must not store
 	// results against rules that a recheck has already moved past.
-	licResults := license.CheckWithExceptions(licNames, licLicenses, exceptions(), result.SBOM.DocumentName)
+	licResults := license.CheckWithExceptionsAndSources(licNames, licLicenses, licSources, exceptions(), result.SBOM.DocumentName)
 	if len(licResults) > 0 {
 		licModels := make([]models.LicenseCompliance, len(licResults))
 		for i, lr := range licResults {

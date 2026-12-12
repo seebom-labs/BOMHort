@@ -22,6 +22,7 @@ import "strings"
 // UI can tell an actionable gap from one where looking further makes no sense.
 const (
 	SourceDeclared       = "declared"
+	SourceInternal       = "internal"
 	SourceGitHub         = "github"
 	SourceClearlyDefined = "clearlydefined"
 

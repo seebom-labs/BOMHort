@@ -99,6 +99,13 @@ spec:
               subPath: license-policy.json
               readOnly: true
             {{- end }}
+            {{- $ic := .Values.internalComponents | default dict }}
+            {{- if $ic.enabled }}
+            - name: internal-components
+              mountPath: {{ $ic.mountPath | default "/data/config/internal-components.json" }}
+              subPath: internal-components.json
+              readOnly: true
+            {{- end }}
             {{- if .Values.originalStore.fs.enabled }}
             - name: originals
               mountPath: {{ .Values.originalStore.fs.mountPath }}
@@ -124,6 +131,20 @@ spec:
                 path: license-policy.json
             {{- else }}
             name: {{ $.Release.Name }}-license-policy
+            {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- with (.Values.internalComponents | default dict) }}
+        {{- if .enabled }}
+        - name: internal-components
+          configMap:
+            {{- if .existingConfigMap }}
+            name: {{ .existingConfigMap }}
+            items:
+              - key: {{ .existingConfigMapKey | default "internal-components.json" }}
+                path: internal-components.json
+            {{- else }}
+            name: {{ $.Release.Name }}-internal-components
             {{- end }}
         {{- end }}
         {{- end }}

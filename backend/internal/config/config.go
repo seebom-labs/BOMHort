@@ -176,6 +176,11 @@ type Config struct {
 	ProjectGroupsFile     string
 	LicensePolicyFile     string // Path to license-policy.json
 	RemediationPolicyFile string // Path to remediation-policy.json
+	// InternalComponentsFile is the path to internal-components.json (#514).
+	InternalComponentsFile            string
+	InternalComponentsSource          string
+	InternalComponentsSourceToken     string
+	InternalComponentsRefreshInterval time.Duration
 	// LicenseExpressionMode overrides the policy file's expressionMode for
 	// compound SPDX expressions: "strict" | "permissive-wins" | "off".
 	// Empty (default) defers to the policy file, then the built-in default.
@@ -343,6 +348,7 @@ func Load() (*Config, error) {
 		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
 		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
 		RemediationPolicyFile:      getEnv("REMEDIATION_POLICY_FILE", "/data/config/remediation-policy.json"),
+		InternalComponentsFile:     getEnv("INTERNAL_COMPONENTS_FILE", "/data/config/internal-components.json"),
 		LicenseExpressionMode:      strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
 		GitHubToken:                getEnv("GITHUB_TOKEN", ""),
 		ClusterName:                getEnv("CLUSTER_NAME", ""),
@@ -478,6 +484,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid PRIVATE_VULNERABILITIES_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("PRIVATE_VULNERABILITIES_REFRESH_INTERVAL"))
 	}
 	cfg.PrivateVulnerabilitiesRefreshInterval = pvtInterval
+
+	cfg.InternalComponentsSource = strings.TrimSpace(getEnv("INTERNAL_COMPONENTS_SOURCE", ""))
+	cfg.InternalComponentsSourceToken = getEnv("INTERNAL_COMPONENTS_SOURCE_TOKEN", "")
+	intInterval, err := time.ParseDuration(getEnv("INTERNAL_COMPONENTS_REFRESH_INTERVAL", "60s"))
+	if err != nil || intInterval < 0 {
+		return nil, fmt.Errorf("invalid INTERNAL_COMPONENTS_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("INTERNAL_COMPONENTS_REFRESH_INTERVAL"))
+	}
+	cfg.InternalComponentsRefreshInterval = intInterval
 
 	switch cfg.LicenseExpressionMode {
 	case "", "strict", "permissive-wins", "off":

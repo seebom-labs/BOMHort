@@ -143,6 +143,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
       -->
       <div class="stats-row">
         <div class="stat" title="Distinct components across all versions"><strong>{{ detail.package_count | number }}</strong> packages</div>
+        <div class="stat" *ngIf="detail.internal_packages" title="Distinct first-party components matched by internal-components.json rules"><strong>{{ detail.internal_packages | number }}</strong> internal packages</div>
         <div class="stat" title="Distinct (vulnerability, package) pairs across all versions"><strong>{{ detail.vuln_count | number }}</strong> vulnerabilities</div>
         <button type="button" class="stat distinct-ids" *ngIf="distinctVulnIds && distinctVulnIds !== vulns.length"
                 (click)="activeTab = 'vulns'"
@@ -805,6 +806,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
     const lb = d.license_breakdown || {};
     this.licenseSegments = [
       { label: 'Permissive', value: lb['permissive'] || 0, color: '#0D6B5E' },
+      ...(lb['internal'] ? [{ label: 'Internal', value: lb['internal'], color: '#2563EB' }] : []),
       { label: 'Copyleft', value: lb['copyleft'] || 0, color: '#C43030' },
       { label: 'Not Approved', value: lb['unapproved'] || 0, color: '#C07012' },
       { label: 'Unknown', value: lb['unknown'] || 0, color: '#9ca3af' },

@@ -26,6 +26,10 @@ const (
 	// CategoryUnknown means the SBOM carries no usable license information
 	// (NOASSERTION, NONE, empty) or the expression cannot be parsed.
 	CategoryUnknown Category = "unknown"
+	// CategoryInternal marks first-party packages matched by internal-components.json
+	// rules (#514). They are compliant and shown in their own license statistics
+	// bar instead of unknown or unapproved.
+	CategoryInternal Category = "internal"
 )
 
 // PolicyFile represents the license-policy.json structure.
@@ -246,6 +250,14 @@ func Check(packageNames, packageLicenses []string) []Result {
 // Exempted packages are tracked separately and don't count as non-compliant.
 // project is the exact SBOM document name for project-scoped rules.
 func CheckWithExceptions(packageNames, packageLicenses []string, exceptions *ExceptionIndex, project ...string) []Result {
+	return CheckWithExceptionsAndSources(packageNames, packageLicenses, nil, exceptions, project...)
+}
+
+// CheckWithExceptionsAndSources analyzes packages/licenses with optional
+// license provenance sources and exception rules. Packages whose source is
+// SourceInternal are classified under CategoryInternal and treated as
+// compliant (never counted as unknown or non-compliant).
+func CheckWithExceptionsAndSources(packageNames, packageLicenses, packageSources []string, exceptions *ExceptionIndex, project ...string) []Result {
 	type licenseAgg struct {
 		count         uint32
 		packages      []string
@@ -270,7 +282,11 @@ func CheckWithExceptions(packageNames, packageLicenses []string, exceptions *Exc
 			continue
 		}
 
+		isInternal := i < len(packageSources) && packageSources[i] == SourceInternal
 		cat := Categorize(lic)
+		if isInternal {
+			cat = CategoryInternal
+		}
 
 		entry, ok := agg[lic]
 		if !ok {
@@ -278,7 +294,7 @@ func CheckWithExceptions(packageNames, packageLicenses []string, exceptions *Exc
 			agg[lic] = entry
 
 			// Check blanket exception for this license.
-			if exceptions != nil {
+			if exceptions != nil && cat != CategoryInternal {
 				if exempt, reason := exceptions.IsExempt("", lic); exempt {
 					entry.blanketExempt = true
 					entry.exemptionNote = reason
@@ -291,8 +307,8 @@ func CheckWithExceptions(packageNames, packageLicenses []string, exceptions *Exc
 		if entry.blanketExempt {
 			// Blanket exception covers ALL packages for this license.
 			entry.exempted = append(entry.exempted, name)
-		} else if cat == CategoryPermissive {
-			// Permissive licenses are always compliant – don't track packages.
+		} else if cat == CategoryPermissive || cat == CategoryInternal {
+			// Permissive and internal-rule packages are compliant – don't flag.
 		} else if exceptions != nil {
 			// Copyleft, unapproved or unknown: check per-package exception.
 			if exempt, _ := exceptions.IsExempt(name, lic, project...); exempt {

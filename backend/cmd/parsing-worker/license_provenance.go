@@ -31,18 +31,31 @@ type githubLookup func(ctx context.Context, purl string) (string, error)
 // function returns it and the caller must not insert anything — licenses may
 // already be partially rewritten. Resolution runs before every ClickHouse
 // insert, so aborting here leaves no trace of the SBOM.
-func resolvePackageLicenses(ctx context.Context, github githubLookup, resolvers []registryResolver, purls, licenses []string, roots []uint32, privatePrefixes []string) (sources []string, counts map[string]int, err error) {
+func resolvePackageLicenses(ctx context.Context, github githubLookup, resolvers []registryResolver, purls, licenses []string, roots []uint32, privatePrefixes []string, internalRules ...*license.InternalComponentIndex) (sources []string, counts map[string]int, err error) {
+	var internalIdx *license.InternalComponentIndex
+	if len(internalRules) > 0 {
+		internalIdx = internalRules[0]
+	}
+
 	sources = make([]string, len(licenses))
+	counts = map[string]int{}
 	for i, lic := range licenses {
+		if internalIdx != nil && i < len(purls) && purls[i] != "" {
+			if rule, ok := internalIdx.Match(purls[i]); ok {
+				licenses[i] = rule.EffectiveLicense()
+				sources[i] = license.SourceInternal
+				counts[license.SourceInternal]++
+				continue
+			}
+		}
 		if !isUnknownLicense(lic) {
 			sources[i] = license.SourceDeclared
 		}
 	}
 
-	counts = map[string]int{}
 	if github != nil {
 		for i, lic := range licenses {
-			if !isUnknownLicense(lic) || i >= len(purls) || purls[i] == "" || clearlydefined.IsPrivatePackage(purls[i], privatePrefixes) {
+			if sources[i] == license.SourceInternal || !isUnknownLicense(lic) || i >= len(purls) || purls[i] == "" || clearlydefined.IsPrivatePackage(purls[i], privatePrefixes) {
 				continue
 			}
 			spdx, err := github(ctx, purls[i])
@@ -62,6 +75,9 @@ func resolvePackageLicenses(ctx context.Context, github githubLookup, resolvers 
 	}
 
 	for i, lic := range licenses {
+		if sources[i] == license.SourceInternal {
+			continue
+		}
 		if norm := license.Normalize(lic); norm != lic {
 			licenses[i] = norm
 			sources[i] = license.WithModifier(sources[i], license.ModifierNormalized)

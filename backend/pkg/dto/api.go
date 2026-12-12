@@ -787,8 +787,9 @@ type ProjectDetail struct {
 	// GET /api/v1/projects?tag={name}, which already exists and paginates.
 	RelatedProjectCount uint64 `json:"related_project_count"`
 
-	SBOMCount     uint64 `json:"sbom_count"`
-	PackageCount  uint64 `json:"package_count"`
+	SBOMCount        uint64 `json:"sbom_count"`
+	PackageCount     uint64 `json:"package_count"`
+	InternalPackages uint64 `json:"internal_packages"`
 	VulnCount     uint64 `json:"vuln_count"`
 	CriticalVulns uint64 `json:"critical_vulns"`
 	HighVulns     uint64 `json:"high_vulns"`
@@ -837,6 +838,9 @@ type ProjectPackageItem struct {
 	// VulnCount is the number of distinct vulnerability ids on this component
 	// anywhere in the project.
 	VulnCount uint64 `json:"vuln_count"`
+	// Internal reports whether this package was classified by an
+	// internal-components.json rule (#514).
+	Internal bool `json:"internal,omitempty"`
 }
 
 // TagListItem describes one grouping label and its reach, powering a

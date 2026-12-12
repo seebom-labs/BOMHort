@@ -16,6 +16,10 @@ describe('license-source', () => {
       'deps.dev (taken from the latest release, not the exact version; normalized to an SPDX identifier)',
     );
     expect(licenseSourceTooltip('declared')).toBe('Source: Declared in the SBOM');
+    const internal = describeLicenseSource('internal')!;
+    expect(internal.resolved).toBe(true);
+    expect(internal.label).toBe('Internal component rule');
+    expect(licenseSourceTooltip('internal')).toBe('Source: Internal component rule');
   });
 
   it('marks unresolved reasons as unresolved', () => {

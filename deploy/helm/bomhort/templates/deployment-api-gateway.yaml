@@ -208,6 +208,13 @@ spec:
               subPath: remediation-policy.json
               readOnly: true
             {{- end }}
+            {{- $ic := .Values.internalComponents | default dict }}
+            {{- if $ic.enabled }}
+            - name: internal-components
+              mountPath: {{ $ic.mountPath | default "/data/config/internal-components.json" }}
+              subPath: internal-components.json
+              readOnly: true
+            {{- end }}
             {{- if (.Values.projectGroups | default dict).enabled }}
             # A directory, not a subPath: subPath mounts never see ConfigMap
             # updates, and the gateway re-reads the file when it changes.
@@ -270,6 +277,20 @@ spec:
                 path: remediation-policy.json
             {{- else }}
             name: {{ $.Release.Name }}-remediation-policy
+            {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- with (.Values.internalComponents | default dict) }}
+        {{- if .enabled }}
+        - name: internal-components
+          configMap:
+            {{- if .existingConfigMap }}
+            name: {{ .existingConfigMap }}
+            items:
+              - key: {{ .existingConfigMapKey | default "internal-components.json" }}
+                path: internal-components.json
+            {{- else }}
+            name: {{ $.Release.Name }}-internal-components
             {{- end }}
         {{- end }}
         {{- end }}
