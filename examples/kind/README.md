@@ -11,10 +11,14 @@ Deploy BOMHort to a local [Kind](https://kind.sigs.k8s.io/) cluster for developm
 
 ## Setup
 
-### 1. Create secrets
+Steps 1 and 2 are optional: without them `make kind-up` deploys with
+[`values-kind.yaml`](values-kind.yaml) and the ClickHouse password `bomhort`.
+Everything under `local/` is git-ignored.
+
+### 1. Create secrets (optional)
 
 ```bash
-cp examples/kind/secrets.env.example local/secrets.env
+mkdir -p local && cp examples/kind/secrets.env.example local/secrets.env
 vi local/secrets.env
 ```
 
@@ -23,9 +27,9 @@ Fill in:
 - `GITHUB_TOKEN` — (optional) GitHub PAT for license resolution (increases rate limit from 60 → 5000 req/h)
 - `S3_ACCESS_KEY` / `S3_SECRET_KEY` — (optional) for private S3 buckets
 
-### 2. Configure SBOM source
+### 2. Configure SBOM source (optional)
 
-Edit `local/values-local.yaml` to set your S3 bucket(s):
+Copy `values-kind.yaml` to `local/values-local.yaml` and set your S3 bucket(s); it is used instead of `values-kind.yaml` when present:
 
 ```yaml
 s3:
@@ -40,10 +44,10 @@ Without S3, the chart creates an empty PVC; copy SBOMs into it or enable `gitSyn
 make kind-up
 ```
 
-This will:
-1. Create a Kind cluster named `bomhort` (see [`kind-config.yaml`](kind-config.yaml))
-2. Install the [Altinity ClickHouse Operator](https://github.com/Altinity/clickhouse-operator)
-3. Deploy BOMHort via Helm with [`values-kind.yaml`](values-kind.yaml)
+This runs [`hack/kind/setup.sh`](../../hack/kind/setup.sh), which is safe to re-run. It will:
+1. Create a Kind cluster named `bomhort` (see [`kind-config.yaml`](kind-config.yaml)); it does not touch other Kind clusters
+2. Install a pinned release of the [Altinity ClickHouse Operator](https://github.com/Altinity/clickhouse-operator)
+3. Build the images, load them into Kind and deploy BOMHort via Helm with [`values-kind.yaml`](values-kind.yaml) (or `local/values-local.yaml`)
 4. If S3 is configured: Ingestion Watcher streams SBOMs from your buckets
 5. If S3 is not configured: the Ingestion Watcher scans the (initially empty) PVC
 
@@ -99,9 +103,9 @@ make kind-down
 
 | File | Description |
 |------|-------------|
-| `kind-config.yaml` | Kind cluster config (ports, labels) |
+| `kind-config.yaml` | Kind cluster config (maps the UI/API NodePorts to localhost:8090/8080) |
 | `values-kind.yaml` | Helm values for Kind (smaller resources, NodePort, PVC fallback) |
-| `secrets.env.example` | Template for `local/secrets.env` (NEVER commit the real file) |
+| `secrets.env.example` | Template for the optional `local/secrets.env` (NEVER commit the real file) |
 
 ## Architecture (Kind)
 

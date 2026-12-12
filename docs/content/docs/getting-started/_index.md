@@ -54,11 +54,11 @@ Open **http://localhost:8090** in your browser.
 Deploy the full stack to a local [Kind](https://kind.sigs.k8s.io/) cluster:
 
 ```bash
-# 1. Copy secrets template and fill in your values
-cp examples/kind/secrets.env.example local/secrets.env
+# 1. (Optional) secrets: ClickHouse password, GitHub token, S3 credentials
+mkdir -p local && cp examples/kind/secrets.env.example local/secrets.env
 vi local/secrets.env
 
-# 2. Deploy (builds images, loads into Kind, installs via Helm)
+# 2. Create the cluster and deploy (builds images, loads into Kind, installs via Helm)
 make kind-up
 
 # UI: http://localhost:8090   API: http://localhost:8080/healthz
