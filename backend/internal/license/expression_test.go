@@ -337,8 +337,8 @@ func TestIsFullyEnclosed(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			if got := isFullyEnclosed(tt.in); got != tt.want {
-				t.Errorf("isFullyEnclosed(%q) = %v, want %v", tt.in, got, tt.want)
+			if got := IsFullyEnclosed(tt.in); got != tt.want {
+				t.Errorf("IsFullyEnclosed(%q) = %v, want %v", tt.in, got, tt.want)
 			}
 		})
 	}

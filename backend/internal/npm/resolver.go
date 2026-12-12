@@ -222,7 +222,10 @@ func cleanExpression(s string) string {
 		return ""
 	}
 	// Some packages wrap expressions in parentheses: "(MIT OR Apache-2.0)".
-	if strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") {
+	// Only a pair that encloses the whole expression is removed: in
+	// "(MIT OR ISC) AND (BSD-3-Clause)" the first "(" and the last ")"
+	// belong to different groups.
+	if license.IsFullyEnclosed(s) {
 		s = strings.TrimSpace(s[1 : len(s)-1])
 	}
 	return s

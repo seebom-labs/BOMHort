@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	json "github.com/goccy/go-json"
+
+	"github.com/seebom-labs/bomhort/backend/internal/license"
 )
 
 func TestExtractNPMPackage(t *testing.T) {
@@ -58,6 +60,11 @@ func TestNormalizeLicense(t *testing.T) {
 		{"string", `"MIT"`, ``, "MIT"},
 		{"string with spaces", `"  ISC "`, ``, "ISC"},
 		{"expression in parens", `"(MIT OR Apache-2.0)"`, ``, "MIT OR Apache-2.0"},
+		{"nested enclosing parens", `"((MIT) OR (Apache-2.0))"`, ``, "(MIT) OR (Apache-2.0)"},
+		{"groups joined by AND", `"(MIT OR Apache-2.0) AND (BSD-3-Clause OR ISC)"`, ``, "(MIT OR Apache-2.0) AND (BSD-3-Clause OR ISC)"},
+		{"copyleft group", `"(GPL-2.0-only OR MIT) AND (GPL-3.0-only)"`, ``, "(GPL-2.0-only OR MIT) AND (GPL-3.0-only)"},
+		{"single-license groups", `"(MIT) OR (Apache-2.0)"`, ``, "(MIT) OR (Apache-2.0)"},
+		{"object with grouped type", `{"type":"(MIT) OR (ISC)"}`, ``, "(MIT) OR (ISC)"},
 		{"object", `{"type":"BSD-3-Clause","url":"http://x"}`, ``, "BSD-3-Clause"},
 		{"legacy licenses array", ``, `[{"type":"MIT"},{"type":"Apache-2.0"}]`, "MIT OR Apache-2.0"},
 		{"license wins over licenses", `"ISC"`, `[{"type":"MIT"}]`, "ISC"},
@@ -150,6 +157,47 @@ func TestResolve(t *testing.T) {
 		if handled != tc.handled || reason != tc.reason || latest != tc.latest {
 			t.Errorf("Explain(%s) = (%v, %q, %v), want (%v, %q, %v)",
 				tc.purl, handled, reason, latest, tc.handled, tc.reason, tc.latest)
+		}
+	}
+}
+
+// TestResolveGroupedExpression runs the issue #706 shapes through the whole
+// resolver: an expression whose first "(" and last ")" belong to different
+// groups must be stored as it is, and so stay a parseable license that
+// categorizes like the upstream one.
+func TestResolveGroupedExpression(t *testing.T) {
+	manifests := map[string]string{
+		"/enclosed/1.0.0":   `{"license":"(MIT OR Apache-2.0)"}`,
+		"/and-groups/1.0.0": `{"license":"(MIT OR Apache-2.0) AND (BSD-3-Clause OR ISC)"}`,
+		"/copyleft/1.0.0":   `{"license":"(GPL-2.0-only OR MIT) AND (GPL-3.0-only)"}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := manifests[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	r := NewResolverWithRegistry(srv.URL)
+	tests := []struct {
+		purl     string
+		want     string
+		category license.Category
+	}{
+		{"pkg:npm/enclosed@1.0.0", "MIT OR Apache-2.0", license.CategoryPermissive},
+		{"pkg:npm/and-groups@1.0.0", "(MIT OR Apache-2.0) AND (BSD-3-Clause OR ISC)", license.CategoryPermissive},
+		{"pkg:npm/copyleft@1.0.0", "(GPL-2.0-only OR MIT) AND (GPL-3.0-only)", license.CategoryCopyleft},
+	}
+	for _, tt := range tests {
+		got := r.Resolve(context.Background(), tt.purl)
+		if got != tt.want {
+			t.Errorf("Resolve(%s) = %q, want %q", tt.purl, got, tt.want)
+		}
+		if c := license.Categorize(got); c != tt.category {
+			t.Errorf("Categorize(%q) = %q, want %q", got, c, tt.category)
 		}
 	}
 }
