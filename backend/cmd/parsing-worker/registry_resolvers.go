@@ -146,6 +146,19 @@ type privateFilter interface {
 	IsPrivate(purl string) bool
 }
 
+// shouldResolveExternalLicense reports whether package i has an unknown license
+// and a non-private, non-first-party PURL eligible for external license lookups.
+func shouldResolveExternalLicense(i int, lic string, purls, privatePrefixes []string) (string, bool) {
+	if !isUnknownLicense(lic) || i >= len(purls) || purls[i] == "" {
+		return "", false
+	}
+	purl := purls[i]
+	if isFirstPartyPURL(purl) || clearlydefined.IsPrivatePackage(purl, privatePrefixes) {
+		return "", false
+	}
+	return purl, true
+}
+
 // applyRegistryResolvers offers every package with an unknown license to each
 // resolver in order and writes resolved expressions back into licenses, and
 // the resolver's name into sources (when sources is non-nil). Resolvers ignore
@@ -158,52 +171,37 @@ func applyRegistryResolvers(ctx context.Context, resolvers []registryResolver, p
 		if batch, ok := rr.resolver.(batchLicenseResolver); ok {
 			unknownPURLs := make([]string, 0, len(licenses))
 			for i, lic := range licenses {
-				if !isUnknownLicense(lic) {
+				purl, eligible := shouldResolveExternalLicense(i, lic, purls, privatePrefixes)
+				if !eligible {
 					continue
 				}
-				if i >= len(purls) || purls[i] == "" {
-					continue
-				}
-				if clearlydefined.IsPrivatePackage(purls[i], privatePrefixes) {
-					continue
-				}
-				unknownPURLs = append(unknownPURLs, purls[i])
+				unknownPURLs = append(unknownPURLs, purl)
 			}
 			if len(unknownPURLs) == 0 {
 				continue
 			}
 			resolved := batch.ResolveBatch(ctx, unknownPURLs)
 			for i, lic := range licenses {
-				if !isUnknownLicense(lic) {
+				purl, eligible := shouldResolveExternalLicense(i, lic, purls, privatePrefixes)
+				if !eligible {
 					continue
 				}
-				if i >= len(purls) || purls[i] == "" {
-					continue
-				}
-				if clearlydefined.IsPrivatePackage(purls[i], privatePrefixes) {
-					continue
-				}
-				if spdx := resolved[purls[i]]; spdx != "" {
+				if spdx := resolved[purl]; spdx != "" {
 					licenses[i] = spdx
-					recordSource(sources, i, rr, purls[i])
+					recordSource(sources, i, rr, purl)
 					counts[rr.name]++
 				}
 			}
 			continue
 		}
 		for i, lic := range licenses {
-			if !isUnknownLicense(lic) {
+			purl, eligible := shouldResolveExternalLicense(i, lic, purls, privatePrefixes)
+			if !eligible {
 				continue
 			}
-			if i >= len(purls) || purls[i] == "" {
-				continue
-			}
-			if clearlydefined.IsPrivatePackage(purls[i], privatePrefixes) {
-				continue
-			}
-			if spdx := rr.resolver.Resolve(ctx, purls[i]); spdx != "" {
+			if spdx := rr.resolver.Resolve(ctx, purl); spdx != "" {
 				licenses[i] = spdx
-				recordSource(sources, i, rr, purls[i])
+				recordSource(sources, i, rr, purl)
 				counts[rr.name]++
 			}
 		}
