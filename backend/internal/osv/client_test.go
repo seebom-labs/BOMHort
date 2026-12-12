@@ -3,6 +3,7 @@ package osv
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,12 +48,9 @@ func TestQueryBatch_MockServer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	resp, err := client.QueryBatch(context.Background(), []string{"pkg:npm/test@1.0.0"})
 	if err != nil {
@@ -77,12 +75,9 @@ func TestQueryBatch_ServerError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	_, err := client.QueryBatch(context.Background(), []string{"pkg:npm/test@1.0.0"})
 	if err == nil {
@@ -97,12 +92,9 @@ func TestQueryBatch_ContextCancelled(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately.
@@ -121,12 +113,9 @@ func TestQueryBatch_NoVulns(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	resp, err := client.QueryBatch(context.Background(), []string{"pkg:npm/safe-package@1.0.0"})
 	if err != nil {
@@ -156,12 +145,9 @@ func TestHydrateVulns_CachesPreviousResults(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	// First call: should fetch from API.
 	result1, err := client.HydrateVulns(context.Background(), []string{"GHSA-test-1234"})
@@ -197,6 +183,44 @@ func TestHydrateVulns_CachesPreviousResults(t *testing.T) {
 	}
 	if fetchCount != 1 {
 		t.Errorf("expected still 1 API fetch (deduped+cached), got %d", fetchCount)
+	}
+}
+
+// A worker lives for weeks; the cache must not keep every advisory it ever
+// saw, and it must keep what was used recently.
+func TestVulnCacheIsBoundedAndLRU(t *testing.T) {
+	c := NewClient()
+	c.storeVuln("a", &VulnEntry{ID: "a"})
+	c.storeVuln("b", &VulnEntry{ID: "b"})
+	if cached, missing := c.lookupVulns([]string{"a"}); len(missing) != 0 || cached["a"] == nil {
+		t.Fatalf("a should be cached, missing %v", missing)
+	}
+	// a was just used, so b is now the least recently used; one more entry
+	// than the limit evicts exactly b.
+	for i := 0; i < vulnCacheLimit-1; i++ {
+		id := fmt.Sprintf("CVE-fill-%d", i)
+		c.storeVuln(id, &VulnEntry{ID: id})
+	}
+	if got := c.vulnOrder.Len(); got != vulnCacheLimit {
+		t.Fatalf("cache holds %d entries, want %d", got, vulnCacheLimit)
+	}
+	if _, ok := c.vulnCache["b"]; ok {
+		t.Error("least recently used entry b was not evicted")
+	}
+	if _, ok := c.vulnCache["a"]; !ok {
+		t.Error("recently used entry a was evicted")
+	}
+}
+
+func TestVulnCacheDeduplicatesInput(t *testing.T) {
+	c := NewClient()
+	c.storeVuln("x", &VulnEntry{ID: "x"})
+	cached, missing := c.lookupVulns([]string{"x", "x", "y", "y"})
+	if len(cached) != 1 || cached["x"] == nil {
+		t.Fatalf("cached = %v, want x", cached)
+	}
+	if len(missing) != 1 || missing[0] != "y" {
+		t.Fatalf("missing = %v, want [y]", missing)
 	}
 }
 
@@ -236,12 +260,9 @@ func TestQueryBatch_PreservesIndexAlignmentWithEmptyPURLs(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	purls := []string{
 		"",
@@ -294,12 +315,9 @@ func TestQueryBatch_AllEmptyPURLs(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 
 	purls := []string{"", "", ""}
 	resp, err := client.QueryBatch(context.Background(), purls)
@@ -481,12 +499,9 @@ func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
-	}
+	client := NewClient()
+	client.baseURL = server.URL
+	client.httpClient = server.Client()
 	purls := []string{
 		"pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12.7&upstream=openssl",
 		"pkg:deb/debian/libcap2@2.66-4+deb12u3+b1?distro=debian-12&epoch=1",

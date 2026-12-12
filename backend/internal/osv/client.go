@@ -2,6 +2,7 @@ package osv
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"fmt"
 	"io"
@@ -96,10 +97,22 @@ type Client struct {
 	httpClient *http.Client
 	limiter    *tokenBucket
 
-	// vulnCache is a process-level cache of hydrated vulnerability details.
-	// This prevents fetching the same vuln ID multiple times across SBOMs.
-	vulnCache   map[string]*VulnEntry
-	vulnCacheMu sync.RWMutex
+	// vulnCache is a process-level LRU of hydrated vulnerability details.
+	// It prevents fetching the same vuln ID multiple times across SBOMs
+	// without growing for the whole lifetime of a long-lived worker.
+	vulnCache   map[string]*list.Element // id -> element holding *vulnCacheEntry
+	vulnOrder   *list.List               // front = most recently used
+	vulnCacheMu sync.Mutex
+}
+
+// vulnCacheLimit bounds the hydrated-vulnerability cache. Each entry holds
+// summary, details and affected ranges, so an unbounded map converges to
+// "every advisory this worker ever saw".
+const vulnCacheLimit = 4096
+
+type vulnCacheEntry struct {
+	id    string
+	entry *VulnEntry
 }
 
 // NewClient creates a new OSV API client with shared rate limiting.
@@ -110,7 +123,8 @@ func NewClient() *Client {
 			Timeout: 60 * time.Second,
 		},
 		limiter:   getGlobalLimiter(),
-		vulnCache: make(map[string]*VulnEntry),
+		vulnCache: make(map[string]*list.Element),
+		vulnOrder: list.New(),
 	}
 }
 
@@ -465,29 +479,63 @@ func (c *Client) GetVulnerability(ctx context.Context, id string) (*VulnEntry, e
 	return nil, fmt.Errorf("OSV API failed after %d retries: %w", maxRetries, lastErr)
 }
 
-// HydrateVulns fetches full vulnerability details for a set of vuln IDs.
-// It deduplicates by ID, returns cached entries for previously fetched IDs,
-// and fetches only new IDs concurrently (max 10). Results are cached for
-// the lifetime of the Client so the same vuln is never fetched twice,
-// even across different SBOMs.
-func (c *Client) HydrateVulns(ctx context.Context, ids []string) (map[string]*VulnEntry, error) {
-	// Deduplicate IDs and separate cached vs uncached.
-	result := make(map[string]*VulnEntry, len(ids))
-	var toFetch []string
+// lookupVulns returns the cached entries for ids and the deduplicated ids
+// that are missing, marking hits as most recently used.
+func (c *Client) lookupVulns(ids []string) (map[string]*VulnEntry, []string) {
+	c.vulnCacheMu.Lock()
+	defer c.vulnCacheMu.Unlock()
 
-	c.vulnCacheMu.RLock()
+	cached := make(map[string]*VulnEntry, len(ids))
+	var missing []string
+	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
-		if _, done := result[id]; done {
-			continue // duplicate in input
+		if seen[id] {
+			continue
 		}
-		if cached, ok := c.vulnCache[id]; ok {
-			result[id] = cached
+		seen[id] = true
+		if el, ok := c.vulnCache[id]; ok {
+			c.vulnOrder.MoveToFront(el)
+			cached[id] = el.Value.(*vulnCacheEntry).entry
 		} else {
-			result[id] = nil // placeholder, will be filled or remain nil
-			toFetch = append(toFetch, id)
+			missing = append(missing, id)
 		}
 	}
-	c.vulnCacheMu.RUnlock()
+	return cached, missing
+}
+
+// storeVuln caches an entry, evicting the least recently used past the limit.
+func (c *Client) storeVuln(id string, entry *VulnEntry) {
+	c.vulnCacheMu.Lock()
+	defer c.vulnCacheMu.Unlock()
+
+	if el, ok := c.vulnCache[id]; ok {
+		el.Value.(*vulnCacheEntry).entry = entry
+		c.vulnOrder.MoveToFront(el)
+		return
+	}
+	c.vulnCache[id] = c.vulnOrder.PushFront(&vulnCacheEntry{id: id, entry: entry})
+	for c.vulnOrder.Len() > vulnCacheLimit {
+		oldest := c.vulnOrder.Back()
+		c.vulnOrder.Remove(oldest)
+		delete(c.vulnCache, oldest.Value.(*vulnCacheEntry).id)
+	}
+}
+
+// HydrateVulns fetches full vulnerability details for a set of vuln IDs.
+// It deduplicates by ID, returns cached entries for previously fetched IDs,
+// and fetches only new IDs concurrently (max 10). Results stay in the
+// client's bounded LRU, so the same vuln is not fetched twice while it is
+// hot, even across different SBOMs.
+func (c *Client) HydrateVulns(ctx context.Context, ids []string) (map[string]*VulnEntry, error) {
+	// Deduplicate IDs and separate cached vs uncached.
+	cached, toFetch := c.lookupVulns(ids)
+	result := make(map[string]*VulnEntry, len(ids))
+	for id, entry := range cached {
+		result[id] = entry
+	}
+	for _, id := range toFetch {
+		result[id] = nil // placeholder, will be filled or remain nil
+	}
 
 	if len(toFetch) == 0 {
 		if len(result) > 0 {
@@ -496,7 +544,7 @@ func (c *Client) HydrateVulns(ctx context.Context, ids []string) (map[string]*Vu
 		return result, nil
 	}
 
-	log.Printf("  Hydrating %d new vulnerability IDs (%d cached)...", len(toFetch), len(result)-len(toFetch))
+	log.Printf("  Hydrating %d new vulnerability IDs (%d cached)...", len(toFetch), len(cached))
 
 	// Limit concurrency to avoid overwhelming the API.
 	const maxConcurrency = 10
@@ -533,9 +581,7 @@ func (c *Client) HydrateVulns(ctx context.Context, ids []string) (map[string]*Vu
 			}
 			mu.Unlock()
 
-			c.vulnCacheMu.Lock()
-			c.vulnCache[vulnID] = entry
-			c.vulnCacheMu.Unlock()
+			c.storeVuln(vulnID, entry)
 		}(id)
 	}
 
