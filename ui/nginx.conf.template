@@ -33,6 +33,12 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # nginx defaults to 1m, which is smaller than the API gateway's upload
+    # limit (MAX_UPLOAD_SIZE_MB, 50 MB by default): an SBOM the gateway would
+    # accept could be answered with 413 here first (#803). The value is rendered
+    # by envsubst at container start, so it follows the gateway's setting.
+    client_max_body_size ${BOMHORT_MAX_BODY_SIZE};
+
     # ── Security Headers ────────────────────────────────────────────────
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;

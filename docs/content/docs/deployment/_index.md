@@ -539,6 +539,12 @@ apiGateway:
   maxUploadSizeMB: 25
 ```
 
+The bundled UI proxy follows the same limit: the Helm chart renders nginx's
+`client_max_body_size` from `apiGateway.maxUploadSizeMB`, and the Docker image
+takes it from `BOMHORT_MAX_BODY_SIZE` (set by `docker-compose.yml` from
+`MAX_UPLOAD_SIZE_MB`, 50 MB by default). Without that, nginx keeps its own 1 MB
+default and answers `413` before the request reaches the gateway (#803).
+
 **Document size limit.** The parsing worker refuses any SBOM or VEX document larger than `MAX_DOCUMENT_SIZE_MB` (Helm `parsingWorker.maxDocumentSizeMB`, default 50, `0` = unlimited) and fails the job instead of reading it into memory. The upload endpoint is capped by the lower of the two limits, so an oversized upload gets `413` immediately rather than `202` followed by a failed job. **Upgrade note:** documents above 50 MB used to be parsed and now fail unless you raise the limit; negative or absurdly large values fall back to 50.
 **Concurrent upload budget.** `MAX_CONCURRENT_UPLOADS` defaults to `10` per
 API Gateway process. It bounds simultaneous upload requests on each replica;

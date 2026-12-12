@@ -48,6 +48,11 @@ data:
         root /usr/share/nginx/html;
         index index.html;
 
+        # Match the API gateway's upload limit (MAX_UPLOAD_SIZE_MB). nginx
+        # defaults to 1m, so without this an SBOM the gateway would accept is
+        # answered with 413 by this proxy first (#803).
+        client_max_body_size {{ .Values.apiGateway.maxUploadSizeMB | default 50 }}m;
+
         # Use kube-dns for runtime DNS resolution (prevents crash if upstream isn't ready yet).
         resolver kube-dns.kube-system.svc.cluster.local valid=10s;
 

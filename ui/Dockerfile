@@ -21,6 +21,13 @@ RUN rm /etc/nginx/conf.d/default.conf
 # header on proxied API calls (compatible with AUTH_ENABLED=false on the API).
 ENV SERVICE_TOKEN=""
 
+# Largest request body this proxy forwards to the API gateway (#803). nginx
+# defaults to 1m, which is below the gateway's MAX_UPLOAD_SIZE_MB (50 MB by
+# default), so an SBOM upload could be rejected here with 413. docker-compose
+# and the Helm chart pass their gateway limit through this variable; the value
+# must be a size nginx understands (for example "50m").
+ENV BOMHORT_MAX_BODY_SIZE="50m"
+
 # Install the nginx config as a template. The nginx official image runs
 # /docker-entrypoint.d/20-envsubst-on-templates.sh at startup, which renders
 # /etc/nginx/templates/*.template into /etc/nginx/conf.d/*.conf using envsubst.

@@ -258,6 +258,9 @@ services:
       # When AUTH_ENABLED=true on the api-gateway, nginx injects this token
       # as the Authorization header on proxied /api/ calls. Empty = no header.
       SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      # Body limit of the UI proxy (#803). Follows the gateway's upload limit,
+      # because nginx otherwise keeps its 1m default and answers 413 first.
+      BOMHORT_MAX_BODY_SIZE: ${MAX_UPLOAD_SIZE_MB:-50}m
     volumes:
       - ${CUSTOM_THEME:-./ui/src/assets/custom-theme.example.css}:/usr/share/nginx/html/custom-theme.css:ro
       - ${UI_CONFIG:-./ui/public/ui-config.json}:/usr/share/nginx/html/ui-config.json:ro
