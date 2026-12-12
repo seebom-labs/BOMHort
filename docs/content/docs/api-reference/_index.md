@@ -78,6 +78,10 @@ All credential comparisons are constant-time (`crypto/subtle.ConstantTimeCompare
 
 ## Common Patterns
 
+### Request ID
+
+Every response carries an `X-Request-ID` header (exposed to browsers via CORS). A client-supplied `X-Request-ID` of at most 64 characters is echoed after control characters are stripped; otherwise a UUID is generated. The ID appears in the access log (method, path, status, duration, client IP — never headers, query strings or bodies) and in error log lines, so quote it when reporting a problem.
+
 ### Pagination
 
 Paginated endpoints accept:
@@ -378,7 +382,14 @@ This endpoint refuses every request with `403 Forbidden` unless `AUTH_ENABLED=tr
 | `X-Source-Ref` | — | Commit SHA, tag or branch the SBOM was generated from. No whitespace, max 256 chars. An explicit value outranks a ref embedded in `X-Source-Repo`. |
 | `Authorization` / `X-Service-Token` / `X-API-Key` | ✅ | Same credential options as the rest of the API — see [Authentication](#authentication). |
 
-**Body:** Raw SBOM or VEX JSON content (not multipart form data). Max size is `MAX_UPLOAD_SIZE_MB` (Helm: `apiGateway.maxUploadSizeMB`, default 50 MB); larger bodies are rejected with `413`.
+**Body:** Raw SBOM or VEX JSON content (not multipart form data). Max size is `MAX_UPLOAD_SIZE_MB` (Helm: `apiGateway.maxUploadSizeMB`, default 50 MB); larger bodies are rejected with `413`. The lower of this and `MAX_DOCUMENT_SIZE_MB` (default 50, `0` = unlimited) applies.
+
+Concurrent requests are limited by `MAX_CONCURRENT_UPLOADS` (Helm:
+`apiGateway.maxConcurrentUploads`, default 10 per gateway replica). When every
+slot is busy, the endpoint returns `429` with `Retry-After: 5`. Set the limit
+to `0` to disable it. A stalled request body times out after two minutes without
+read progress; progress resets this idle timeout, so large uploads can continue
+longer.
 
 **Query Parameters:**
 
@@ -434,7 +445,8 @@ With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, defaul
 **Errors:**
 - `400` — Missing `X-Filename` header, unsupported file extension, empty body, malformed image/source metadata, or content that fails validation (SBOM uploads must be a single well-formed JSON object; VEX uploads must be a valid OpenVEX document — see below)
 - `403` — `AUTH_ENABLED` is not `true` on this instance
-- `413` — Body exceeds `MAX_UPLOAD_SIZE_MB`
+- `413` — Body exceeds `MAX_UPLOAD_SIZE_MB` or `MAX_DOCUMENT_SIZE_MB`
+- `429` — All concurrent upload slots are occupied; retry after the `Retry-After` value
 - `409` — Image digest reuse is enabled but identical content is still queued and has not been ingested yet
 - `500` — Storage (S3 or local) or ingestion-queue failure
 - `503` — No push-storage backend is configured (no `skipScan` S3 bucket, and `SBOM_DIR` isn't writable or is disabled with `SBOM_DIR_DISABLED=true`)
@@ -2494,7 +2506,7 @@ Configured via environment variables for cross-origin web clients and dashboards
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | `*` | Comma-separated list of allowed origins (e.g. `https://dashboard.example.com`). Set to specific origins in production. |
 | `CORS_ALLOWED_METHODS` | _(route defaults)_ | Comma-separated allowed HTTP methods (e.g. `GET,POST,PATCH,OPTIONS`). When unset, defaults to route-scoped methods: `GET, HEAD, OPTIONS`, with `POST` on upload/evidence endpoints and `PATCH` on `/api/v1/sboms/{id}`. Setting this replaces the defaults globally across all routes. |
-| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
+| `CORS_ALLOWED_HEADERS` | `Content-Type, Authorization, X-Service-Token, X-API-Key, X-Filename, X-Evidence-Ref, X-Request-ID` | Comma-separated list of allowed request headers. Setting this replaces the defaults globally. |
 | `CORS_ALLOW_CREDENTIALS` | `false` | When `true`, emits `Access-Control-Allow-Credentials: true` for matched origins. Per W3C CORS specifications, credentials are never sent with wildcard `*` origins. |
 | `CORS_MAX_AGE` | `86400` | Preflight cache duration in seconds (`Access-Control-Max-Age`). Set to `0` to disable preflight caching. |
 

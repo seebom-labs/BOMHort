@@ -110,8 +110,9 @@ type Config struct {
 	RateLimitMax         int    // Requests per IP per 10s window; 0 disables the limiter
 
 	// Worker
-	WorkerID        string
-	WorkerBatchSize int
+	WorkerID          string
+	WorkerBatchSize   int
+	MaxDocumentSizeMB int // Max accepted document size for worker parsing, in MB (default 50; 0 = unlimited)
 
 	// AdvisorySources are the OSV-format advisory feeds from ADVISORY_SOURCES
 	// ("name|index[|purl-prefix…]", comma-separated). The cve-refresher
@@ -217,7 +218,8 @@ type Config struct {
 	BrandName    string       // Brand label for badges, resolved from ui-config.json or BRAND_NAME
 
 	// Push-model upload (#135)
-	MaxUploadSizeMB int // Max accepted body size for POST /api/v1/sboms/upload, in MB (default 50)
+	MaxUploadSizeMB      int // Max accepted body size for POST /api/v1/sboms/upload, in MB (default 50)
+	MaxConcurrentUploads int // Max concurrent uploads allowed (default 10; 0 = unlimited)
 
 	// Transparency Exchange API (TEA Beta 2, #534).
 	// Base URL advertised in /.well-known/tea. Empty = auto-detected from request.
@@ -335,6 +337,8 @@ func Load() (*Config, error) {
 		BadgesPublic:               getEnvBool("BADGES_PUBLIC", false),
 		BrandName:                  getEnv("BRAND_NAME", "BOMHort"),
 		MaxUploadSizeMB:            getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
+		MaxConcurrentUploads:       getEnvInt("MAX_CONCURRENT_UPLOADS", 10),
+		MaxDocumentSizeMB:          boundedMB(getEnvInt("MAX_DOCUMENT_SIZE_MB", 50)),
 		TEABaseURL:                 strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
 
 		OriginalStoreBackend:  strings.ToLower(getEnv("ORIGINAL_STORE_BACKEND", OriginalStoreAuto)),
@@ -350,6 +354,10 @@ func Load() (*Config, error) {
 		MCPAPIKey:         getEnv("MCP_API_KEY", ""),
 		MCPServiceToken:   getEnv("MCP_SERVICE_TOKEN", ""),
 		MCPRequestTimeout: getEnvInt("MCP_REQUEST_TIMEOUT_SECONDS", 30),
+	}
+
+	if cfg.MaxConcurrentUploads < 0 {
+		return nil, fmt.Errorf("invalid MAX_CONCURRENT_UPLOADS %d (want a non-negative integer; 0 disables the limit)", cfg.MaxConcurrentUploads)
 	}
 
 	if err := loadClickHouseLimits(cfg); err != nil {
@@ -673,6 +681,16 @@ func getEnv(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+// boundedMB maps an unusable size limit to the 50 MB default: a negative value
+// would silently mean "unlimited" downstream, and a huge one overflows the
+// MB-to-bytes multiplication. 0 stays "unlimited" on purpose.
+func boundedMB(mb int) int {
+	if mb < 0 || mb > 1<<20 {
+		return 50
+	}
+	return mb
 }
 
 func getEnvInt(key string, fallback int) int {
