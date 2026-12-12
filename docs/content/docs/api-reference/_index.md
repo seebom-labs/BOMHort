@@ -566,7 +566,7 @@ plus `origin`, `total`, `page`, and `page_size`. An unset origin is omitted.
 
 `source_repo` / `source_ref` (#332) identify where the product's source lives — extracted from the document at ingest (SPDX root `downloadLocation` / vcs `ExternalRef`, then a `source: <kind>:<url>` entry in `creationInfo.creators`, then a repository-shaped `documentNamespace`; CycloneDX `metadata.component.externalReferences[type=vcs]` and `pedigree.commits[0].uid`), overridable via the upload headers or `PATCH /api/v1/sboms/{id}`. Both are omitted from the JSON when unknown.
 
-`document_version` is the version of the product the document describes — SPDX root package `versionInfo`, CycloneDX `metadata.component.version` — extracted at ingest and omitted when the document states none. Also returned by the detail endpoint.
+`document_version` is the version of the product the document describes — SPDX root package `versionInfo` (the highest one when the document describes several roots; a placeholder such as `0.0.0` or `v0.0.0-unknown` counts as none), CycloneDX `metadata.component.version` — extracted at ingest and omitted when the document states none. Also returned by the detail endpoint.
 
 `image_ref` and `image_digest` are populated from the root OCI PURL in SPDX/CycloneDX documents or overridden by the upload `image` parameter. They are omitted when no digest is available.
 
