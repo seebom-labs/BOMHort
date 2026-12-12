@@ -1,8 +1,10 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -643,5 +645,133 @@ func TestOversizedResponseDoesNotPoisonCache(t *testing.T) {
 	oversized.Store(false)
 	if got := resolver.Resolve(ctx, purl); got != "MIT" {
 		t.Fatalf("Resolve() after smaller response = %q, want MIT", got)
+	}
+}
+
+func TestResolvePositiveCachingRequestCount(t *testing.T) {
+	cases := []struct {
+		name      string
+		purl      string
+		wantHits  int32
+		handler   func(w http.ResponseWriter, r *http.Request)
+		checkCall func(t *testing.T, r *Resolver, purl string)
+	}{
+		{
+			name:     "license resolution cached after first lookup",
+			purl:     "pkg:github/test-org/cached-mit@v1.0.0",
+			wantHits: 1,
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repos/test-org/cached-mit/license" {
+					_, _ = w.Write([]byte(`{"license":{"spdx_id":"MIT"}}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			},
+			checkCall: func(t *testing.T, r *Resolver, purl string) {
+				t.Helper()
+				if got := r.Resolve(context.Background(), purl); got != "MIT" {
+					t.Fatalf("Resolve() = %q, want MIT", got)
+				}
+			},
+		},
+		{
+			name:     "metadata and SPDX license cached after first lookup",
+			purl:     "pkg:github/test-org/cached-meta@v1.0.0",
+			wantHits: 1,
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repos/test-org/cached-meta" {
+					_, _ = w.Write([]byte(`{"archived":true,"stargazers_count":5,"license":{"spdx_id":"Apache-2.0"}}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			},
+			checkCall: func(t *testing.T, r *Resolver, purl string) {
+				t.Helper()
+				meta := r.ResolveWithMetadata(context.Background(), purl)
+				if meta == nil || !meta.Archived || meta.SPDXID != "Apache-2.0" {
+					t.Fatalf("ResolveWithMetadata() = %+v, want archived Apache-2.0", meta)
+				}
+			},
+		},
+		{
+			name:     "repo without license file (404 on /license) cached after first lookup",
+			purl:     "pkg:github/test-org/no-license-repo@v1.0.0",
+			wantHits: 2, // 1 GET /repos/... + 1 GET /repos/.../license
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/repos/test-org/no-license-repo" {
+					_, _ = w.Write([]byte(`{"archived":false,"stargazers_count":9,"license":null}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			},
+			checkCall: func(t *testing.T, r *Resolver, purl string) {
+				t.Helper()
+				meta := r.ResolveWithMetadata(context.Background(), purl)
+				if meta == nil || meta.Repo != "test-org/no-license-repo" || meta.SPDXID != "" {
+					t.Fatalf("ResolveWithMetadata() = %+v, want repo metadata with empty SPDXID", meta)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				tc.handler(w, r)
+			}))
+			defer server.Close()
+
+			resolver := newTestResolverWithServer(server)
+			tc.checkCall(t, resolver, tc.purl)
+			tc.checkCall(t, resolver, tc.purl)
+
+			if got := hits.Load(); got != tc.wantHits {
+				t.Fatalf("HTTP requests = %d, want %d (second lookup should be served from cache)", got, tc.wantHits)
+			}
+		})
+	}
+}
+
+func TestResolve_401UnauthorizedLogsWarningAndRetries(t *testing.T) {
+	var unauthorized atomic.Bool
+	unauthorized.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if unauthorized.Load() {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"license":{"spdx_id":"BSD-2-Clause"}}`))
+	}))
+	defer server.Close()
+
+	var logBuf bytes.Buffer
+	oldOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(oldOut)
+
+	resolver := newTestResolverWithServer(server)
+	ctx := context.Background()
+
+	if got := resolver.Resolve(ctx, "pkg:github/test-org/unauth-one@v1.0.0"); got != "" {
+		t.Fatalf("first Resolve() = %q, want empty on 401", got)
+	}
+	if got := resolver.Resolve(ctx, "pkg:github/test-org/unauth-two@v1.0.0"); got != "" {
+		t.Fatalf("second Resolve() = %q, want empty on 401", got)
+	}
+	if _, cached := resolver.licenseCache.Load("test-org/unauth-one"); cached {
+		t.Fatal("401 Unauthorized should not be cached in licenseCache")
+	}
+
+	logs := logBuf.String()
+	if got := strings.Count(logs, "401 Unauthorized"); got != 1 {
+		t.Fatalf("401 warning count = %d, want 1; logs=%q", got, logs)
+	}
+
+	unauthorized.Store(false)
+	if got := resolver.Resolve(ctx, "pkg:github/test-org/unauth-one@v1.0.0"); got != "BSD-2-Clause" {
+		t.Fatalf("Resolve() after 401 recovery = %q, want BSD-2-Clause", got)
 	}
 }

@@ -228,14 +228,16 @@ it off, and which test pins it.
 
 ### D13. Negative results are cached with their reason
 
-- **Decision:** A package that a registry does not know, or that declares no
-  license, is cached as a negative result *with its reason*, so it is not looked
-  up again on every ingest and the reason survives restarts. A failure without a
-  definite answer (timeout, `429`, `5xx`, malformed response) is not cached at
-  all and is retried on the next ingest (`license.ResolverCache`, #481).
-- **Risk:** A package that gets published or licensed later stays negative until
-  its cache row is removed (see [Operations](#operations)).
-- **Test:** `npm`, `depsdev`, `packagist`, `pypi` resolver tests.
+- **Decision:** A package or repository that an upstream registry or GitHub does
+  not know, or that declares no license, is cached as a negative result *with
+  its reason* (for registries) or empty SPDX ID (for GitHub), so it is not
+  looked up again on every ingest and the result survives restarts. A transient
+  failure without a definite answer (timeout, `401`, `429`, `5xx`, transport or
+  malformed response) is not cached at all and is retried on the next ingest
+  (`license.ResolverCache`, #481; `internal/github.Resolver`, #772).
+- **Risk:** A package or repository that gets published or licensed later stays
+  negative until its cache row is removed (see [Operations](#operations)).
+- **Test:** `npm`, `depsdev`, `packagist`, `pypi`, and `github` resolver tests.
 
 ### D14. gopkg.in import paths map to their GitHub repository
 
