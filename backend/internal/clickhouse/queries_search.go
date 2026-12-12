@@ -182,10 +182,15 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows error: %w", err)
 	}
-	if err := c.enrichExploits(ctx, items); err != nil {
+	if err := c.enrichFindings(ctx, items, nil); err != nil {
 		return nil, err
 	}
 	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
+	if opts.Sort == "epss_score" {
+		// Scores are looked up after the query, so the order is set here;
+		// the query's own order breaks ties.
+		sortByEPSS(items)
+	}
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}
 	}

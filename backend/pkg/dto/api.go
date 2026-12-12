@@ -238,6 +238,41 @@ type VulnerabilityListItem struct {
 	SLAStatus     string `json:"sla_status,omitempty"`
 	DueDate       string `json:"due_date,omitempty"`
 	DaysRemaining *int   `json:"days_remaining,omitempty"`
+	// EPSSScore is FIRST's probability (0-1) that the finding's CVE is
+	// exploited in the wild within the next 30 days, EPSSPercentile ranks it
+	// among all scored CVEs, EPSSDate is the score day and EPSSModelVersion
+	// the EPSS model that produced it: scores of different models are not
+	// comparable (#64). Matched by vuln_id or any alias; the highest score
+	// wins. All four are omitted for a finding without a score, so
+	// "unscored" stays apart from 0. GET /api/v1/epss/status tells whether
+	// scores are loaded at all.
+	EPSSScore        *float32 `json:"epss_score,omitempty"`
+	EPSSPercentile   *float32 `json:"epss_percentile,omitempty"`
+	EPSSDate         string   `json:"epss_date,omitempty"`
+	EPSSModelVersion string   `json:"epss_model_version,omitempty"`
+}
+
+// EPSSStatusResponse is returned by GET /api/v1/epss/status (#64): whether
+// EPSS scores are loaded, so a client can tell "not loaded" from "this CVE
+// has no score".
+type EPSSStatusResponse struct {
+	// State is ok (scores loaded, last sync fine), missing (no scores
+	// stored yet), sync_failed (the last sync failed; the stored day, if
+	// any, is still served) or disabled (SKIP_EPSS=true).
+	State string `json:"state"`
+	// ScoreDate, ModelVersion and ScoreCount describe the day served on
+	// findings; omitted (count 0) when none is stored.
+	ScoreDate    string `json:"score_date,omitempty"`
+	ModelVersion string `json:"model_version,omitempty"`
+	ScoreCount   uint64 `json:"score_count"`
+	// LastResult (loaded, unchanged, failed or skipped) and LastAttemptAt
+	// are the newest sync; LastSuccessAt the newest loaded or unchanged
+	// one. LastError is set when the newest sync failed. Times are RFC 3339
+	// UTC, omitted when there is none.
+	LastResult    string `json:"last_result,omitempty"`
+	LastAttemptAt string `json:"last_attempt_at,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+	LastError     string `json:"last_error,omitempty"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).
