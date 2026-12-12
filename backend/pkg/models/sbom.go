@@ -71,6 +71,12 @@ type SBOM struct {
 	// UploadedBy (#456) records which named API key uploaded the document.
 	// '' = unassigned/legacy or uploaded via service token / flat key.
 	UploadedBy string `json:"uploaded_by,omitempty"`
+	// DescribedComponent reports that the document names the component it
+	// describes outside the package arrays: CycloneDX metadata.component. Such
+	// a root has no package index when it has no purl and no dependencies
+	// entry (Syft writes neither). Used for the quality score only, not
+	// persisted.
+	DescribedComponent bool `json:"-"`
 }
 
 // SBOMPackages stores the full dependency tree of an SBOM as parallel arrays.

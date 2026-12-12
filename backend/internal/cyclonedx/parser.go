@@ -350,6 +350,7 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 	// as a display suffix (above), document_version is the raw attribute.
 	if doc.Metadata.Component != nil {
 		sbom.DocumentVersion = doc.Metadata.Component.Version
+		sbom.DescribedComponent = strings.TrimSpace(doc.Metadata.Component.Name) != ""
 	}
 
 	// Build parallel arrays from components.

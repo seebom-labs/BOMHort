@@ -1,7 +1,10 @@
 package sbom
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +204,109 @@ func TestEvaluateQuality_NoRootComponent(t *testing.T) {
 	}
 	if !foundNoRoot {
 		t.Fatalf("expected FlagNoRootComponent in %v", flags)
+	}
+}
+
+// A license coverage of 50-79% costs 5 points, so it carries the flag that
+// explains them, as the PURL coverage does in the same band.
+func TestEvaluateQuality_PartialLicenseCoverageIsFlagged(t *testing.T) {
+	refTime := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	sbom := &models.SBOM{
+		DocumentName:    "partial-app",
+		DocumentVersion: "1.0.0",
+		Supplier:        "Acme",
+		CreationDate:    refTime.Add(-24 * time.Hour),
+		CreatorTools:    []string{"Tool: test"},
+	}
+	for _, tc := range []struct {
+		licenses  []string
+		wantScore uint8
+		wantFlags []string
+	}{
+		{[]string{"MIT", "MIT", "MIT", "MIT"}, 100, nil},                                     // 100%
+		{[]string{"MIT", "MIT", "MIT", "NOASSERTION"}, 95, []string{FlagLowLicenseCoverage}}, // 75%
+		{[]string{"MIT", "MIT", "NONE", ""}, 95, []string{FlagLowLicenseCoverage}},           // 50%
+		{[]string{"MIT", "", "", ""}, 90, []string{FlagLowLicenseCoverage}},                  // 25%
+	} {
+		pkgs := &models.SBOMPackages{
+			PackageNames:    []string{"partial-app", "a", "b", "c"},
+			PackageVersions: []string{"1.0.0", "1", "1", "1"},
+			PackagePURLs:    []string{"pkg:npm/partial-app@1.0.0", "pkg:npm/a@1", "pkg:npm/b@1", "pkg:npm/c@1"},
+			PackageLicenses: tc.licenses,
+			RelTypes:        []string{"DEPENDS_ON"},
+			RootIndices:     []uint32{0},
+		}
+		score, flags := EvaluateQualityAt(sbom, pkgs, refTime)
+		if score != tc.wantScore || !reflect.DeepEqual(flags, tc.wantFlags) {
+			t.Errorf("licenses %q: score %d flags %v, want %d %v", tc.licenses, score, flags, tc.wantScore, tc.wantFlags)
+		}
+	}
+}
+
+// Syft's CycloneDX image SBOMs describe the image in metadata.component
+// without a purl and without a dependencies entry for it. The root is there,
+// so the document must not be flagged as having none.
+func TestParse_CycloneDXRootWithoutPURLOrEdges(t *testing.T) {
+	if UseProtobom() {
+		t.Skip("USE_PROTOBOM: protobom designates the root nodes itself")
+	}
+	const doc = `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
+ "metadata":{"timestamp":"2026-12-09T06:00:00Z","tools":{"components":[{"type":"application","name":"syft","version":"1.38.0"}]},
+  %s},
+ "components":[
+  {"type":"library","bom-ref":"a","name":"a","version":"1.0.0","purl":"pkg:golang/example.com/a@v1.0.0","licenses":[{"license":{"id":"MIT"}}]},
+  {"type":"library","bom-ref":"b","name":"b","version":"2.0.0","purl":"pkg:golang/example.com/b@v2.0.0","licenses":[{"license":{"id":"MIT"}}]}],
+ "dependencies":[{"ref":"a","dependsOn":["b"]}]}`
+
+	for _, tc := range []struct {
+		name, metadata string
+		wantNoRoot     bool
+	}{
+		{"described component", `"component":{"bom-ref":"375788b744f3389a","type":"container","name":"caddy","version":"2.10-alpine"}`, false},
+		{"no described component", `"properties":[]`, true},
+		{"described component without a name", `"component":{"bom-ref":"x","type":"container","name":" "}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := Parse(strings.NewReader(fmt.Sprintf(doc, tc.metadata)), "caddy.cdx.json", "h")
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if got := slices.Contains(result.SBOM.QualityFlags, FlagNoRootComponent); got != tc.wantNoRoot {
+				t.Errorf("no-root-component flagged = %v, want %v (flags %v)", got, tc.wantNoRoot, result.SBOM.QualityFlags)
+			}
+		})
+	}
+}
+
+// A CycloneDX document whose only edges start at metadata.component has a
+// dependency graph: the root's dependsOn says which packages are direct.
+func TestParse_CycloneDXRootOnlyEdgesAreAGraph(t *testing.T) {
+	if UseProtobom() {
+		t.Skip("USE_PROTOBOM: protobom designates the root nodes itself")
+	}
+	const doc = `{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,
+ "metadata":{"component":{"type":"application","bom-ref":"app","name":"app","version":"1.0.0"}},
+ "components":[
+  {"type":"library","bom-ref":"a","name":"a","version":"1.0.0","purl":"pkg:npm/a@1.0.0"},
+  {"type":"library","bom-ref":"b","name":"b","version":"2.0.0","purl":"pkg:npm/b@2.0.0"}],
+ "dependencies":[%s]}`
+
+	for _, tc := range []struct {
+		name, deps string
+		wantFlag   bool
+	}{
+		{"edges only from the root", `{"ref":"app","dependsOn":["a","b"]}`, false},
+		{"no edges", ``, true},
+		{"root lists nothing", `{"ref":"app","dependsOn":[]}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := Parse(strings.NewReader(fmt.Sprintf(doc, tc.deps)), "app.cdx.json", "h")
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if got := slices.Contains(result.SBOM.QualityFlags, FlagNoDependencyGraph); got != tc.wantFlag {
+				t.Errorf("no-dependency-graph flagged = %v, want %v (flags %v)", got, tc.wantFlag, result.SBOM.QualityFlags)
+			}
+		})
 	}
 }
