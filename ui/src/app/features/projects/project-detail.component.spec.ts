@@ -198,6 +198,9 @@ describe('ProjectDetailComponent', () => {
     expect(rows.filter(row => row.kind === 'document').length).toBe(4);
     component.activeTab = 'versions';
     harness.detectChanges();
+    httpMock.expectOne('/api/v1/projects/argo/trend').flush({ project: 'argo', points: [] });
+    harness.detectChanges();
+    expect(harness.routeNativeElement!.querySelector('app-project-trend h2')?.textContent).toContain('Findings per version');
     expect(harness.routeNativeElement!.textContent).toContain('Matching versions do not prove the same artifact');
   });
 

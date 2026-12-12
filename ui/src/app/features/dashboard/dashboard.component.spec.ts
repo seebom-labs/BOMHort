@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { ApiService } from '../../core/api.service';
-import { ClusterListItem, DashboardStats } from '../../core/api.models';
+import { ClusterListItem, DashboardStats, TrendSeries } from '../../core/api.models';
 import { CryptoSummary } from '../../core/crypto.models';
 import { DashboardComponent } from './dashboard.component';
 
@@ -60,6 +60,22 @@ describe('DashboardComponent', () => {
     select.value = 'prod-eu';
     select.dispatchEvent(new Event('change'));
     expect(stats).toHaveBeenLastCalledWith({ cluster: 'prod-eu' });
+  });
+
+  it('scopes the trend card to the selected cluster', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getClusters').mockReturnValue(of([{ name: 'prod-eu' }] as unknown as ClusterListItem[]));
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({ license_breakdown: {} } as unknown as DashboardStats));
+    const trend = vi.spyOn(api, 'getTrend').mockReturnValue(of({ granularity: 'day', from: '', to: '', points: [] } as TrendSeries));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    expect(trend).toHaveBeenLastCalledWith(expect.objectContaining({ granularity: 'day' }), { cluster: '' });
+
+    fixture.componentInstance.setCluster('prod-eu');
+    fixture.detectChanges();
+    expect(trend).toHaveBeenLastCalledWith(expect.objectContaining({ granularity: 'day' }), { cluster: 'prod-eu' });
+    expect(trend).toHaveBeenCalledTimes(2);
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-trend-card caption')?.textContent).toContain('cluster prod-eu');
   });
 
   it('drops a stale stats response when the cluster changes', () => {

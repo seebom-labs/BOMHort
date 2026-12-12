@@ -4,17 +4,18 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../../core/api.service';
-import { DashboardStats } from '../../core/api.models';
+import { DashboardStats, OwnerFilter } from '../../core/api.models';
 import { CryptoSummary } from '../../core/crypto.models';
 import { SiteConfigService } from '../../core/site-config.service';
 import { DonutChartComponent, DonutSegment } from '../../shared/charts/donut-chart.component';
 import { HorizontalBarChartComponent, BarItem } from '../../shared/charts/horizontal-bar-chart.component';
 import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.component';
+import { TrendCardComponent } from '../../shared/trend/trend-card.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeMatrixComponent],
+  imports: [CommonModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeMatrixComponent, TrendCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="dashboard">
@@ -157,6 +158,13 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
           <div class="chart-card wide">
             <h3>Vulnerabilities by Dependency Scope</h3>
             <app-scope-matrix [breakdown]="stats.scope_breakdown" vulnLink="/vulnerabilities" [linkParams]="cluster ? { cluster } : {}" />
+          </div>
+        </div>
+
+        <div class="charts-row">
+          <div class="chart-card wide">
+            <h3>Open Findings Over Time</h3>
+            <app-trend-card [owner]="trendOwner" [scopeLabel]="cluster ? 'cluster ' + cluster : 'all clusters'" />
           </div>
         </div>
 
@@ -365,6 +373,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   /** Named clusters; empty hides the selector (no deployment semantics). */
   clusters: string[] = [];
   cluster = '';
+  /** The trend card reloads on a new object, so it changes only with the cluster. */
+  trendOwner: OwnerFilter = {};
   private request: Subscription | null = null;
   private certificateRequest: Subscription | null = null;
   private cryptoSummaryRequest: Subscription | null = null;
@@ -393,6 +403,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.dashDisclaimer = this.sanitizer.sanitize(SecurityContext.HTML, dc.disclaimer) ?? '';
 
     this.cluster = this.route.snapshot.queryParamMap.get('cluster') ?? '';
+    this.trendOwner = { cluster: this.cluster };
     this.api.getClusters().subscribe({
       next: (clusters) => {
         this.clusters = clusters.map((c) => c.name).filter((n) => n !== '');
@@ -421,6 +432,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   setCluster(cluster: string): void {
     this.cluster = cluster;
+    this.trendOwner = { cluster };
     void this.router.navigate([], { queryParams: { cluster: cluster || null }, queryParamsHandling: 'merge', replaceUrl: true });
     this.loadData();
   }

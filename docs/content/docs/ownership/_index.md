@@ -248,8 +248,9 @@ staging                            2 SBOMs    19 vulns
 
 Selecting a cluster or namespace opens a detail panel with the severity
 breakdown (critical / high / medium / low) and the license distribution for
-exactly that scope. Clicking a project jumps into the SBOM explorer filtered to
-that project. Unassigned dimensions are rendered as `(unassigned)` rather than
+exactly that scope, and a chart of open findings over the last 30, 90 or 365
+days for that scope (#518). Clicking a project jumps into the SBOM explorer
+filtered to that project. Unassigned dimensions are rendered as `(unassigned)` rather than
 hidden — a large unassigned bucket is the clearest signal that the ingestion
 labelling is misconfigured.
 
@@ -267,6 +268,7 @@ badges.
 | GET | `/api/v1/namespaces?cluster=` | Namespace list, optionally scoped to a cluster |
 | GET | `/api/v1/namespaces/{name}/stats?cluster=` | Severity + license breakdown for one namespace |
 | GET | `/api/v1/namespaces/{name}/sboms?cluster=` | Paginated SBOMs of one namespace |
+| GET | `/api/v1/stats/trend?cluster=&namespace=` | Open findings, VEX suppressions and license violations over time for one scope |
 
 See the [API Reference]({{< relref "/docs/api-reference" >}}#clusters) for full
 request and response schemas.

@@ -24,6 +24,7 @@ import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.
 import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
+import { ProjectTrendComponent } from './project-trend.component';
 import { decidedAgo, firstActionStatementLine, vexDecidedAt, vexDecidedBy } from '../../shared/vex-remediation';
 import { CryptoPanelComponent } from './crypto-panel.component';
 import { CryptoStatusComponent } from '../sbom-explorer/crypto-status.component';
@@ -75,7 +76,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent, CryptoStatusComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, ProjectTrendComponent, CryptoPanelComponent, CryptoStatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="project-detail" *ngIf="detail">
@@ -290,6 +291,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
       </div>
 
       <div *ngIf="activeTab === 'versions'" class="tab-content">
+        <app-project-trend [name]="detail.project_name" />
         <p class="document-hint">Documents grouped by recorded product version. Matching versions do not prove the same artifact.</p>
         <cdk-virtual-scroll-viewport itemSize="56" class="viewport">
           <div *cdkVirtualFor="let item of documentRows; trackBy: trackByDocumentRow" class="document-item">

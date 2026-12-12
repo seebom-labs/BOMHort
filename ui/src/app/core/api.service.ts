@@ -42,6 +42,9 @@ import {
   QualityStatsResponse,
   RemediationPolicy,
   OriginItem,
+  TrendQuery,
+  TrendSeries,
+  ProjectTrend,
   SbomListOptions,
   ClusterSbomOptions,
 } from './api.models';
@@ -54,6 +57,18 @@ function ownerParams(owner: OwnerFilter): HttpParams {
   let params = new HttpParams();
   for (const [k, v] of Object.entries(owner)) {
     if (v !== undefined && v !== null && v !== '') params = params.set(k, String(v));
+  }
+  return params;
+}
+
+/** Range and ownership params of the trend endpoints; empty values are omitted. */
+function trendParams(range: TrendQuery, owner: OwnerFilter): HttpParams {
+  let params = new HttpParams();
+  for (const [k, v] of Object.entries(range)) {
+    if (v) params = params.set(k, v);
+  }
+  for (const [k, v] of Object.entries(owner)) {
+    if (v) params = params.set(k, v);
   }
   return params;
 }
@@ -76,6 +91,16 @@ export class ApiService {
 
   getDashboardStats(owner: OwnerFilter = {}): Observable<DashboardStats> {
     return this.http.get<DashboardStats>(`${this.baseUrl}/stats/dashboard`, { params: ownerParams(owner) });
+  }
+
+  /** Findings, VEX suppressions and license violations per time bucket (#518). */
+  getTrend(range: TrendQuery = {}, owner: OwnerFilter = {}): Observable<TrendSeries> {
+    return this.http.get<TrendSeries>(`${this.baseUrl}/stats/trend`, { params: trendParams(range, owner) });
+  }
+
+  /** URL of the CSV export of getTrend. */
+  trendReportUrl(range: TrendQuery = {}, owner: OwnerFilter = {}): string {
+    return `${this.baseUrl}/stats/trend?${trendParams(range, owner).set('format', 'csv').toString()}`;
   }
 
   getQualityStats(): Observable<QualityStatsResponse> {
@@ -431,6 +456,16 @@ export class ApiService {
 
   getProjectDetail(name: string): Observable<ProjectDetail> {
     return this.http.get<ProjectDetail>(`${this.baseUrl}/projects/${encodeURIComponent(name)}`);
+  }
+
+  /** Findings, new, fixed and license violations per version of a project (#518). */
+  getProjectTrend(name: string): Observable<ProjectTrend> {
+    return this.http.get<ProjectTrend>(`${this.baseUrl}/projects/${encodeURIComponent(name)}/trend`);
+  }
+
+  /** URL of the CSV export of getProjectTrend. */
+  projectTrendReportUrl(name: string): string {
+    return `${this.baseUrl}/projects/${encodeURIComponent(name)}/trend?format=csv`;
   }
 
   getProjectCrypto(name: string, version: string, page = 1): Observable<CryptoProject> {

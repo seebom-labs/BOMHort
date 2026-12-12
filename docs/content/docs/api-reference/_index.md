@@ -287,6 +287,44 @@ matching SBOM has one.
 `direct`, `transitive`, `unknown`); the UI's dashboard renders it as one
 severity chart per scope, each linking to `/vulnerabilities?scope=…`.
 
+### `GET /api/v1/stats/trend`
+
+Findings, VEX suppressions and license violations as a series over time (#518). Accepts the [ownership filters](#get-apiv1vulnerabilities) (`cluster`, `namespace`, `project`, `parent`, `tag`, `origin`).
+
+**Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `granularity` | string | `day` | `day`, `week` (starts Monday) or `month` |
+| `from` | date | `to` minus 89 days | First day, `YYYY-MM-DD`, UTC, inclusive |
+| `to` | date | today (UTC) | Last day, `YYYY-MM-DD`, UTC, inclusive |
+| `format` | string | JSON | `csv` returns the same points as a CSV download |
+
+More than 366 buckets, a `from` after `to`, an invalid date or an unknown granularity return `400`.
+
+Each point is the state at the end of its bucket. For every project in scope it takes the SBOM that was the project's latest version then (the same version order as the project listing), and counts that SBOM's findings that were discovered before the end. A finding counts as suppressed once the VEX statement that currently decides it was ingested. Nothing is stored for the series; it is computed from the rows on each request.
+
+**Response:** `200 OK`
+```json
+{
+  "granularity": "week",
+  "from": "2026-03-01",
+  "to": "2026-03-14",
+  "points": [
+    {
+      "start": "2026-02-23T00:00:00Z",
+      "end": "2026-03-02T00:00:00Z",
+      "sboms_ingested": 4,
+      "findings": { "total": 31, "critical": 1, "high": 9, "medium": 15, "low": 6 },
+      "suppressed_by_vex": 3,
+      "license_violations": 2
+    }
+  ]
+}
+```
+
+`findings` excludes VEX suppressed findings; they are in `suppressed_by_vex`. `sboms_ingested` counts SBOMs ingested inside the bucket.
+
 ### `GET /api/v1/stats/dependencies`
 
 Top-N most used dependencies across all projects.
@@ -1702,6 +1740,32 @@ percent-encoded. `404` when no SBOM resolves to that name.
 [Project groups](#project-groups)); omitted when the project has none.
 `children` are the projects whose resolved parent is this one. The tag-based
 `parents` above are unchanged and still shown.
+
+### `GET /api/v1/projects/{name}/trend`
+
+One point per version of the project, oldest version first, in the version order of the project listing (#518). `?format=csv` returns the same points as a CSV download. `404` when the project has no SBOM.
+
+**Response:** `200 OK`
+```json
+{
+  "project": "payment-api",
+  "points": [
+    {
+      "sbom_id": "1b7c3a52-6a2e-4f0e-9d7b-3f2c1a9e8d41",
+      "version": "1.7.3",
+      "ingested_at": "2026-03-05T09:12:44Z",
+      "packages": 214,
+      "findings": { "total": 5, "critical": 0, "high": 2, "medium": 2, "low": 1 },
+      "suppressed_by_vex": 1,
+      "new": 1,
+      "fixed": 3,
+      "license_violations": 0
+    }
+  ]
+}
+```
+
+`new` counts open findings this version has and the previous version did not; `fixed` the reverse. A finding is identified by vulnerability id and package, without the package version, so an upgrade that is still vulnerable is neither new nor fixed. Both are `0` for the first version.
 
 ### `GET /api/v1/projects/{name}/sboms`
 
