@@ -233,6 +233,11 @@ it off, and which test pins it.
   up again on every ingest and the reason survives restarts. A failure without a
   definite answer (timeout, `429`, `5xx`, malformed response) is not cached at
   all and is retried on the next ingest (`license.ResolverCache`, #481).
+  When deps.dev's batch request fails that way, its versions are not looked up
+  one by one either: that would repeat the failure once per version at
+  2 requests a second. Only a batch deps.dev rejects (another `4xx`) or answers
+  unreadably falls back to per-version lookups, for the versions still
+  unanswered.
 - **Risk:** A package that gets published or licensed later stays negative until
   its cache row is removed (see [Operations](#operations)).
 - **Test:** `npm`, `depsdev`, `packagist`, `pypi` resolver tests.

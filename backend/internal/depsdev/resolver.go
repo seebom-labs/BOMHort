@@ -150,7 +150,8 @@ func (r *Resolver) Explain(purl string) (handled bool, reason string, latest boo
 
 // ResolveBatch returns SPDX license expressions for the provided purls. It uses
 // deps.dev's v3alpha versionbatch endpoint for uncached package versions and
-// falls back to per-version GETs if the batch request fails.
+// falls back to per-version GETs for the versions a rejected batch request left
+// unanswered (see fetchLicenseBatch).
 func (r *Resolver) ResolveBatch(ctx context.Context, purls []string) map[string]string {
 	out := make(map[string]string, len(purls))
 	pending := make(map[string]PackageVersion)
@@ -217,14 +218,17 @@ func (r *Resolver) ResolveBatch(ctx context.Context, purls []string) map[string]
 		if end > len(items) {
 			end = len(items)
 		}
-		batch, ok := r.fetchLicenseBatch(ctx, items[start:end])
-		if ok {
-			for key, lic := range batch {
-				resolved[key] = lic
-			}
+		batch, fallBack := r.fetchLicenseBatch(ctx, items[start:end])
+		for key, lic := range batch {
+			resolved[key] = lic
+		}
+		if !fallBack {
 			continue
 		}
 		for _, pv := range items[start:end] {
+			if batch[CacheKey(pv)] != "" {
+				continue
+			}
 			if err := r.limiter.Wait(ctx); err != nil {
 				resolved[CacheKey(pv)] = ""
 				continue
@@ -397,8 +401,18 @@ func (r *Resolver) fetchLicense(ctx context.Context, pv PackageVersion) string {
 	return vr.cacheValue()
 }
 
-func (r *Resolver) fetchLicenseBatch(ctx context.Context, versions []PackageVersion) (map[string]string, bool) {
-	resolved := make(map[string]string, len(versions))
+// fetchLicenseBatch looks versions up with one versionbatch request per page.
+// resolved has an entry for every version: its cache encoding, or "" when
+// deps.dev did not answer it. Answers from pages before a failure are kept.
+//
+// fallBack reports that the batch request itself was rejected (a 4xx other
+// than 429) or its response could not be read, so the unanswered versions
+// should be looked up one by one. It is false when deps.dev is unreachable,
+// rate-limiting (429) or failing (5xx): a request per version would only
+// repeat the failure, at the limiter's 2 requests a second. Those versions stay
+// "" and are not cached, so they are retried on a later ingest.
+func (r *Resolver) fetchLicenseBatch(ctx context.Context, versions []PackageVersion) (resolved map[string]string, fallBack bool) {
+	resolved = make(map[string]string, len(versions))
 	for _, pv := range versions {
 		resolved[CacheKey(pv)] = ""
 	}
@@ -415,14 +429,14 @@ func (r *Resolver) fetchLicenseBatch(ctx context.Context, versions []PackageVers
 		}
 		body, err := json.Marshal(batchRequest{Requests: reqs, PageToken: pageToken})
 		if err != nil {
-			return nil, false
+			return resolved, true
 		}
 		if err := r.limiter.Wait(ctx); err != nil {
-			return resolved, true
+			return resolved, false
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.baseURL+"/"+batchAPIVersion+"/versionbatch", bytes.NewReader(body))
 		if err != nil {
-			return nil, false
+			return resolved, true
 		}
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "application/json")
@@ -430,14 +444,18 @@ func (r *Resolver) fetchLicenseBatch(ctx context.Context, versions []PackageVers
 
 		resp, err := r.httpClient.Do(req)
 		if err != nil {
-			log.Printf("  deps.dev batch request failed: %v", err)
-			return nil, false
+			log.Printf("  deps.dev batch request failed, leaving %d versions for a later ingest: %v", unanswered(resolved), err)
+			return resolved, false
 		}
 		var br batchResponse
 		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxResponseSize)).Decode(&br)
 		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError {
+			log.Printf("  deps.dev batch returned HTTP %d, leaving %d versions for a later ingest", resp.StatusCode, unanswered(resolved))
+			return resolved, false
+		}
 		if resp.StatusCode != http.StatusOK || decodeErr != nil {
-			return nil, false
+			return resolved, true
 		}
 		for _, item := range br.Responses {
 			pv := PackageVersion{System: item.Request.VersionKey.System, Name: item.Request.VersionKey.Name, Version: item.Request.VersionKey.Version}
@@ -448,16 +466,27 @@ func (r *Resolver) fetchLicenseBatch(ctx context.Context, versions []PackageVers
 			resolved[CacheKey(pv)] = item.Version.cacheValue()
 		}
 		if br.NextPageToken == "" {
-			return resolved, true
+			return resolved, false
 		}
 		if br.NextPageToken == pageToken {
 			log.Printf("  deps.dev batch returned the same page token twice, stopping after %d pages", page)
-			return resolved, true
+			return resolved, false
 		}
 		pageToken = br.NextPageToken
 	}
 	log.Printf("  deps.dev batch did not finish within %d pages, stopping", len(versions))
-	return resolved, true
+	return resolved, false
+}
+
+// unanswered counts the versions of a batch deps.dev has not answered yet.
+func unanswered(resolved map[string]string) int {
+	n := 0
+	for _, v := range resolved {
+		if v == "" {
+			n++
+		}
+	}
+	return n
 }
 
 // NormalizeLicenseDetails turns deps.dev's per-license details into one SPDX
