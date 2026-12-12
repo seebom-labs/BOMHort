@@ -7,6 +7,7 @@
 
 const ORIGIN_LABELS: Record<string, string> = {
   declared: 'Declared in the SBOM',
+  internal: 'Internal component rule',
   github: 'GitHub repository license',
   npm: 'npm registry',
   nuget: 'NuGet registry',

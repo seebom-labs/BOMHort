@@ -862,7 +862,19 @@ func (c *Client) QueryOrigins(ctx context.Context) ([]dto.OriginItem, error) {
 // license. The per-SBOM list (affected_sboms) is only built when licenseID
 // names one license: across all licenses it was 264k entries and 27 MB on a
 // 19k-SBOM instance, which the ingress cut off at 10 MiB (#447).
-func (c *Client) QueryLicenseCompliance(ctx context.Context, licenseID string) ([]dto.LicenseComplianceItem, error) {
+func (c *Client) QueryLicenseCompliance(ctx context.Context, licenseID string, internalFilter ...string) ([]dto.LicenseComplianceItem, error) {
+	intWhere := ""
+	intAnd := ""
+	if len(internalFilter) > 0 {
+		switch internalFilter[0] {
+		case "exclude":
+			intWhere = " WHERE category != 'internal'"
+			intAnd = " AND category != 'internal'"
+		case "only":
+			intWhere = " WHERE category = 'internal'"
+			intAnd = " AND category = 'internal'"
+		}
+	}
 	var rows driver.Rows
 	var err error
 	if licenseID == "" {
@@ -877,7 +889,7 @@ func (c *Client) QueryLicenseCompliance(ctx context.Context, licenseID string) (
 			count(DISTINCT lc.sbom_id) AS sbom_count,
 			[] AS sbom_ids,
 			[] AS sbom_names
-		FROM (SELECT * FROM license_compliance FINAL) AS lc
+		FROM (SELECT * FROM license_compliance FINAL`+intWhere+`) AS lc
 		GROUP BY lc.license_id, lc.category
 		ORDER BY total_packages DESC
 	`)
@@ -893,7 +905,7 @@ func (c *Client) QueryLicenseCompliance(ctx context.Context, licenseID string) (
 			count(DISTINCT lc.sbom_id) AS sbom_count,
 			arrayMap(p -> p.1, arraySort(p -> (p.2, p.1), groupUniqArray((toString(lc.sbom_id), ifNull(s.document_name, lc.source_file))))) AS sbom_ids,
 			arrayMap(p -> p.2, arraySort(p -> (p.2, p.1), groupUniqArray((toString(lc.sbom_id), ifNull(s.document_name, lc.source_file))))) AS sbom_names
-		FROM (SELECT * FROM license_compliance FINAL WHERE license_id = ?) AS lc
+		FROM (SELECT * FROM license_compliance FINAL WHERE license_id = ?`+intAnd+`) AS lc
 		LEFT JOIN (SELECT sbom_id, document_name FROM sboms FINAL) AS s ON s.sbom_id = lc.sbom_id
 		GROUP BY lc.license_id, lc.category
 		ORDER BY total_packages DESC

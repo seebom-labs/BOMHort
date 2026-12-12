@@ -110,6 +110,14 @@ data:
   {{- if $rp.enabled }}
   REMEDIATION_POLICY_FILE: {{ $rp.mountPath | default "/data/config/remediation-policy.json" | quote }}
   {{- end }}
+  {{- $ic := .Values.internalComponents | default dict }}
+  {{- if $ic.enabled }}
+  INTERNAL_COMPONENTS_FILE: {{ $ic.mountPath | default "/data/config/internal-components.json" | quote }}
+  {{- if $ic.source }}
+  INTERNAL_COMPONENTS_SOURCE: {{ $ic.source | quote }}
+  {{- end }}
+  INTERNAL_COMPONENTS_REFRESH_INTERVAL: {{ $ic.refreshInterval | default "60s" | quote }}
+  {{- end }}
   {{- with .Values.licensePolicy.expressionMode }}
   {{- if not (has . (list "strict" "permissive-wins" "off")) }}
   {{- fail (printf "licensePolicy.expressionMode must be one of strict, permissive-wins, off (got %q)" .) }}

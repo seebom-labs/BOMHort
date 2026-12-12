@@ -30,6 +30,7 @@ const calls: Record<string, unknown[]> = {
   getLicenseExceptions: [],
   getPrivateVulnerabilities: [],
   getRemediationPolicy: [],
+  getInternalComponents: [],
   getArchivedPackages: ['id-1'],
   getArchivedRepos: [2, 20],
   searchPackages: ['net', 2, 10],

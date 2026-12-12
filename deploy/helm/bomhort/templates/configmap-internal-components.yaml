@@ -1,0 +1,68 @@
+{{- $ic := .Values.internalComponents | default dict }}
+{{- if $ic.enabled }}
+{{- if and $ic.existingConfigMap $ic.custom }}
+{{- fail "internalComponents.existingConfigMap and internalComponents.custom are mutually exclusive: set one of them, not both" }}
+{{- end }}
+{{- if $ic.custom }}
+{{- $parsed := fromJson $ic.custom }}
+{{- if or (not $parsed) (not (kindIs "map" $parsed)) }}
+{{- fail "internalComponents.custom must be a valid JSON object" }}
+{{- end }}
+{{- $allowedTop := list "description" "rules" }}
+{{- range $k, $_ := $parsed }}
+{{- if not (has $k $allowedTop) }}
+{{- fail (printf "internalComponents.custom contains unknown key %q" $k) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $parsed "rules" }}
+{{- $rules := index $parsed "rules" }}
+{{- if not (kindIs "slice" $rules) }}
+{{- fail "internalComponents.custom rules must be a JSON array" }}
+{{- end }}
+{{- $allowedRule := list "purl_pattern" "license" "vulnerability_lookup" }}
+{{- range $idx, $rule := $rules }}
+{{- if not (kindIs "map" $rule) }}
+{{- fail (printf "internalComponents.custom rules[%d] must be a JSON object" $idx) }}
+{{- end }}
+{{- range $rk, $_ := $rule }}
+{{- if not (has $rk $allowedRule) }}
+{{- fail (printf "internalComponents.custom rules[%d] contains unknown key %q" $idx $rk) }}
+{{- end }}
+{{- end }}
+{{- $pat := index $rule "purl_pattern" }}
+{{- if or (not $pat) (not (kindIs "string" $pat)) (not (hasPrefix "pkg:" (lower (trim $pat)))) }}
+{{- fail (printf "internalComponents.custom rules[%d].purl_pattern must be a string starting with pkg:" $idx) }}
+{{- end }}
+{{- if hasKey $rule "license" }}
+{{- if not (kindIs "string" (index $rule "license")) }}
+{{- fail (printf "internalComponents.custom rules[%d].license must be a string" $idx) }}
+{{- end }}
+{{- end }}
+{{- if hasKey $rule "vulnerability_lookup" }}
+{{- if not (kindIs "bool" (index $rule "vulnerability_lookup")) }}
+{{- fail (printf "internalComponents.custom rules[%d].vulnerability_lookup must be a boolean" $idx) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $ic.existingConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-internal-components
+  labels:
+    app.kubernetes.io/name: bomhort
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  internal-components.json: |-
+    {{- if $ic.custom }}
+    {{ $ic.custom | nindent 4 }}
+    {{- else }}
+    {
+      "description": "First-party / internal component rules (#514).",
+      "rules": []
+    }
+    {{- end }}
+{{- end }}
+{{- end }}

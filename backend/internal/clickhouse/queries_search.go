@@ -193,13 +193,24 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 }
 
 // QuerySBOMLicenses fetches the license breakdown for a specific SBOM.
-func (c *Client) QuerySBOMLicenses(ctx context.Context, sbomID string) ([]dto.SBOMLicenseBreakdownItem, error) {
+// internalFilter optionally restricts rows: "exclude" drops category='internal',
+// "only" keeps only category='internal'.
+func (c *Client) QuerySBOMLicenses(ctx context.Context, sbomID string, internalFilter ...string) ([]dto.SBOMLicenseBreakdownItem, error) {
+	intClause := ""
+	if len(internalFilter) > 0 {
+		switch internalFilter[0] {
+		case "exclude":
+			intClause = " AND category != 'internal'"
+		case "only":
+			intClause = " AND category = 'internal'"
+		}
+	}
 	// Step 1: Get the license compliance summary (categories, exemptions).
 	rows, err := c.Conn.Query(ctx, `
 		SELECT license_id, category, package_count, non_compliant_packages,
 		       exempted_packages, exemption_reason
 		FROM license_compliance FINAL
-		WHERE sbom_id = ?
+		WHERE sbom_id = ?`+intClause+`
 		ORDER BY package_count DESC
 	`, sbomID)
 	if err != nil {

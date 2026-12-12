@@ -82,6 +82,10 @@ services:
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       PROJECT_GROUPS_FILE: /data/config/project-groups.json
       LICENSE_POLICY_FILE: /data/config/license-policy.json
+      INTERNAL_COMPONENTS_FILE: /data/config/internal-components.json
+      INTERNAL_COMPONENTS_SOURCE: ${INTERNAL_COMPONENTS_SOURCE:-}
+      INTERNAL_COMPONENTS_SOURCE_TOKEN: ${INTERNAL_COMPONENTS_SOURCE_TOKEN:-}
+      INTERNAL_COMPONENTS_REFRESH_INTERVAL: ${INTERNAL_COMPONENTS_REFRESH_INTERVAL:-60s}
       CRYPTO_POLICY_FILE: ${CRYPTO_POLICY_FILE:-/data/crypto/crypto-policy.json}
       CRYPTO_POLICY_SOURCE: ${CRYPTO_POLICY_SOURCE:-}
       CRYPTO_POLICY_SOURCE_TOKEN: ${CRYPTO_POLICY_SOURCE_TOKEN:-}
@@ -127,6 +131,7 @@ services:
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ./sboms/project-groups.json:/data/config/project-groups.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
+      - ./sboms/internal-components.json:/data/config/internal-components.json:ro
       - ./crypto-config:/data/crypto:ro
       - ./sboms/remediation-policy.json:/data/config/remediation-policy.json:ro
       - originals_data:/data/originals
@@ -238,6 +243,10 @@ services:
       PRIVATE_VULNERABILITIES_SOURCE_TOKEN: ${PRIVATE_VULNERABILITIES_SOURCE_TOKEN:-}
       PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: ${PRIVATE_VULNERABILITIES_REFRESH_INTERVAL:-60s}
       LICENSE_POLICY_FILE: /data/config/license-policy.json
+      INTERNAL_COMPONENTS_FILE: /data/config/internal-components.json
+      INTERNAL_COMPONENTS_SOURCE: ${INTERNAL_COMPONENTS_SOURCE:-}
+      INTERNAL_COMPONENTS_SOURCE_TOKEN: ${INTERNAL_COMPONENTS_SOURCE_TOKEN:-}
+      INTERNAL_COMPONENTS_REFRESH_INTERVAL: ${INTERNAL_COMPONENTS_REFRESH_INTERVAL:-60s}
       # strict (default) | permissive-wins | off — how compound SPDX expressions
       # ("Apache-2.0 AND MIT") are classified. Overrides the policy file.
       LICENSE_EXPRESSION_MODE: ${LICENSE_EXPRESSION_MODE:-}
@@ -261,6 +270,7 @@ services:
       - ./sboms/license-exceptions.json:/data/config/license-exceptions.json:ro
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ./sboms/license-policy.json:/data/config/license-policy.json:ro
+      - ./sboms/internal-components.json:/data/config/internal-components.json:ro
       - originals_data:/data/originals
     depends_on:
       clickhouse:

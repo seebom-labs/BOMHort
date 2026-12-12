@@ -1,0 +1,4 @@
+{
+  "description": "First-party / internal component rules (#514). Matching packages receive their declared license with source 'internal' and skip external registry/GitHub lookups (and OSV unless vulnerability_lookup is true).",
+  "rules": []
+}

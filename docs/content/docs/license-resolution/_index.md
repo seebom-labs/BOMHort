@@ -53,6 +53,7 @@ up at most once across all workers and restarts.
 | Value | Kind | Meaning |
 |-------|------|---------|
 | `declared` | origin | The SBOM itself stated the license. |
+| `internal` | origin | Matched a first-party rule in `internal-components.json`; external registry/GitHub lookups (and OSV by default) were skipped. |
 | `github` | origin | The GitHub repository license (`/repos/{owner}/{repo}` and `/license` API). |
 | `npm` | origin | registry.npmjs.org version manifest. |
 | `nuget` | origin | NuGet V3 catalog entry (`licenseExpression`, well-known `licenseUrl`). |

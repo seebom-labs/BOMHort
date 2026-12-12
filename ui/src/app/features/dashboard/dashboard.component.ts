@@ -464,6 +464,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     const lb = s.license_breakdown || {};
     this.licenseSegments = [
       { label: 'Permissive', value: lb['permissive'] || 0, color: '#0D6B5E' },
+      ...(lb['internal'] ? [{ label: 'Internal', value: lb['internal'], color: '#2563EB' }] : []),
       { label: 'Copyleft', value: lb['copyleft'] || 0, color: '#C43030' },
       { label: 'Not Approved', value: lb['unapproved'] || 0, color: '#C07012' },
       { label: 'Exempted', value: s.exempted_packages || 0, color: '#E8871E' },

@@ -42,6 +42,7 @@ import type {
   ProjectPackageItem,
   QualityStatsResponse,
   RemediationPolicy,
+  InternalComponentsFile,
   SBOMDetail,
   SBOMLicenseBreakdownItem,
   SBOMListItem,
@@ -391,6 +392,10 @@ export class BomhortApiClient {
 
   getRemediationPolicy(signal?: AbortSignal): Promise<RemediationPolicy> {
     return this.get('/remediation-policy', signal);
+  }
+
+  getInternalComponents(signal?: AbortSignal): Promise<InternalComponentsFile> {
+    return this.get('/internal-components', signal);
   }
 
   getArchivedPackages(sbomId?: string, signal?: AbortSignal): Promise<ArchivedPackageInfo[]> {

@@ -432,6 +432,23 @@ remediationPolicy:
   # Key inside existingConfigMap that holds the policy JSON.
   existingConfigMapKey: remediation-policy.json
 
+# First-party / internal component rules (#514) – assigns declared licenses with
+# source "internal" and skips external registry/GitHub lookups (and OSV unless
+# vulnerability_lookup is true). Live-reloaded via internal/rulesource.
+internalComponents:
+  enabled: true
+  mountPath: /data/config/internal-components.json
+  # Replace the default internal-components.json content entirely with a JSON string.
+  # Mutually exclusive with existingConfigMap.
+  custom: ""
+  # Name of a ConfigMap you manage yourself holding internal-components.json.
+  existingConfigMap: ""
+  # Key inside existingConfigMap that holds the rules JSON.
+  existingConfigMapKey: internal-components.json
+  # Optional remote rulesource URL (https:// or s3://bucket/key).
+  source: ""
+  refreshInterval: "60s"
+
 # Project groups – which parent (product) a project belongs to.
 #
 # The API groups projects under a parent automatically when the SBOMs say so

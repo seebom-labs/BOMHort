@@ -859,6 +859,7 @@ export interface ProjectDetail {
 
   sbom_count: number;
   package_count: number;
+  internal_packages?: number;
   vuln_count: number;
   critical_vulns: number;
   high_vulns: number;
@@ -896,7 +897,24 @@ export interface ProjectPackageItem {
   sbom_count: number;
   /** Distinct vulnerability ids known against it within the project. */
   vuln_count: number;
+  /** True when classified by an internal-components.json rule (#514). */
+  internal?: boolean;
 }
+
+/** Internal component rule from internal-components.json (#514). */
+export interface InternalComponentRule {
+  purl_pattern: string;
+  license?: string;
+  vulnerability_lookup?: boolean;
+}
+
+/** Returned by GET /api/v1/internal-components (#514). */
+export interface InternalComponentsFile {
+  description?: string;
+  rules: InternalComponentRule[];
+}
+
+export type InternalFilter = '' | 'exclude' | 'only';
 
 /**
  * One grouping label and its reach, from GET /api/v1/tags.
