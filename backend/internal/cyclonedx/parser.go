@@ -377,6 +377,8 @@ func Parse(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
 			// image as a component of type "file"; as packages they would have no
 			// PURL and an unknown license (#662). Edges to them are dropped below
 			// because their bom-ref never gets an index.
+			// shortcut: a package reached only through a file gets depth unknown,
+			// revisit if a scanner emits packages below files.
 			if comp.BomRef != "" {
 				fileRefs[comp.BomRef] = true
 			}
