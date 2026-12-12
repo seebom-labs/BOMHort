@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -334,6 +335,66 @@ func TestDiscovery_PURLAndTEI(t *testing.T) {
 	handler.ServeHTTP(rec5, req5)
 	if rec5.Code != http.StatusNotFound {
 		t.Errorf("expected 404 when purl unknown, got %d", rec5.Code)
+	}
+}
+
+func TestDiscovery_PreservesPlusAndEncodedScopeInPURL(t *testing.T) {
+	cases := []struct {
+		name string
+		purl string
+	}{
+		{
+			name: "go +incompatible module",
+			purl: "pkg:golang/github.com/docker/docker@v20.10.0+incompatible",
+		},
+		{
+			name: "debian package with ++",
+			purl: "pkg:deb/debian/libstdc++6@12.2.0-14",
+		},
+		{
+			name: "scoped npm package with %40",
+			purl: "pkg:npm/%40types/node@20.0.0",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sbomID := uuid.New()
+			store := &mockStore{
+				releases: []models.SBOM{
+					{
+						SBOMID:          sbomID,
+						Project:         "svc",
+						DocumentVersion: "1.0.0",
+						RootPURL:        tc.purl,
+					},
+				},
+			}
+			h := NewHandler(NewService(store), "https://api.example.com/api/v1/tea")
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/tea/discovery?purl="+url.QueryEscape(tc.purl), nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET ?purl= for %q: status %d, body=%s", tc.purl, rec.Code, rec.Body.String())
+			}
+
+			var infos []DiscoveryInfo
+			if err := json.Unmarshal(rec.Body.Bytes(), &infos); err != nil {
+				t.Fatalf("invalid json: %v", err)
+			}
+			if len(infos) != 1 || infos[0].ProductReleaseUUID != sbomID.String() {
+				t.Fatalf("got %+v, want release %s", infos, sbomID)
+			}
+
+			rawTEI := "urn:tei:purl:" + tc.purl
+			reqTEI := httptest.NewRequest(http.MethodGet, "/api/v1/tea/discovery?tei="+url.QueryEscape(rawTEI), nil)
+			recTEI := httptest.NewRecorder()
+			h.ServeHTTP(recTEI, reqTEI)
+			if recTEI.Code != http.StatusOK {
+				t.Fatalf("GET ?tei= for %q: status %d, body=%s", rawTEI, recTEI.Code, recTEI.Body.String())
+			}
+		})
 	}
 }
 
