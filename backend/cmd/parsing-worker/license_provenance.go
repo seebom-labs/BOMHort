@@ -74,10 +74,12 @@ func resolvePackageLicenses(ctx context.Context, github githubLookup, resolvers 
 
 // coveredPURLTypes are the ecosystems at least one resolver looks up. A
 // package of any other type ("generic", "deb", "apk", "oci", …) has nowhere
-// to be looked up.
+// to be looked up. "gem" is looked up only by ClearlyDefined.
+// TestCoveredPURLTypesMatchResolvers keeps this list in step with the
+// resolvers.
 var coveredPURLTypes = map[string]bool{
 	"npm": true, "nuget": true, "maven": true, "pypi": true, "cargo": true,
-	"golang": true, "github": true, "composer": true,
+	"golang": true, "github": true, "composer": true, "gem": true,
 }
 
 // explainUnresolved records, for every package whose license is still
