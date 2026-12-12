@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -565,22 +567,16 @@ func sourceRepoFromRoots(doc *SPDXDocument) (repo, ref string) {
 
 // extractGroupingSignals returns the package URL and the supplier of the
 // package the document DESCRIBES. Both feed the parent grouping of projects
-// (internal/projectgroup) for products that have no repository URL. Only the
-// described roots are consulted, for the same reason as extractSourceRepo:
-// a dependency's purl or supplier says nothing about who ships the product.
+// (internal/projectgroup) and, through the purl, the TEA component identity,
+// for products that have no repository URL. Only the described roots are
+// consulted, for the same reason as extractSourceRepo: a dependency's purl or
+// supplier says nothing about who ships the product.
 //
-// The first root (document order) with a purl provides it; the first root
-// with a usable supplier, else originator, provides that.
+// Roots are tried best first (see rankedRoots): the first with a purl
+// provides it; the first with a usable supplier, else originator, provides
+// that.
 func extractGroupingSignals(doc *SPDXDocument) (rootPURL, supplier string) {
-	roots := describedRoots(doc)
-	if len(roots) == 0 {
-		return "", ""
-	}
-	for i := range doc.Packages {
-		pkg := &doc.Packages[i]
-		if !roots[pkg.SPDXID] {
-			continue
-		}
+	for _, pkg := range rankedRoots(doc) {
 		if rootPURL == "" {
 			rootPURL = purlOf(*pkg)
 		}
@@ -592,6 +588,61 @@ func extractGroupingSignals(doc *SPDXDocument) (rootPURL, supplier string) {
 		}
 	}
 	return rootPURL, supplier
+}
+
+// rankedRoots returns the described roots ordered by how likely each is the
+// product itself, best first. A monorepo SBOM describes the product next to
+// its test crates, examples and tools, so document order says little: the
+// highest version ranks first, because those extras usually keep a
+// scaffolding default (0.1.0, 1.0.0) below the product's release, and a
+// placeholder (0.0.0, v0.0.0-unknown) or no version ranks last. Equal ranks
+// keep document order. A Go temporary module ("tmp.Ab3dE9xYz1", the build
+// directory some generators describe) is not a product and is left out: its
+// purl changes with every run and its supplier is the generator.
+func rankedRoots(doc *SPDXDocument) []*SPDXPackage {
+	described := describedRoots(doc)
+	var roots []*SPDXPackage
+	for i := range doc.Packages {
+		pkg := &doc.Packages[i]
+		if described[pkg.SPDXID] && !goTempModuleRe.MatchString(pkg.Name) {
+			roots = append(roots, pkg)
+		}
+	}
+	slices.SortStableFunc(roots, func(a, b *SPDXPackage) int {
+		return compareRootVersions(b.VersionInfo, a.VersionInfo)
+	})
+	return roots
+}
+
+// compareRootVersions orders two root versions by their numeric runs before
+// the first "-" or "+", then a release above its pre-release. A version
+// without a number ("stable", "NOASSERTION") sorts below every numbered one.
+func compareRootVersions(a, b string) int {
+	if c := slices.Compare(rootVersionNumbers(a), rootVersionNumbers(b)); c != 0 {
+		return c
+	}
+	aRelease, bRelease := !strings.Contains(a, "-"), !strings.Contains(b, "-")
+	switch {
+	case aRelease == bRelease:
+		return 0
+	case aRelease:
+		return 1
+	}
+	return -1
+}
+
+var rootVersionRe = regexp.MustCompile(`\d+`)
+
+func rootVersionNumbers(v string) []uint64 {
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	runs := rootVersionRe.FindAllString(v, -1)
+	out := make([]uint64, len(runs))
+	for i, r := range runs {
+		out[i], _ = strconv.ParseUint(r, 10, 64)
+	}
+	return out
 }
 
 // spdxActorName reduces an SPDX actor ("Organization: ACME Corp",
