@@ -103,10 +103,15 @@ func components(a osv.Affected) []Component {
 
 // declaredStatus is the status the feed states for p: a component entry for
 // the same package wins over the affected-level status.
-func declaredStatus(a osv.Affected, comps []Component, p purl) string {
-	for _, c := range comps {
-		if cp, ok := parsePURL(c.PURL); ok && cp.key == p.key && c.Status != "" {
-			return c.Status
+func declaredStatus(a osv.Affected, comps []Component, targets ...purl) string {
+	for i, p := range targets {
+		if i > 0 && p.key == targets[0].key {
+			continue
+		}
+		for _, c := range comps {
+			if cp, ok := parsePURL(c.PURL); ok && cp.key == p.key && c.Status != "" {
+				return c.Status
+			}
 		}
 	}
 	for _, m := range []map[string]interface{}{a.EcosystemSpecific, a.DatabaseSpecific} {
@@ -296,11 +301,11 @@ func PackageKeys(e osv.VulnEntry) []string {
 	return keys
 }
 
-// PackageKey returns the key a PURL is looked up by ("" if not a PURL).
+// PackageKey returns the normalized key a PURL is looked up by ("" if not a PURL).
 func PackageKey(p string) string {
 	pp, ok := parsePURL(p)
 	if !ok {
 		return ""
 	}
-	return pp.key
+	return sourcePackage(pp).key
 }

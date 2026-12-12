@@ -813,3 +813,136 @@ func TestMatcher_CombineFiltersUnhandledOSVHits(t *testing.T) {
 		t.Fatalf("Match with feeds = %+v, want only filtered RHSA-2026:9999", got)
 	}
 }
+
+func TestPackageKey_NormalizesSourcePackage(t *testing.T) {
+	cases := []struct {
+		purl string
+		want string
+	}{
+		{"pkg:deb/debian/libssl3@3.0.11-1~deb12u2?distro=debian-12.7&upstream=openssl", "deb/debian/openssl"},
+		{"pkg:apk/alpine/libcrypto3@3.1.4-r2?distro=alpine-3.19&upstream=openssl%403.1.4-r2", "apk/alpine/openssl"},
+		{"pkg:rpm/rhel/expat@2.5.0-2.el9_4?distro=rhel-9.2", "rpm/redhat/expat"},
+		{"pkg:rpm/centos/sudo@1.8.29-8.el8_7?distro=centos-8", "rpm/redhat/sudo"},
+		{"pkg:apk/wolfi/openssl@3.1.4-r2", "apk/wolfi/openssl"},
+		{"not-a-purl", ""},
+	}
+	for _, tc := range cases {
+		if got := PackageKey(tc.purl); got != tc.want {
+			t.Errorf("PackageKey(%q) = %q, want %q", tc.purl, got, tc.want)
+		}
+	}
+}
+
+func TestMatcher_BinaryUpstreamAndRedHatSourceNormalization(t *testing.T) {
+	debFeed := Source{Name: "debian", Index: "https://feed.example/deb/all.json", Prefixes: []string{"pkg:deb/debian"}}
+	rhFeed := Source{Name: "redhat", Index: "https://feed.example/rh/all.json", Prefixes: []string{"pkg:rpm/rhel", "pkg:rpm/centos"}}
+
+	debFixedRec := osv.VulnEntry{
+		ID:      "DEBIAN-CVE-2023-5363",
+		Related: []string{"CVE-2023-5363"},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Debian:12", Name: "openssl"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.11-1~deb12u2"}}}},
+		}},
+	}
+	debCompNARec := osv.VulnEntry{
+		ID:      "DEBIAN-CVE-2024-9991",
+		Related: []string{"CVE-2024-9991"},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Debian:12", Name: "openssl"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.99-1"}}}},
+			EcosystemSpecific: map[string]interface{}{
+				"status": "affected",
+				"components": []interface{}{
+					map[string]interface{}{"purl": "pkg:deb/debian/libssl3", "status": "not_affected"},
+				},
+			},
+		}},
+	}
+	debBinaryRec := osv.VulnEntry{
+		ID:      "DEBIAN-BIN-1",
+		Related: []string{"CVE-2024-9992"},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{PURL: "pkg:deb/debian/libssl3", Ecosystem: "Debian:12"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.12-1"}}}},
+		}},
+	}
+	rhFixedRec := osv.VulnEntry{
+		ID:      "RHSA-2024:2518",
+		Related: []string{"CVE-2024-28757"},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Red Hat:enterprise_linux:9::baseos", Name: "expat"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.5.0-2.el9_4"}}}},
+		}},
+	}
+
+	binFixed := "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?distro=debian-12.7&upstream=openssl"
+	binSrcVerFixed := "pkg:deb/debian/libssl3@1.0?distro=debian-12.7&upstream=openssl%403.0.11-1~deb12u2"
+	rhelFixed := "pkg:rpm/rhel/expat@2.5.0-2.el9_4?distro=rhel-9.2"
+
+	store := &memStore{recs: []StoredRecord{
+		{Source: "debian", Record: debFixedRec},
+		{Source: "debian", Record: debCompNARec},
+		{Source: "debian", Record: debBinaryRec},
+		{Source: "redhat", Record: rhFixedRec},
+	}}
+	m := NewMatcher([]Source{debFeed, rhFeed}, store)
+
+	// Authoritative feed drops fixed upstream hits for binary upstream,
+	// source-version upstream, and rhel packages; keeps binary not_affected
+	// (via component PURL) and binary-keyed open findings.
+	hits := map[string][]osv.VulnEntry{
+		binFixed:       {upstreamHit("GHSA-up-5363", "CVE-2023-5363")},
+		binSrcVerFixed: {upstreamHit("GHSA-up-5363", "CVE-2023-5363")},
+		rhelFixed:      {upstreamHit("GHSA-up-28757", "CVE-2024-28757")},
+	}
+	got, err := m.Match(context.Background(), []string{binFixed, binSrcVerFixed, rhelFixed}, hits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// binFixed gets DEBIAN-CVE-2024-9991 (not_affected via component match) and DEBIAN-BIN-1 (affected, binary version 3.0.11 < 3.0.12).
+	// binSrcVerFixed gets DEBIAN-CVE-2024-9991 (not_affected) and DEBIAN-BIN-1 (affected, binary version 1.0 < 3.0.12).
+	// rhelFixed gets 0 findings because RHSA-2024:2518 marks it fixed.
+	var rhelCount, cve5363Count, compNACount, binOpenCount int
+	for _, f := range got {
+		if f.PURL == rhelFixed {
+			rhelCount++
+		}
+		if f.Entry.ID == "GHSA-up-5363" || f.Entry.ID == "DEBIAN-CVE-2023-5363" {
+			cve5363Count++
+		}
+		if f.Entry.ID == "DEBIAN-CVE-2024-9991" && f.Status == StatusNotAffected && f.Source == "debian" {
+			compNACount++
+		}
+		if f.Entry.ID == "DEBIAN-BIN-1" && f.Status == StatusAffected && f.Source == "debian" {
+			binOpenCount++
+		}
+	}
+	if rhelCount != 0 || cve5363Count != 0 || compNACount != 2 || binOpenCount != 2 {
+		t.Fatalf("unexpected Match findings (rhel=%d cve5363=%d compNA=%d binOpen=%d): %+v",
+			rhelCount, cve5363Count, compNACount, binOpenCount, got)
+	}
+
+	// Reconcile closes stored findings for both binary upstream and RHEL PURLs.
+	closures, err := m.Reconcile(context.Background(), []StoredFinding{
+		{PURL: binFixed, VulnID: "GHSA-up-5363", Aliases: []string{"CVE-2023-5363"}},
+		{PURL: binFixed, VulnID: "DEBIAN-CVE-2024-9991"},
+		{PURL: rhelFixed, VulnID: "GHSA-up-28757", Aliases: []string{"CVE-2024-28757"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantClosures := map[string]string{
+		"GHSA-up-5363":         StatusFixed,
+		"DEBIAN-CVE-2024-9991": StatusNotAffected,
+		"GHSA-up-28757":        StatusFixed,
+	}
+	if len(closures) != len(wantClosures) {
+		t.Fatalf("closures = %+v, want %d closures", closures, len(wantClosures))
+	}
+	for _, c := range closures {
+		if wantClosures[c.VulnID] != c.Status {
+			t.Errorf("closure %s = %q, want %q", c.VulnID, c.Status, wantClosures[c.VulnID])
+		}
+	}
+}
