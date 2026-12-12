@@ -245,6 +245,53 @@ func TestKEVCatalogOnFindingsSeeded(t *testing.T) {
 		}
 	}
 
+	// Failed first sync (0 entries, no prior snapshot) reports sync_failed, not missing.
+	freshFailSource := "kev-fail-" + f.project
+	t.Cleanup(func() {
+		_ = c.Conn.Exec(ctx, "ALTER TABLE kev_sync_status DELETE WHERE source = ? SETTINGS mutations_sync = 1", freshFailSource)
+	})
+	if err := c.RecordKEVSyncStatus(ctx, kev.SyncStatus{
+		Source:        freshFailSource,
+		Status:        kev.SyncResultFailed,
+		LastAttemptAt: now,
+		LastError:     "fetch: HTTP 503",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	freshFailResp, err := c.QueryKEVStatus(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range freshFailResp.Sources {
+		if s.Source == freshFailSource && s.State != "sync_failed" {
+			t.Errorf("failed first sync status = %+v, want state=sync_failed (not missing)", s)
+		}
+	}
+
+	// Zero dates (unreadable feed dates) round-trip through ClickHouse Date as empty strings, not 1970-01-01.
+	if err := c.InsertKEVEntries(ctx, []kev.Row{{
+		Entry: kev.Entry{
+			Source: source,
+			CVEID:  f.cveID,
+		},
+		CatalogVersion: "2024.05.02b",
+		DateReleased:   "2024-05-02T18:00:00Z",
+		FetchedAt:      now.Add(30 * time.Minute),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	zeroDateFiltered, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, KEVOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(zeroDateFiltered.Data) != 1 || !zeroDateFiltered.Data[0].KEVListed {
+		t.Fatalf("zero-date KEV entry lost flag: %+v", zeroDateFiltered.Data)
+	}
+	if zeroDateFiltered.Data[0].KEVDateAdded != "" || zeroDateFiltered.Data[0].KEVDueDate != "" {
+		t.Errorf("zero-date KEV entry leaked placeholder date: added=%q due=%q",
+			zeroDateFiltered.Data[0].KEVDateAdded, zeroDateFiltered.Data[0].KEVDueDate)
+	}
+
 	// Snapshot replacement: newer snapshot without f.cveID drops it from KEV.
 	if err := c.InsertKEVEntries(ctx, []kev.Row{{
 		Entry: kev.Entry{

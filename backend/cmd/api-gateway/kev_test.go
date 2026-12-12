@@ -149,6 +149,25 @@ func TestVulnerabilityCSVRecord_KEVColumns(t *testing.T) {
 		}
 	}
 
+	kevNoRansomware := dto.VulnerabilityListItem{
+		CVEID:         "CVE-2024-3094",
+		VulnID:        "CVE-2024-3094",
+		Severity:      "CRITICAL",
+		KEVListed:     true,
+		KEVDateAdded:  "2024-04-01",
+		KEVDueDate:    "2024-04-22",
+		KEVRansomware: false,
+		KEVSources:    []string{"cisa"},
+	}
+	noRansomRec := vulnerabilityCSVRecord(kevNoRansomware)
+	noRansomTail := noRansomRec[len(noRansomRec)-len(wantCols):]
+	wantNoRansomVals := []string{"true", "2024-04-01", "2024-04-22", "false", "cisa"}
+	for i, want := range wantNoRansomVals {
+		if noRansomTail[i] != want {
+			t.Errorf("KEV non-ransomware CSV %s = %q, want %q", wantCols[i], noRansomTail[i], want)
+		}
+	}
+
 	nonKEV := vulnerabilityCSVRecord(dto.VulnerabilityListItem{VulnID: "CVE-2024-0001"})
 	nonTail := nonKEV[len(nonKEV)-len(wantCols):]
 	wantNonVals := []string{"false", "", "", "false", ""}
