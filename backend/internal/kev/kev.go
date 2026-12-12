@@ -26,7 +26,7 @@ const SourceCISA = "cisa"
 // Serving it from raw.githubusercontent.com matches exploit.DefaultURLs and
 // avoids Akamai HTTP 403 rejections that www.cisa.gov returns to automated
 // clients on some networks.
-const DefaultFeedURL = "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"
+const DefaultFeedURL = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
 
 // ErrEmpty is returned when a KEV feed parses as valid JSON but contains no
 // valid CVE entries. Persisting an empty feed would wipe the previous snapshot.

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/seebom-labs/bomhort/backend/internal/kev"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -63,5 +64,70 @@ func TestVulnerabilityListSQLSorted_KEVFirstWithinSeverity(t *testing.T) {
 	sql := vulnerabilityListSQLSorted("", "")
 	if !strings.Contains(sql, "v.severity ASC, if(") || !strings.Contains(sql, "kev_catalog") {
 		t.Errorf("default vulnerabilityListSQLSorted should sort KEV first within severity:\n%s", sql)
+	}
+}
+
+func TestAttachKEV_PlaceholderEpochDatesOmitted(t *testing.T) {
+	epoch := time.Unix(0, 0).UTC()
+	entries := map[string][]kevEntry{
+		"CVE-2024-99999": {
+			{
+				Source:    kev.SourceCISA,
+				CVEID:     "CVE-2024-99999",
+				DateAdded: epoch,
+				DueDate:   epoch,
+			},
+		},
+	}
+	items := []dto.VulnerabilityListItem{{VulnID: "CVE-2024-99999"}}
+	attachKEV(items, entries)
+
+	if !items[0].KEVListed {
+		t.Fatal("expected KEVListed=true when dates are placeholder epoch")
+	}
+	if items[0].KEVDateAdded != "" || items[0].KEVDueDate != "" {
+		t.Errorf("placeholder dates leaked: added=%q due=%q, want empty strings", items[0].KEVDateAdded, items[0].KEVDueDate)
+	}
+}
+
+func TestBuildKEVStatusResponse_StatesAndEnabled(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+
+	// Failed first sync (0 entries, no prior snapshot) -> sync_failed, not missing.
+	failedFirst := buildKEVStatusResponse(
+		true,
+		[]string{kev.SourceCISA},
+		map[string]kev.SyncStatus{
+			kev.SourceCISA: {
+				Source:        kev.SourceCISA,
+				Status:        kev.SyncResultFailed,
+				LastAttemptAt: now,
+				LastError:     "fetch: HTTP 503",
+			},
+		},
+		map[string]kev.SnapshotMeta{},
+	)
+	if !failedFirst.Enabled || failedFirst.State != "sync_failed" || failedFirst.Sources[0].State != "sync_failed" {
+		t.Errorf("failed first sync = %+v, want enabled=true state=sync_failed", failedFirst)
+	}
+
+	// All sources skipped -> enabled becomes false and state is disabled even if gateway flag is true.
+	allOff := buildKEVStatusResponse(
+		true,
+		[]string{kev.SourceCISA},
+		map[string]kev.SyncStatus{
+			kev.SourceCISA: {
+				Source:        kev.SourceCISA,
+				Status:        kev.SyncResultSkipped,
+				LastAttemptAt: now,
+			},
+		},
+		map[string]kev.SnapshotMeta{},
+	)
+	if allOff.Enabled {
+		t.Errorf("all sources skipped: Enabled = true, want false (%+v)", allOff)
+	}
+	if allOff.State != "disabled" || allOff.Sources[0].State != "disabled" {
+		t.Errorf("all sources skipped: State = %q, want disabled (%+v)", allOff.State, allOff)
 	}
 }

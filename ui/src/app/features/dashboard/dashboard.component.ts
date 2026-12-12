@@ -63,7 +63,7 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
              title="Findings listed in the CISA Known Exploited Vulnerabilities catalogue">
             <span class="kpi-value">{{ kevCatalogueLoaded ? ((stats.kev_count ?? 0) | number) : '—' }}</span>
             <span class="kpi-label">CISA KEV</span>
-            <small *ngIf="kevSubLabel">{{ kevSubLabel }}</small>
+            <small class="kpi-sub" *ngIf="kevSubLabel">{{ kevSubLabel }}</small>
           </a>
           <div class="kpi-card ok">
             <span class="kpi-value">{{ stats.suppressed_by_vex | number }}</span>
@@ -275,7 +275,7 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .kpi-card.warn .kpi-value { color: var(--severity-critical); }
     .kpi-card.ok .kpi-value { color: var(--status-success); }
     a.kpi-card { text-decoration: none; }
-    .kpi-sub { font-size: 0.7rem; color: var(--text-secondary); }
+    .kpi-sub { font-size: 0.7rem; color: var(--text); }
     .kpi-link { text-decoration: none; transition: border-color 0.15s; }
     .kpi-link:hover { border-color: var(--accent); }
 

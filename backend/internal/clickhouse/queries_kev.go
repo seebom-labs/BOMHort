@@ -123,13 +123,27 @@ func (c *Client) QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStat
 	}
 	sort.Strings(sources[1:])
 
-	out := make([]dto.KEVSourceStatus, 0, len(sources))
+	snapBySource := make(map[string]kev.SnapshotMeta, len(sources))
 	for _, src := range sources {
-		st := statusBySource[src]
 		snap, err := c.LatestKEVMeta(ctx, src)
 		if err != nil {
 			return nil, err
 		}
+		snapBySource[src] = snap
+	}
+	return buildKEVStatusResponse(enabled, sources, statusBySource, snapBySource), nil
+}
+
+func buildKEVStatusResponse(
+	enabled bool,
+	sources []string,
+	statusBySource map[string]kev.SyncStatus,
+	snapBySource map[string]kev.SnapshotMeta,
+) *dto.KEVStatusResponse {
+	out := make([]dto.KEVSourceStatus, 0, len(sources))
+	for _, src := range sources {
+		st := statusBySource[src]
+		snap := snapBySource[src]
 		entryCount := snap.EntryCount
 		if entryCount == 0 {
 			entryCount = st.EntryCount
@@ -198,7 +212,7 @@ func (c *Client) QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStat
 		Enabled: effectiveEnabled,
 		State:   overall,
 		Sources: out,
-	}, nil
+	}
 }
 
 // InsertKEVEntries writes a full KEV snapshot for a source in one batch.
