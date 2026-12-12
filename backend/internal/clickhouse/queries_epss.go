@@ -6,6 +6,10 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/ext"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/column"
+
 	"github.com/seebom-labs/bomhort/backend/internal/epss"
 	"github.com/seebom-labs/bomhort/backend/internal/exploit"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
@@ -21,18 +25,67 @@ const currentEPSSScores = `(
 	WHERE score_date = (SELECT max(score_date) FROM epss_scores)
 )`
 
-// epssByVulnID is the highest current EPSS score per vuln_id, matched by the
-// vuln_id or any alias. Joined into the finding listing only when it is
-// sorted by EPSS; the other listings look scores up after the query.
-const epssByVulnID = `(
-	SELECT f.vuln_id AS vuln_id, max(e.epss_score) AS epss_score
+// findingCVEIDs is every id a finding names, grouped per vuln_id: one row
+// per (vuln_id, id). Grouping first keeps it to the distinct vuln_ids, a few
+// thousand rows, however many SBOMs repeat them.
+const findingCVEIDs = `(
+	SELECT vuln_id, arrayJoin(ids) AS match_id
 	FROM (
-		SELECT DISTINCT vuln_id, arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
-		FROM vulnerabilities FINAL
-	) AS f
-	INNER JOIN ` + currentEPSSScores + ` AS e ON e.cve_id = f.match_id
-	GROUP BY f.vuln_id
+		SELECT vuln_id, groupUniqArrayArray(arrayConcat([vuln_id], aliases)) AS ids
+		FROM vulnerabilities
+		GROUP BY vuln_id
+	)
 )`
+
+// epssByVulnID is the highest current EPSS score per vuln_id, matched by the
+// vuln_id or any alias. The scores are the join's left side and are
+// streamed; the hash table holds the findings' ids only.
+const epssByVulnID = `
+	SELECT f.vuln_id AS vuln_id, max(e.epss_score) AS epss_score
+	FROM ` + currentEPSSScores + ` AS e
+	INNER JOIN ` + findingCVEIDs + ` AS f ON f.match_id = e.cve_id
+	GROUP BY f.vuln_id
+`
+
+// epssSortTable names the external table withEPSSSortTable sends; the
+// finding listing sorted by EPSS joins it.
+const epssSortTable = "epss_by_vuln"
+
+// withEPSSSortTable runs epssByVulnID and returns ctx carrying its rows as
+// an external table (epssSortTable) for the listing sorted by EPSS.
+//
+// The listing used to compute the same rows in a subquery. Its memory added
+// to the listing's own sort and a 350,000-finding export needed about
+// 880 MiB, past the gateway's 512 MiB query limit. As its own query it runs
+// first and releases its memory; the listing then joins a table of one row
+// per scored vuln_id and costs what the default order costs.
+func (c *Client) withEPSSSortTable(ctx context.Context) (context.Context, error) {
+	tbl, err := ext.NewTable(epssSortTable,
+		ext.Column("vuln_id", column.Type("String")),
+		ext.Column("epss_score", column.Type("Float32")))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create EPSS sort table: %w", err)
+	}
+	rows, err := c.Conn.Query(ctx, epssByVulnID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query EPSS scores per vuln_id: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var score float32
+		if err := rows.Scan(&id, &score); err != nil {
+			return nil, fmt.Errorf("failed to scan EPSS score per vuln_id: %w", err)
+		}
+		if err := tbl.Append(id, score); err != nil {
+			return nil, fmt.Errorf("failed to append EPSS score per vuln_id: %w", err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("EPSS scores per vuln_id: %w", err)
+	}
+	return clickhouse.Context(ctx, clickhouse.WithExternalTable(tbl)), nil
+}
 
 // LatestEPSSDay returns the newest stored score day and its number of
 // scores, or the zero time when the table is empty.
@@ -186,19 +239,51 @@ type epssScore struct {
 // QueryEPSSScores returns the current EPSS score of each of ids (CVE ids;
 // other ids match nothing), keyed by CVE id.
 func (c *Client) QueryEPSSScores(ctx context.Context, ids []string) (map[string]epssScore, error) {
-	out := make(map[string]epssScore)
 	if len(ids) == 0 {
-		return out, nil
+		return map[string]epssScore{}, nil
 	}
-	rows, err := c.Conn.Query(ctx, `
+	return c.queryEPSSScores(ctx, `
 		SELECT cve_id, epss_score, epss_percentile, score_date, model_version
 		FROM `+currentEPSSScores+`
 		WHERE cve_id IN (?)
 	`, ids)
+}
+
+// epssPreloadMax bounds the scores an export holds in the gateway's memory.
+var epssPreloadMax = 100_000
+
+// preloadEPSSScores returns the current score of every CVE a finding names,
+// for an export. A lookup reads the whole day whenever its CVEs are spread
+// over the table, as they are in a batch of findings, so one load replaces
+// a lookup per batch; at 350,000 findings those took about half the
+// export's time.
+// It returns nil when more than epssPreloadMax CVEs are scored; the export
+// then looks scores up per batch.
+func (c *Client) preloadEPSSScores(ctx context.Context) (map[string]epssScore, error) {
+	scores, err := c.queryEPSSScores(ctx, `
+		SELECT cve_id, epss_score, epss_percentile, score_date, model_version
+		FROM `+currentEPSSScores+`
+		WHERE cve_id IN (SELECT match_id FROM `+findingCVEIDs+`)
+		LIMIT ?
+	`, epssPreloadMax+1)
+	if err != nil || len(scores) > epssPreloadMax {
+		return nil, err
+	}
+	return scores, nil
+}
+
+// queryEPSSScores runs a query returning (cve_id, epss_score,
+// epss_percentile, score_date, model_version) rows, keyed by CVE id.
+func (c *Client) queryEPSSScores(ctx context.Context, query string, args ...any) (map[string]epssScore, error) {
+	rows, err := c.Conn.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query EPSS scores: %w", err)
 	}
 	defer rows.Close()
+	out := make(map[string]epssScore)
+	// Every row has the same day and model: keep one copy of each string
+	// instead of one per score.
+	var date, model string
 	for rows.Next() {
 		var cve string
 		var s epssScore
@@ -206,7 +291,13 @@ func (c *Client) QueryEPSSScores(ctx context.Context, ids []string) (map[string]
 		if err := rows.Scan(&cve, &s.Score, &s.Percentile, &d, &s.ModelVersion); err != nil {
 			return nil, fmt.Errorf("failed to scan EPSS score: %w", err)
 		}
-		s.Date = d.UTC().Format(time.DateOnly)
+		if day := d.UTC().Format(time.DateOnly); day != date {
+			date = day
+		}
+		if s.ModelVersion != model {
+			model = s.ModelVersion
+		}
+		s.Date, s.ModelVersion = date, model
 		out[cve] = s
 	}
 	return out, rows.Err()
@@ -251,8 +342,9 @@ func sortByEPSS(items []dto.VulnerabilityListItem) {
 }
 
 // enrichFindings attaches the per-CVE reference data — public exploit code
-// and EPSS scores — to items.
-func (c *Client) enrichFindings(ctx context.Context, items []dto.VulnerabilityListItem) error {
+// and EPSS scores — to items. A non-nil preloaded holds every current
+// EPSS score items can name, so no lookup is needed.
+func (c *Client) enrichFindings(ctx context.Context, items []dto.VulnerabilityListItem, preloaded map[string]epssScore) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -262,9 +354,11 @@ func (c *Client) enrichFindings(ctx context.Context, items []dto.VulnerabilityLi
 		return err
 	}
 	attachExploits(items, refs)
-	scores, err := c.QueryEPSSScores(ctx, ids)
-	if err != nil {
-		return err
+	scores := preloaded
+	if scores == nil {
+		if scores, err = c.QueryEPSSScores(ctx, ids); err != nil {
+			return err
+		}
 	}
 	attachEPSS(items, scores)
 	return nil

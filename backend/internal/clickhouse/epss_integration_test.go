@@ -141,6 +141,16 @@ func TestEPSSScoresSeeded(t *testing.T) {
 		},
 		"instance listing": page,
 		"export stream":    stream,
+		// More scored CVEs than the export preloads: it looks them up per batch.
+		"export stream, per-batch lookup": func(sort string) []dto.VulnerabilityListItem {
+			t.Helper()
+			defer func(max int) { epssPreloadMax = max }(epssPreloadMax)
+			epssPreloadMax = 0
+			if s, err := c.preloadEPSSScores(ctx); err != nil || s != nil {
+				t.Fatalf("preload over the cap = %d scores, %v; want nil", len(s), err)
+			}
+			return stream(sort)
+		},
 	}
 	for where, list := range listings {
 		check(where+" (default order)", list(""), byDefault)
