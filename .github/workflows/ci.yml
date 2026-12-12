@@ -126,7 +126,7 @@ jobs:
       - name: Exercise Go client certificate verification and mTLS
         env:
           CLICKHOUSE_TLS_INTEGRATION: "1"
-          CLICKHOUSE_HOST: localhost
+          CLICKHOUSE_HOST: 127.0.0.1
           CLICKHOUSE_PORT: "9440"
           CLICKHOUSE_DATABASE: bomhort
           CLICKHOUSE_CA_FILE: ${{ runner.temp }}/bomhort-clickhouse-tls/ca.crt
