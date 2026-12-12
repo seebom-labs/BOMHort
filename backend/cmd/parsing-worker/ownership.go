@@ -1,6 +1,9 @@
 package main
 
 import (
+	"log"
+
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -54,6 +57,33 @@ func ownershipOf(job models.IngestionJob) ownership {
 		origin:       job.Origin,
 		uploadedBy:   job.UploadedBy,
 	}
+}
+
+// withProducerIdentifiers fills empty cluster/namespace/project dimensions
+// from document-extracted producer identifiers (#461). Explicit job/config
+// values always win; conflicts are logged at warning level.
+func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
+	if len(ids) == 0 {
+		return o
+	}
+	o.cluster = mergeOwnershipDim("k8s_cluster", "cluster", o.cluster, ids["k8s_cluster"])
+	o.namespace = mergeOwnershipDim("k8s_namespace", "namespace", o.namespace, ids["k8s_namespace"])
+	o.project = mergeOwnershipDim("k8s_workload_name", "project", o.project, ids["k8s_workload_name"])
+	return o
+}
+
+func mergeOwnershipDim(srcKey, dimName, explicit, extracted string) string {
+	if extracted == "" {
+		return explicit
+	}
+	if explicit == "" {
+		return extracted
+	}
+	if explicit != extracted {
+		log.Printf("  WARNING: provenance %s=%q conflicts with explicit %s=%q (explicit wins)",
+			srcKey, sanitize.LogParamLimit(extracted, 0), dimName, sanitize.LogParamLimit(explicit, 0))
+	}
+	return explicit
 }
 
 func (o ownership) applySBOM(m *models.SBOM) {
