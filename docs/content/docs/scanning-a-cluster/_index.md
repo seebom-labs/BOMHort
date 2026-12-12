@@ -142,13 +142,13 @@ trap 'rm -f -- "$WORK"/*.spdx.json "$WORK/containers.tsv"; rmdir -- "$WORK"' EXI
 # One line per running container or completed init container:
 #   digest-ref <TAB> digest <TAB> namespace <TAB> project
 kubectl get pods --all-namespaces --field-selector=status.phase=Running -o json |
-  jq -r --arg label "$PROJECT_LABEL" '
+  jq -r --arg label_key "$PROJECT_LABEL" '
     .items[] as $pod
     | (($pod.status.containerStatuses // []) | map(select(.state.running != null))) +
       (($pod.status.initContainerStatuses // []) | map(select(.state.running != null or .state.terminated != null)))
     | .[]
     | .imageID as $id
-    | ($pod.metadata.labels[$label] // "") as $project
+    | ($pod.metadata.labels[$label_key] // "") as $project
     | if ($project | type) != "string" or $project == "" then
         error("missing project label on \($pod.metadata.namespace)/\($pod.metadata.name)")
       else . end
