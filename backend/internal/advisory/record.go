@@ -138,13 +138,7 @@ func inRange(a osv.Affected, p purl) (affected, ok bool) {
 	}
 	evaluated := len(a.Versions) > 0
 	for _, r := range a.Ranges {
-		var cmp compareFunc
-		switch strings.ToUpper(r.Type) {
-		case "SEMVER":
-			cmp = compareSemver
-		case "ECOSYSTEM":
-			cmp = comparatorFor(p.typ)
-		}
+		cmp := rangeComparator(r.Type, p.typ)
 		if cmp == nil || v == "" {
 			continue
 		}
@@ -172,6 +166,15 @@ func EvalRange(events []osv.Event, v string, cmp CompareFunc) (affected, ok bool
 
 // evalRange applies the events of one range to v.
 func evalRange(events []osv.Event, v string, cmp compareFunc) (affected, ok bool) {
+	affected, _, ok = rangeFix(events, v, cmp)
+	return affected, ok
+}
+
+// rangeFix applies the events of one range to v and, when v is affected,
+// also returns the version that fixes it: the fixed event that closes v's
+// interval. fixed is "" when that interval ends in last_affected or limit,
+// or never ends, because no fix exists for v's line of releases.
+func rangeFix(events []osv.Event, v string, cmp compareFunc) (affected bool, fixed string, ok bool) {
 	var evs []event
 	for _, e := range events {
 		switch {
@@ -207,12 +210,12 @@ func evalRange(events []osv.Event, v string, cmp compareFunc) (affected, ok bool
 		return c < 0
 	})
 	if !sortOK {
-		return false, false
+		return false, "", false
 	}
 	for _, e := range evs {
 		c, ok := less(v, e.version)
 		if !ok {
-			return false, false
+			return false, "", false
 		}
 		switch e.kind {
 		case 0:
@@ -233,7 +236,74 @@ func evalRange(events []osv.Event, v string, cmp compareFunc) (affected, ok bool
 			}
 		}
 	}
-	return affected, true
+	if !affected {
+		return false, "", true
+	}
+	// The events are sorted, so the first closing event past v is the one
+	// that ends v's interval; a later fixed event belongs to another one.
+	for _, e := range evs {
+		c, _ := less(v, e.version) // every comparison succeeded above
+		switch {
+		case e.kind == 1 && c < 0:
+			return true, e.version, true
+		case e.kind == 2 && c <= 0, e.kind == 3 && c < 0:
+			return true, "", true
+		}
+	}
+	return true, "", true
+}
+
+// FixedVersionFor returns the version that fixes entry e for the package
+// at rawPURL. An osv.dev entry lists every package and every release line
+// it affects ("introduced 0, fixed 1.21.11, introduced 1.22.0, fixed
+// 1.22.4"), so the first fixed event in it is often the fix of another
+// release line or of another package. Only the affected entries for the
+// package are read, and the fix is the one of the range that covers the
+// package's version.
+//
+// When no range covers the version in a way BOMHort can evaluate (an
+// ECOSYSTEM range without a comparator, an unparsable version), the first
+// fixed version of the package's own entries is returned: the release line
+// is then not guessed. ok is false when no affected entry names the
+// package, and the caller keeps its own value.
+func FixedVersionFor(e osv.VulnEntry, rawPURL string) (fixed string, ok bool) {
+	p, ok := parsePURL(rawPURL)
+	if !ok {
+		return "", false
+	}
+	found := false
+	for _, a := range e.Affected {
+		key, release := affectedKey(a.Package.PURL, a.Package.Ecosystem, a.Package.Name)
+		if key != p.key || !releaseMatches(p, release) {
+			continue
+		}
+		found = true
+		if fixed == "" {
+			fixed = fixedIn(a)
+		}
+		for _, r := range a.Ranges {
+			cmp := rangeComparator(r.Type, p.typ)
+			if cmp == nil || p.version == "" {
+				continue
+			}
+			if hit, fix, rok := rangeFix(r.Events, p.version, cmp); rok && hit {
+				return fix, true
+			}
+		}
+	}
+	return fixed, found
+}
+
+// rangeComparator returns the version order of an OSV range type for a
+// PURL type, or nil when BOMHort cannot evaluate the range.
+func rangeComparator(rangeType, purlType string) compareFunc {
+	switch strings.ToUpper(rangeType) {
+	case "SEMVER":
+		return compareSemver
+	case "ECOSYSTEM":
+		return comparatorFor(purlType)
+	}
+	return nil
 }
 
 // FixedIn returns the first fixed version an affected entry names.
