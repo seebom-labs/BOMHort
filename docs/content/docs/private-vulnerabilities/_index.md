@@ -150,6 +150,8 @@ When evaluating `SEMVER` ranges or non-distro `ECOSYSTEM` ranges:
 - **Post-releases:** Tags indicating post-release patches or service packs
   (`post`, `sp`, `patch`, `rev`) are ordered after the base release
   (`2.32.0.post1 > 2.32.0`, `1.5.1.SP1 > 1.5.1`).
+- **Release qualifiers:** `Final`, `GA` and `RELEASE` name the plain release, as
+  in Maven's version order (`1.5.0.Final == 1.5.0 == 1.5.0.GA`).
 - **PyPI Epochs:** Formats containing PyPI epoch prefixes (`1!1.0`) sort ahead
   of versions without an epoch (`1!1.0 > 2.0`).
 - **Pre-release and numeric-suffix limits:** All pre-release tags share a single

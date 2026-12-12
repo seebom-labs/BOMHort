@@ -457,8 +457,10 @@ func parseLenientSemver(raw string) (lenientVersion, bool) {
 		low := strings.ToLower(prePart)
 		switch {
 		case isFinalTag(low):
+			// "final", "release" and "ga" name the plain release (Maven treats
+			// them as aliases of the empty qualifier), so no tag is kept:
+			// 1.5.0.Final == 1.5.0.
 			out.preRank = 0
-			out.tag = low
 		case isPostReleaseTag(low):
 			out.preRank = 1
 			out.tag = low
