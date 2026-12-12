@@ -1501,29 +1501,37 @@ List components where automated license scans (such as ClearlyDefined) discovere
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `sbom_id` | UUID | - | Filter discrepancies to a specific SBOM |
-| `project` | string | - | Filter discrepancies by project name |
+| `project` | string | - | Filter discrepancies by project, matched like the names `GET /api/v1/projects` lists (the `project` label, or the name derived from the source path or document name when there is none) |
 | `cluster` | string | - | Filter discrepancies by cluster |
 | `namespace` | string | - | Filter discrepancies by namespace |
+| `search` | string | - | Case-insensitive substring match on package name, version, PURL, document name, declared or discovered license |
 | `page` | uint64 | 1 | Page number (1-based) |
-| `page_size` | uint64 | 100 | Items per page (max 500) |
+| `page_size` | uint64 | 50 | Items per page (max 500) |
+
+The ownership filters are read from the SBOM, so they match the project and fleet views. Each row's `project` is the same project name.
 
 **Response:** `200 OK`
 ```json
-[
-  {
-    "sbom_id": "a1b2c3d4-0000-0000-0000-000000000001",
-    "document_name": "payment-service",
-    "project": "payment-service",
-    "cluster": "prod-eu",
-    "namespace": "payments",
-    "package_name": "example-lib",
-    "package_version": "1.0.0",
-    "purl": "pkg:npm/example-lib@1.0.0",
-    "declared_license": "MIT",
-    "discovered_license": "GPL-2.0-only",
-    "source": "clearlydefined"
-  }
-]
+{
+  "data": [
+    {
+      "sbom_id": "a1b2c3d4-0000-0000-0000-000000000001",
+      "document_name": "payment-service",
+      "project": "payment-service",
+      "cluster": "prod-eu",
+      "namespace": "payments",
+      "package_name": "example-lib",
+      "package_version": "1.0.0",
+      "purl": "pkg:npm/example-lib@1.0.0",
+      "declared_license": "MIT",
+      "discovered_license": "GPL-2.0-only",
+      "source": "clearlydefined"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 50
+}
 ```
 
 ### `GET /api/v1/projects`
