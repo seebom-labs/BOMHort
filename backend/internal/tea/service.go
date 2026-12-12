@@ -58,6 +58,30 @@ type Service struct {
 	baseURL      string
 	mu           sync.RWMutex
 	projectIndex map[string]string // UUID -> projectName
+
+	// The index is rebuilt by one shared catalogue scan at most once per
+	// projectIndexTTL (see ensureProjectIndex). All fields below need mu.
+	now       func() time.Time
+	indexedAt time.Time
+	refresh   *indexRefresh
+	failedAt  time.Time
+	failedErr error
+}
+
+const (
+	// projectIndexTTL is how long a scan's result is trusted. It is also the
+	// negative cache: an unknown UUID cannot trigger another scan inside it.
+	projectIndexTTL = 30 * time.Second
+	// projectIndexBackoff keeps a failing store from being rescanned on every request.
+	projectIndexBackoff = 5 * time.Second
+	// projectIndexTimeout bounds a scan that no caller waits on any more.
+	projectIndexTimeout = 2 * time.Minute
+)
+
+// indexRefresh is one in-flight catalogue scan that concurrent callers share.
+type indexRefresh struct {
+	done chan struct{}
+	err  error
 }
 
 // NewService creates a new TEA service backed by the provided Store and optional baseURL.
@@ -70,6 +94,7 @@ func NewService(store Store, baseURL ...string) *Service {
 		store:        store,
 		baseURL:      b,
 		projectIndex: make(map[string]string),
+		now:          time.Now,
 	}
 }
 
@@ -827,8 +852,13 @@ func (s *Service) findProduct(ctx context.Context, idOrUUID string) (*ProductSum
 		}
 	}
 
-	// 3. Populate index across full catalogue without 1,000 ceiling (#534)
-	if err := s.refreshProjectIndex(ctx); err != nil {
+	// 3. Only a UUID can be missing from the name lookup above, so only a UUID
+	// is worth a catalogue scan.
+	if _, err := uuid.Parse(idOrUUID); err != nil {
+		return nil, ErrNotFound
+	}
+	// Populate index across full catalogue without 1,000 ceiling (#534)
+	if err := s.ensureProjectIndex(ctx); err != nil {
 		return nil, err
 	}
 
@@ -845,7 +875,57 @@ func (s *Service) findProduct(ctx context.Context, idOrUUID string) (*ProductSum
 	return nil, ErrNotFound
 }
 
-func (s *Service) refreshProjectIndex(ctx context.Context) error {
+// ensureProjectIndex makes sure the index is no older than projectIndexTTL.
+// Concurrent callers share one scan, which runs on a context that outlives
+// the caller that started it, so one caller giving up does not fail the others
+// or poison the backoff. A caller still stops waiting when its own ctx ends.
+func (s *Service) ensureProjectIndex(ctx context.Context) error {
+	s.mu.Lock()
+	now := s.now()
+	if !s.indexedAt.IsZero() && now.Sub(s.indexedAt) < projectIndexTTL {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.failedErr != nil && now.Sub(s.failedAt) < projectIndexBackoff {
+		err := s.failedErr
+		s.mu.Unlock()
+		return err
+	}
+	r := s.refresh
+	if r == nil {
+		r = &indexRefresh{done: make(chan struct{})}
+		s.refresh = r
+		go s.runIndexRefresh(context.WithoutCancel(ctx), r)
+	}
+	s.mu.Unlock()
+
+	select {
+	case <-r.done:
+		return r.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Service) runIndexRefresh(ctx context.Context, r *indexRefresh) {
+	ctx, cancel := context.WithTimeout(ctx, projectIndexTimeout)
+	defer cancel()
+	index, err := s.loadProjectIndex(ctx)
+
+	s.mu.Lock()
+	if err != nil {
+		s.failedAt, s.failedErr = s.now(), err
+	} else {
+		s.projectIndex, s.indexedAt, s.failedErr = index, s.now(), nil
+	}
+	s.refresh = nil
+	s.mu.Unlock()
+
+	r.err = err
+	close(r.done)
+}
+
+func (s *Service) loadProjectIndex(ctx context.Context) (map[string]string, error) {
 	var page uint64 = 1
 	const pageSize = 1000
 
@@ -853,7 +933,7 @@ func (s *Service) refreshProjectIndex(ctx context.Context) error {
 	for {
 		summaries, total, err := s.store.QueryProducts(ctx, page, pageSize)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, sum := range summaries {
 			newIndex[sum.ProjectName] = sum.ProjectName
@@ -865,11 +945,7 @@ func (s *Service) refreshProjectIndex(ctx context.Context) error {
 		}
 		page++
 	}
-
-	s.mu.Lock()
-	s.projectIndex = newIndex
-	s.mu.Unlock()
-	return nil
+	return newIndex, nil
 }
 
 func (s *Service) findReleaseByComponentReleaseUUID(ctx context.Context, targetUUID string) (*models.SBOM, error) {

@@ -48,6 +48,11 @@ func (c *Client) QueryTEAVEXStatements(ctx context.Context, sbomID string) ([]mo
 }
 
 // QueryTEAProducts returns distinct projects as TEA products with pagination (#534).
+//
+// parent and root_purl come from the project's latest SBOM (argMax over
+// latestKey, as in QueryProjects), not any(): any() returns an arbitrary row
+// of the group, and root_purl feeds ComponentUUID, so the identity must not
+// change between requests.
 func (c *Client) QueryTEAProducts(ctx context.Context, page, pageSize uint64) ([]TEAProductSummary, uint64, error) {
 	if pageSize == 0 {
 		pageSize = 50
@@ -75,18 +80,19 @@ func (c *Client) QueryTEAProducts(ctx context.Context, page, pageSize uint64) ([
 	query := fmt.Sprintf(`
 		SELECT
 			project_name,
-			any(parent),
-			any(root_purl),
+			argMax(s.parent, `+fmt.Sprintf(latestKey, "s")+`),
+			argMax(s.root_purl, `+fmt.Sprintf(latestKey, "s")+`),
 			count() AS sbom_count,
-			max(ingested_at) AS latest_time
+			max(s.ingested_at) AS latest_time
 		FROM (
 			SELECT
 				s.parent AS parent,
 				s.root_purl AS root_purl,
 				s.ingested_at AS ingested_at,
+				s.document_version AS document_version,
 				%s AS project_name
 			FROM (SELECT * FROM sboms FINAL) AS s
-		)
+		) AS s
 		WHERE project_name != ''
 		GROUP BY project_name
 		ORDER BY project_name ASC
@@ -128,18 +134,19 @@ func (c *Client) QueryTEAProductByName(ctx context.Context, projectName string) 
 	query := fmt.Sprintf(`
 		SELECT
 			project_name,
-			any(parent),
-			any(root_purl),
+			argMax(s.parent, `+fmt.Sprintf(latestKey, "s")+`),
+			argMax(s.root_purl, `+fmt.Sprintf(latestKey, "s")+`),
 			count() AS sbom_count,
-			max(ingested_at) AS latest_time
+			max(s.ingested_at) AS latest_time
 		FROM (
 			SELECT
 				s.parent AS parent,
 				s.root_purl AS root_purl,
 				s.ingested_at AS ingested_at,
+				s.document_version AS document_version,
 				%s AS project_name
 			FROM (SELECT * FROM sboms FINAL) AS s
-		)
+		) AS s
 		WHERE project_name = ?
 		GROUP BY project_name
 		LIMIT 1
