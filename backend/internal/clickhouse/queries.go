@@ -556,9 +556,10 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 	case "cvss_score":
 		orderBy = "v.cvss_score DESC, " + orderBy
 	case "epss_score":
-		// Unscored findings join as 0 and sort with the lowest scores.
+		// Joins the external table withEPSSSortTable sends. Unscored
+		// findings join as 0 and sort with the lowest scores.
 		epssJoin = `
-		LEFT JOIN ` + epssByVulnID + ` AS ep ON ep.vuln_id = v.vuln_id`
+		LEFT JOIN ` + epssSortTable + ` AS ep ON ep.vuln_id = v.vuln_id`
 		orderBy = "ep.epss_score DESC, " + orderBy
 	}
 	return `
@@ -669,9 +670,10 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 // VulnerabilityCursor streams the rows of the instance-wide finding listing
 // one at a time (#266). Close it when done.
 //
-// Rows are read ahead in batches of streamBatch so exploit references and
-// EPSS scores can be looked up once per batch instead of once per row;
-// memory stays bounded by the batch, not by the export.
+// Rows are read ahead in batches of streamBatch so exploit references can
+// be looked up once per batch instead of once per row; memory stays bounded
+// by the batch, not by the export. EPSS scores are loaded once, before the
+// first row (preloadEPSSScores).
 type VulnerabilityCursor struct {
 	c    *Client
 	ctx  context.Context
@@ -680,6 +682,7 @@ type VulnerabilityCursor struct {
 	pos  int
 	item dto.VulnerabilityListItem
 	err  error
+	epss map[string]epssScore // preloaded scores; nil: look up per batch
 }
 
 const streamBatch = 500
@@ -697,11 +700,21 @@ func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f Vuln
 		args = append(args, statusArgs...)
 		args = append(args, f.Status)
 	}
-	rows, err := c.Conn.Query(ctx, listSQL, args...)
+	scores, err := c.preloadEPSSScores(ctx)
+	if err != nil {
+		return nil, err
+	}
+	queryCtx := ctx
+	if f.Sort == "epss_score" {
+		if queryCtx, err = c.withEPSSSortTable(ctx); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := c.Conn.Query(queryCtx, listSQL, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
-	return &VulnerabilityCursor{c: c, ctx: ctx, rows: rows}, nil
+	return &VulnerabilityCursor{c: c, ctx: ctx, rows: rows, epss: scores}, nil
 }
 
 // Next advances to the next finding. It returns false at the end or on an
@@ -734,7 +747,7 @@ func (cur *VulnerabilityCursor) fill() bool {
 		return false
 	}
 	if cur.c != nil {
-		if err := cur.c.enrichFindings(cur.ctx, cur.buf); err != nil {
+		if err := cur.c.enrichFindings(cur.ctx, cur.buf, cur.epss); err != nil {
 			cur.err = err
 			return false
 		}
@@ -780,6 +793,13 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	scopeWhere, args := vulnWhere(scope, f)
 	listSQL := vulnerabilityListSQLSorted(scopeWhere, f.Sort)
 	listArgs := args
+	listCtx := ctx
+	if f.Sort == "epss_score" {
+		var err error
+		if listCtx, err = c.withEPSSSortTable(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	var total uint64
 	if f.Status == "" {
@@ -795,12 +815,12 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		listArgs = append(listArgs, args...)
 		listArgs = append(listArgs, statusArgs...)
 		listArgs = append(listArgs, f.Status)
-		if err := c.Conn.QueryRow(ctx, "SELECT count() FROM ("+listSQL+")", listArgs...).Scan(&total); err != nil {
+		if err := c.Conn.QueryRow(listCtx, "SELECT count() FROM ("+listSQL+")", listArgs...).Scan(&total); err != nil {
 			return nil, fmt.Errorf("failed to count vulnerabilities by status: %w", err)
 		}
 	}
 
-	rows, err := c.Conn.Query(ctx, listSQL+`
+	rows, err := c.Conn.Query(listCtx, listSQL+`
 		LIMIT ? OFFSET ?
 	`, append(append([]any(nil), listArgs...), pageSize, offset)...)
 	if err != nil {
@@ -819,7 +839,7 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read vulnerability rows: %w", err)
 	}
-	if err := c.enrichFindings(ctx, items); err != nil {
+	if err := c.enrichFindings(ctx, items, nil); err != nil {
 		return nil, err
 	}
 

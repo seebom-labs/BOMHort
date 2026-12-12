@@ -71,7 +71,7 @@ func TestVulnerabilityListSQLSortedByEPSS(t *testing.T) {
 	if !strings.Contains(sql, "ORDER BY ep.epss_score DESC, v.severity ASC, v.discovered_at DESC") {
 		t.Errorf("epss_score ORDER BY unexpected:\n%s", sql)
 	}
-	if !strings.Contains(sql, "LEFT JOIN "+epssByVulnID+" AS ep ON ep.vuln_id = v.vuln_id") {
+	if !strings.Contains(sql, "LEFT JOIN "+epssSortTable+" AS ep ON ep.vuln_id = v.vuln_id") {
 		t.Errorf("epss join missing:\n%s", sql)
 	}
 	// Other orderings do not pay for the join.
