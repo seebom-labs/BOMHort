@@ -52,6 +52,7 @@ export type SbomViewMode = 'flat' | 'grouped';
             (click)="setViewMode('grouped')"
           >By project</button>
         </div>
+        <a routerLink="/sboms/compare" class="compare-link">Compare</a>
       </div>
 
       <!--

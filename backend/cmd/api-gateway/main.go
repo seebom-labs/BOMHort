@@ -302,6 +302,26 @@ func main() {
 		writeJSON(w, http.StatusOK, resp)
 	})
 
+	mux.HandleFunc("GET /api/v1/sboms/compare", func(w http.ResponseWriter, r *http.Request) {
+		a := strings.TrimSpace(r.URL.Query().Get("a"))
+		b := strings.TrimSpace(r.URL.Query().Get("b"))
+		if !isValidUUID(a) || !isValidUUID(b) {
+			writeError(w, http.StatusBadRequest, "Parameters ?a= and ?b= must be valid SBOM UUIDs")
+			return
+		}
+		diff, err := chClient.QuerySBOMDiff(r.Context(), a, b)
+		if err != nil {
+			if errors.Is(err, clickhouse.ErrSBOMNotFound) {
+				writeError(w, http.StatusNotFound, "SBOM not found")
+				return
+			}
+			log.Printf("ERROR: compare sboms %s vs %s: %v", sanitizeLogParam(a), sanitizeLogParam(b), err)
+			writeError(w, http.StatusInternalServerError, "Failed to compare SBOMs")
+			return
+		}
+		writeJSON(w, http.StatusOK, diff)
+	})
+
 	mux.HandleFunc("GET /api/v1/images", func(w http.ResponseWriter, r *http.Request) {
 		page := parseUint64(r.URL.Query().Get("page"), 1)
 		pageSize := clampPageSize(parseUint64(r.URL.Query().Get("page_size"), 50))

@@ -152,6 +152,7 @@ func TestQueriesExecute(t *testing.T) {
 			return err
 		}},
 		{"QuerySBOMDetail", func() error { _, err := c.QuerySBOMDetail(ctx, someID); return err }},
+		{"QuerySBOMDiff", func() error { _, err := c.QuerySBOMDiff(ctx, someID, someID); return err }},
 		{"QuerySBOMSource", func() error {
 			_, _, _, err := c.QuerySBOMSource(ctx, someID)
 			if errors.Is(err, ErrSBOMNotFound) {

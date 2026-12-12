@@ -582,6 +582,44 @@ export interface SBOMDetail {
   image_digest?: string;
 }
 
+export interface DiffPackage {
+  name: string;
+  version: string;
+  purl: string;
+}
+
+export interface ChangedPackage {
+  name: string;
+  old_version: string;
+  new_version: string;
+  old_purl: string;
+  new_purl: string;
+}
+
+export interface DivergenceNode {
+  name: string;
+  purl: string;
+  depth: number;
+  changed_count: number;
+}
+
+export interface VulnDiffSummary {
+  added: string[];
+  removed: string[];
+  fixed: string[];
+}
+
+export interface SBOMDiffResponse {
+  sbom_id_a: string;
+  sbom_id_b: string;
+  added: DiffPackage[];
+  removed: DiffPackage[];
+  changed: ChangedPackage[];
+  unchanged_count: number;
+  divergence: DivergenceNode[];
+  vulnerabilities?: VulnDiffSummary;
+}
+
 export interface ToolQualitySummary {
   tool: string;
   count: number;
