@@ -1,7 +1,11 @@
 package protobomparser
 
 import (
+	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 )
 
 // protobom reads SPDX files and CycloneDX components of type "file" as file
@@ -80,5 +84,58 @@ func TestParse_FileNodesAreSkipped(t *testing.T) {
 				t.Errorf("musl→busybox edge missing (names %v, edges %v→%v)", p.PackageNames, p.RelSourceIndices, p.RelTargetIndices)
 			}
 		})
+	}
+}
+
+// Syft types the product of a directory or file scan as a file
+// (metadata.component.type "file"). protobom reads it as a file node and lists
+// it as the root element. It must stay: the result has to match the same
+// document with a container product, root and depths included.
+func TestParse_FileRootIsKept(t *testing.T) {
+	parse := func(rootType string) (names []string, roots []uint32, depths map[string]uint16) {
+		t.Helper()
+		doc := strings.Replace(`{
+			"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+			"metadata": {"component": {"type": "ROOT_TYPE", "bom-ref": "root", "name": "/src"}},
+			"components": [
+				{"type": "library", "bom-ref": "a", "name": "musl", "version": "1.2.5-r9", "purl": "pkg:apk/alpine/musl@1.2.5-r9"},
+				{"type": "library", "bom-ref": "b", "name": "busybox", "version": "1.37.0-r14", "purl": "pkg:apk/alpine/busybox@1.37.0-r14"},
+				{"type": "file", "bom-ref": "f1", "name": "/src/go.mod"}
+			],
+			"dependencies": [
+				{"ref": "root", "dependsOn": ["a"]},
+				{"ref": "a", "dependsOn": ["b", "f1"]}
+			]
+		}`, "ROOT_TYPE", rootType, 1)
+		res, err := Parse([]byte(doc), "t.json", "h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := res.Packages
+		// Same call as sbom.assignDepths.
+		d := depgraph.Compute(len(p.PackageNames), p.RelSourceIndices, p.RelTargetIndices, p.RelTypes, p.RootIndices, p.DirectIndices)
+		depths = map[string]uint16{}
+		for i, name := range p.PackageNames {
+			depths[name] = d[i]
+		}
+		return p.PackageNames, p.RootIndices, depths
+	}
+
+	names, roots, depths := parse("file")
+	if len(roots) != 1 || names[roots[0]] != "/src" {
+		t.Fatalf("roots = %v, want the file-typed product /src (names %v)", roots, names)
+	}
+	if _, ok := depths["/src/go.mod"]; ok {
+		t.Errorf("non-root file stored as package: %v", names)
+	}
+	for name, d := range depths {
+		if d == depgraph.Unknown {
+			t.Errorf("%s has depth unknown: %v", name, depths)
+		}
+	}
+	wantNames, wantRoots, wantDepths := parse("container")
+	if !reflect.DeepEqual(names, wantNames) || !reflect.DeepEqual(roots, wantRoots) || !reflect.DeepEqual(depths, wantDepths) {
+		t.Errorf("file product: names %v roots %v depths %v; container product: names %v roots %v depths %v",
+			names, roots, depths, wantNames, wantRoots, wantDepths)
 	}
 }

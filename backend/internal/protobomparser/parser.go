@@ -227,11 +227,20 @@ func convertDocument(doc *sbom.Document, sourceFile, sha256Hash string) (*ParseR
 		licenses []string
 	)
 
+	// The described product(s): protobom lists them as root elements.
+	rootIDs := doc.NodeList.GetRootElements()
+	isRoot := make(map[string]bool, len(rootIDs))
+	for _, id := range rootIDs {
+		isRoot[id] = true
+	}
+
 	for _, node := range doc.NodeList.GetNodes() {
 		// Files are not packages: protobom reads SPDX files and CycloneDX
 		// components of type "file" as file nodes. The built-in parsers skip
-		// them as well, and edges to them are dropped below (#662).
-		if node.GetType() == sbom.Node_FILE {
+		// them as well, and edges to them are dropped below (#662). A file
+		// that is the described product stays: Syft types the product of a
+		// directory or file scan as a file, and without it there is no root.
+		if node.GetType() == sbom.Node_FILE && !isRoot[node.GetId()] {
 			continue
 		}
 		idx := uint32(len(names))
@@ -264,9 +273,8 @@ func convertDocument(doc *sbom.Document, sourceFile, sha256Hash string) (*ParseR
 		relTypes   []string
 	)
 
-	// The described product(s): protobom lists them as root elements.
 	var rootIndices []uint32
-	for _, rootID := range doc.NodeList.GetRootElements() {
+	for _, rootID := range rootIDs {
 		if idx, ok := nodeIDToIndex[rootID]; ok {
 			rootIndices = append(rootIndices, idx)
 		}
