@@ -64,6 +64,46 @@ func (c *Client) QueryDistinctPURLs(ctx context.Context) ([]string, error) {
 	return purls, nil
 }
 
+// PURLSBOMCount is one PURL and the number of distinct SBOMs using it.
+type PURLSBOMCount struct {
+	PURL      string
+	SBOMCount uint64
+}
+
+// QueryPURLsInMultipleSBOMs returns the PURLs that appear in at least two
+// distinct SBOMs, most used first. The dependency health refresh uses it
+// to bound GitHub API calls to shared packages (issue 82).
+func (c *Client) QueryPURLsInMultipleSBOMs(ctx context.Context) ([]PURLSBOMCount, error) {
+	rows, err := c.Conn.Query(ctx, `
+		SELECT purl, uniqExact(sbom_id) AS sbom_count
+		FROM (
+			SELECT arrayJoin(package_purls) AS purl, sbom_id
+			FROM sbom_packages FINAL
+		)
+		WHERE purl != ''
+		GROUP BY purl
+		HAVING sbom_count >= 2
+		ORDER BY sbom_count DESC, purl ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query PURLs in multiple SBOMs: %w", err)
+	}
+	defer rows.Close()
+
+	var out []PURLSBOMCount
+	for rows.Next() {
+		var v PURLSBOMCount
+		if err := rows.Scan(&v.PURL, &v.SBOMCount); err != nil {
+			return nil, fmt.Errorf("failed to scan PURL SBOM count: %w", err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error: %w", err)
+	}
+	return out, nil
+}
+
 // QueryExistingVulnKeys returns a set of existing (vuln_id, purl) pairs for deduplication.
 func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := c.Conn.Query(ctx, `

@@ -47,6 +47,7 @@ import type {
   TagListItem,
   ToolQualitySummary,
   VEXStatementItem,
+  LotteryFactorResponse,
   VersionSkewResponse,
   VulnerabilityListItem,
   ReachabilitySummary,
@@ -374,6 +375,10 @@ export class BomhortApiClient {
 
   getVersionSkew(page = 1, pageSize = 50, search = '', signal?: AbortSignal): Promise<VersionSkewResponse> {
     return this.get(`/stats/version-skew${query({ page, page_size: pageSize, search })}`, signal);
+  }
+
+  getLotteryFactor(threshold = 2, sortBy = 'lottery_factor', signal?: AbortSignal): Promise<LotteryFactorResponse> {
+    return this.get(`/stats/lottery-factor${query({ threshold, sort_by: sortBy })}`, signal);
   }
 
   getVEXStatements(page = 1, pageSize = 50, signal?: AbortSignal): Promise<PaginatedResponse<VEXStatementItem>> {

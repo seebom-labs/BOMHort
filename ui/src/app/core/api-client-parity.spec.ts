@@ -26,6 +26,7 @@ const calls: Record<string, unknown[]> = {
   getProjectLicenseViolationSummaries: ['pay'],
   getDependencyStats: [0], // 0 is a real value and must not be dropped like '' / undefined
   getVersionSkew: [1, 20, 'lodash'],
+  getLotteryFactor: [1, 'used_by_projects'],
   getVEXStatements: [1, 50],
   getLicenseExceptions: [],
   getPrivateVulnerabilities: [],

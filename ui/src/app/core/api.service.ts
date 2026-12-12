@@ -23,6 +23,7 @@ import {
   DependencyStatsResponse,
   DependencySearchResponse,
   PackageDetailResponse,
+  LotteryFactorResponse,
   VersionSkewResponse,
   LicenseExceptionsFile,
   ArchivedPackageInfo,
@@ -311,6 +312,13 @@ export class ApiService {
       params = params.set('search', search);
     }
     return this.http.get<VersionSkewResponse>(`${this.baseUrl}/stats/version-skew`, { params });
+  }
+
+  getLotteryFactor(threshold = 2, sortBy = 'lottery_factor'): Observable<LotteryFactorResponse> {
+    const params = new HttpParams()
+      .set('threshold', threshold.toString())
+      .set('sort_by', sortBy);
+    return this.http.get<LotteryFactorResponse>(`${this.baseUrl}/stats/lottery-factor`, { params });
   }
 
   getVEXStatements(page = 1, pageSize = 50): Observable<PaginatedResponse<VEXStatementItem>> {

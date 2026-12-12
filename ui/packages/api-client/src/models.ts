@@ -695,6 +695,30 @@ export interface VersionSkewResponse {
   page_size: number;
 }
 
+export interface LotteryFactorItem {
+  package_name: string;
+  repo_url: string;
+  lottery_factor: number;
+  active_maintainers: number;
+  top_contributor_pct: number;
+  last_commit: string;
+  used_by_projects: number;
+  risk_flags: string[];
+}
+
+export interface LotteryFactorSummary {
+  total_packages_analyzed: number;
+  lottery_factor_1: number;
+  lottery_factor_2: number;
+  archived_dependencies: number;
+  stale_dependencies: number;
+}
+
+export interface LotteryFactorResponse {
+  at_risk_packages: LotteryFactorItem[];
+  summary: LotteryFactorSummary;
+}
+
 export interface LicenseExceptionsFile {
   version: string;
   lastUpdated: string;

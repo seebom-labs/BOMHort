@@ -355,6 +355,46 @@ Packages with inconsistent versions across different projects (version skew dete
 }
 ```
 
+### `GET /api/v1/stats/lottery-factor`
+
+Packages whose upstream GitHub repository has single-maintainer risk
+(lottery factor, issue 82). Factor 1 means one active maintainer in the
+last 6 months; factor 5 means at least ten. Snapshots are refreshed by
+the cve-refresher for packages appearing in at least two SBOMs and cached
+for 7 days, so an empty list usually means no refresh has run yet.
+
+**Parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `threshold` | uint8 | 2 | Highest lottery factor to include (1 to 5) |
+| `sort_by` | string | `lottery_factor` | One of `lottery_factor`, `used_by_projects`, `last_commit` |
+
+**Response:** `200 OK`
+```json
+{
+  "at_risk_packages": [
+    {
+      "package_name": "github.com/example/critical-lib",
+      "repo_url": "https://github.com/example/critical-lib",
+      "lottery_factor": 1,
+      "active_maintainers": 1,
+      "top_contributor_pct": 95.2,
+      "last_commit": "2025-08-14",
+      "used_by_projects": 23,
+      "risk_flags": ["bus_factor_1", "stale"]
+    }
+  ],
+  "summary": {
+    "total_packages_analyzed": 1500,
+    "lottery_factor_1": 45,
+    "lottery_factor_2": 120,
+    "archived_dependencies": 8,
+    "stale_dependencies": 34
+  }
+}
+```
+
 ---
 
 ## SBOMs
