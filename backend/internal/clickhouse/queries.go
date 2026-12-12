@@ -27,29 +27,29 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 	}
 
 	// Total Packages (sum of array lengths)
-	if err := c.Conn.QueryRow(ctx,
-		"SELECT sum(length(package_names)) FROM sbom_packages FINAL"+w, args...).Scan(&stats.TotalPackages); err != nil {
+	if err := c.Conn.QueryRow(ctx, `
+		SELECT sum(n) FROM (
+			SELECT argMax(length(package_names), ingested_at) AS n
+			FROM sbom_packages`+w+`
+			GROUP BY sbom_id
+		)`, args...).Scan(&stats.TotalPackages); err != nil {
 		return nil, fmt.Errorf("failed to query total packages: %w", err)
 	}
 
 	// Vulnerability counts by severity
-	if err := c.Conn.QueryRow(ctx, "SELECT count() FROM vulnerabilities FINAL"+w, args...).Scan(&stats.TotalVulnerabilities); err != nil {
-		return nil, fmt.Errorf("failed to query total vulnerabilities: %w", err)
-	}
-
 	rows, err := c.Conn.Query(ctx,
 		"SELECT severity, "+scopeExpr("dependency_depth")+" AS scope, count() FROM vulnerabilities FINAL"+w+" GROUP BY severity, scope", args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query severity breakdown: %w", err)
 	}
-	stats.ScopeBreakdown, err = scanSeverityScopes(rows, new(uint64), &stats.CriticalVulns, &stats.HighVulns, &stats.MediumVulns, &stats.LowVulns)
+	stats.ScopeBreakdown, err = scanSeverityScopes(rows, &stats.TotalVulnerabilities, &stats.CriticalVulns, &stats.HighVulns, &stats.MediumVulns, &stats.LowVulns)
 	if err != nil {
 		return nil, err
 	}
 
-	// License breakdown
+	// License breakdown and exempted packages
 	licRows, err := c.Conn.Query(ctx,
-		"SELECT category, sum(package_count) AS cnt FROM license_compliance FINAL"+w+" GROUP BY category", args...)
+		"SELECT category, sum(package_count) AS cnt, sum(length(exempted_packages)) AS exempted FROM license_compliance FINAL"+w+" GROUP BY category", args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query license breakdown: %w", err)
 	}
@@ -57,17 +57,15 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 
 	for licRows.Next() {
 		var category string
-		var cnt uint64
-		if err := licRows.Scan(&category, &cnt); err != nil {
+		var cnt, exempted uint64
+		if err := licRows.Scan(&category, &cnt, &exempted); err != nil {
 			return nil, fmt.Errorf("failed to scan license row: %w", err)
 		}
 		stats.LicenseBreakdown[category] = cnt
+		stats.ExemptedPackages += exempted
 	}
-
-	// Count exempted packages (packages covered by blanket or per-package exceptions).
-	if err := c.Conn.QueryRow(ctx,
-		"SELECT sum(length(exempted_packages)) FROM license_compliance FINAL"+w, args...).Scan(&stats.ExemptedPackages); err != nil {
-		return nil, fmt.Errorf("failed to count exempted packages: %w", err)
+	if err := licRows.Err(); err != nil {
+		return nil, fmt.Errorf("license breakdown rows: %w", err)
 	}
 
 	// Subtract exempted from copyleft so the dashboard shows the real violation count.
@@ -105,6 +103,11 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 	// than a JOIN key — and the argMax runs *after* it, so a product-wide and a
 	// component-scoped statement for the same finding compete on timestamp like
 	// any other pair.
+	sw := " WHERE "
+	if w != "" {
+		sw = w + " AND "
+	}
+	sw += "sbom_id IN (SELECT toUUIDOrZero(sbom_id) FROM vex_statements WHERE sbom_id != '')"
 	var suppressedByVEX uint64
 	if err := c.Conn.QueryRow(ctx, `
 		SELECT count()
@@ -115,7 +118,7 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 			FROM (
 				SELECT sbom_id, vuln_id, purl,
 					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
-				FROM vulnerabilities FINAL`+w+`
+				FROM vulnerabilities FINAL`+sw+`
 			) AS v
 			INNER JOIN (
 				SELECT sbom_id, vuln_id, product_purl, status, vex_timestamp
