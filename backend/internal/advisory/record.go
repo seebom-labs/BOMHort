@@ -137,6 +137,7 @@ func inRange(a osv.Affected, p purl) (affected, ok bool) {
 		}
 	}
 	evaluated := len(a.Versions) > 0
+	incomplete := false
 	for _, r := range a.Ranges {
 		var cmp compareFunc
 		switch strings.ToUpper(r.Type) {
@@ -146,16 +147,21 @@ func inRange(a osv.Affected, p purl) (affected, ok bool) {
 			cmp = comparatorFor(p.typ)
 		}
 		if cmp == nil || v == "" {
+			incomplete = true
 			continue
 		}
 		hit, rok := evalRange(r.Events, v, cmp)
 		if !rok {
+			incomplete = true
 			continue
 		}
 		evaluated = true
 		if hit {
 			return true, true
 		}
+	}
+	if incomplete {
+		return false, false
 	}
 	return false, evaluated
 }

@@ -813,3 +813,170 @@ func TestMatcher_CombineFiltersUnhandledOSVHits(t *testing.T) {
 		t.Fatalf("Match with feeds = %+v, want only filtered RHSA-2026:9999", got)
 	}
 }
+
+func TestInRangeIncompleteRanges(t *testing.T) {
+	mustPURL := func(raw string) purl {
+		p, ok := parsePURL(raw)
+		if !ok {
+			t.Fatalf("parsePURL(%q) failed", raw)
+		}
+		return p
+	}
+
+	gitRange := osv.Range{Type: "GIT", Events: []osv.Event{{Introduced: "abc"}, {Fixed: "def"}}}
+	unparsableSemver := osv.Range{Type: "SEMVER", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.2.3.4"}}}
+	validSemverMiss := osv.Range{Type: "SEMVER", Events: []osv.Event{{Introduced: "0"}, {Fixed: "1.5.0"}}}
+	validSemverHit := osv.Range{Type: "SEMVER", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.5.0"}}}
+
+	cases := []struct {
+		name     string
+		affected osv.Affected
+		purl     string
+		wantHit  bool
+		wantOK   bool
+	}{
+		{
+			name: "non-empty versions with unevaluable GIT range falls back",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+				Ranges:   []osv.Range{gitRange},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: false,
+			wantOK:  false,
+		},
+		{
+			name: "non-empty versions with unparsable range event falls back",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+				Ranges:   []osv.Range{unparsableSemver},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: false,
+			wantOK:  false,
+		},
+		{
+			name: "non-empty versions with empty package version falls back",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+				Ranges:   []osv.Range{validSemverMiss},
+			},
+			purl:    "pkg:npm/lodash",
+			wantHit: false,
+			wantOK:  false,
+		},
+		{
+			name: "non-empty versions with one valid miss and one GIT range falls back",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+				Ranges:   []osv.Range{validSemverMiss, gitRange},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: false,
+			wantOK:  false,
+		},
+		{
+			name: "empty versions with one valid miss and one GIT range falls back",
+			affected: osv.Affected{
+				Ranges: []osv.Range{validSemverMiss, gitRange},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: false,
+			wantOK:  false,
+		},
+		{
+			name: "non-empty versions with no ranges stays evaluated unaffected",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: false,
+			wantOK:  true,
+		},
+		{
+			name: "non-empty versions with only evaluable non-matching ranges stays evaluated unaffected",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+				Ranges:   []osv.Range{validSemverMiss},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: false,
+			wantOK:  true,
+		},
+		{
+			name: "explicit version match still reports affected despite GIT range",
+			affected: osv.Affected{
+				Versions: []string{"2.0.0"},
+				Ranges:   []osv.Range{gitRange},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: true,
+			wantOK:  true,
+		},
+		{
+			name: "evaluable range hit still reports affected despite preceding GIT range",
+			affected: osv.Affected{
+				Versions: []string{"1.0.0"},
+				Ranges:   []osv.Range{gitRange, validSemverHit},
+			},
+			purl:    "pkg:npm/lodash@2.0.0",
+			wantHit: true,
+			wantOK:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			hit, ok := inRange(tc.affected, mustPURL(tc.purl))
+			if hit != tc.wantHit || ok != tc.wantOK {
+				t.Errorf("inRange() = (%v, %v), want (%v, %v)", hit, ok, tc.wantHit, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestMatchPreservesOSVOnIncompleteRange(t *testing.T) {
+	purl := "pkg:apk/wolfi/openssl@3.1.4-r2"
+	hit := upstreamHit("GHSA-up", "CVE-2026-0001")
+
+	// Authoritative feed has non-matching Versions and a GIT range that cannot
+	// be evaluated locally: Matcher must fall back to osv.dev instead of
+	// treating the package as fixed.
+	incompleteRec := osv.VulnEntry{
+		ID:      "CGA-incomplete",
+		Related: []string{"CVE-2026-0001"},
+		Affected: []osv.Affected{{
+			Package:  osv.AffectedPackage{Ecosystem: "Wolfi", Name: "openssl", PURL: "pkg:apk/wolfi/openssl"},
+			Versions: []string{"3.1.4-r1"},
+			Ranges:   []osv.Range{{Type: "GIT", Events: []osv.Event{{Introduced: "0"}, {Fixed: "deadbeef"}}}},
+		}},
+	}
+	got, err := NewMatcher([]Source{wolfi}, &memStore{recs: []StoredRecord{{Source: "wolfi", Record: incompleteRec}}}).
+		Match(context.Background(), []string{purl}, map[string][]osv.VulnEntry{purl: {hit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Source != OSVSource || got[0].Entry.ID != "GHSA-up" {
+		t.Fatalf("incomplete range suppressed osv.dev hit: %+v", got)
+	}
+
+	// Pin the opposite direction: when Versions is non-matching and all ranges
+	// evaluate cleanly without hitting, the authoritative feed closes the hit.
+	completeRec := osv.VulnEntry{
+		ID:      "CGA-complete",
+		Related: []string{"CVE-2026-0001"},
+		Affected: []osv.Affected{{
+			Package:  osv.AffectedPackage{Ecosystem: "Wolfi", Name: "openssl", PURL: "pkg:apk/wolfi/openssl"},
+			Versions: []string{"3.1.4-r1"},
+			Ranges:   []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.1.4-r2"}}}},
+		}},
+	}
+	got, err = NewMatcher([]Source{wolfi}, &memStore{recs: []StoredRecord{{Source: "wolfi", Record: completeRec}}}).
+		Match(context.Background(), []string{purl}, map[string][]osv.VulnEntry{purl: {hit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("complete non-matching range did not close osv.dev hit: %+v", got)
+	}
+}
