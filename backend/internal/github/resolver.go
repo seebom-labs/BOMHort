@@ -103,8 +103,9 @@ type Resolver struct {
 	metadataCache sync.Map // map[string]*RepoMetadata
 	limiter       *tokenBucket
 
-	mu               sync.Mutex
-	rateLimitedUntil time.Time
+	mu                   sync.Mutex
+	rateLimitedUntil     time.Time
+	unauthorizedWarnOnce sync.Once
 }
 
 // NewResolver creates a new GitHub license resolver.
@@ -333,6 +334,11 @@ func (r *Resolver) doGitHubGet(ctx context.Context, url string) (*http.Response,
 		_ = resp.Body.Close()
 		r.noteRateLimit(resp)
 		return nil, ErrRateLimited
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		r.unauthorizedWarnOnce.Do(func() {
+			log.Printf("  WARNING: GitHub API returned 401 Unauthorized; check GITHUB_TOKEN")
+		})
 	}
 	return resp, nil
 }
