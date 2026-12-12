@@ -203,3 +203,87 @@ func TestCloneImageSBOM_TwoWorkloadsSharingImage(t *testing.T) {
 		t.Errorf("workload 2 mismatch: %+v", owner2)
 	}
 }
+
+func TestCloneSBOMByContentHashWithoutImageDigest(t *testing.T) {
+	c := testClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	hash := strings.Repeat("b", 64)
+	sourceID := uuid.New()
+	identity, err := json.Marshal([]string{hash, "", "target-cluster", "team", "worker", "ci", "", "", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetID := uuid.NewSHA1(uuid.NameSpaceURL, identity)
+	for _, table := range []string{"sbom_packages", "vulnerabilities", "license_compliance", "document_store", "vex_statements", "sboms"} {
+		table := table
+		t.Cleanup(func() {
+			if err := c.Conn.Exec(context.Background(), "ALTER TABLE "+table+" DELETE WHERE sbom_id IN (?, ?) SETTINGS mutations_sync = 1", sourceID, targetID); err != nil {
+				t.Errorf("cleanup %s: %v", table, err)
+			}
+		})
+	}
+
+	now := time.Now()
+	source := models.SBOM{
+		IngestedAt: now, SBOMID: sourceID, SourceFile: "host-scan.json",
+		SPDXVersion: "SPDX-2.3", DocumentName: "host-test", SHA256Hash: hash,
+		CreationDate: now, CreatorTools: []string{}, Tags: []string{}, QualityFlags: []string{},
+		Cluster: "source-cluster", Namespace: "team", Project: "web",
+	}
+	if err := c.InsertSBOM(ctx, &source); err != nil {
+		t.Fatal(err)
+	}
+	packages := models.SBOMPackages{
+		IngestedAt: now, SBOMID: sourceID, SourceFile: source.SourceFile,
+		PackageSPDXIDs: []string{"SPDXRef-Root"}, PackageNames: []string{"root"},
+		PackageVersions: []string{"1"}, PackagePURLs: []string{"pkg:generic/root@1"},
+		PackageLicenses: []string{"MIT"}, PackageLicenseSources: []string{"declared"},
+		PackageDepths: []uint16{0}, Cluster: source.Cluster, Namespace: source.Namespace, Project: source.Project,
+	}
+	if err := c.InsertSBOMPackages(ctx, &packages); err != nil {
+		t.Fatal(err)
+	}
+	pendingID := uuid.New()
+	if err := c.EnqueueJobs(ctx, []models.IngestionJob{{
+		CreatedAt: now, JobID: pendingID, SourceFile: "pending.json", SHA256Hash: hash,
+		Cluster: "source-cluster", Namespace: "team", Project: "web",
+	}}); err != nil {
+		t.Fatalf("EnqueueJobs: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := c.Conn.Exec(context.Background(), "ALTER TABLE ingestion_queue DELETE WHERE job_id = ? SETTINGS mutations_sync = 1", pendingID); err != nil {
+			t.Errorf("cleanup pending job: %v", err)
+		}
+	})
+
+	owner, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "")
+	if err != nil || owner == nil || owner.SBOMID != sourceID {
+		t.Fatalf("FindSBOMByHashOwner = %+v, err %v; want source %s", owner, err, sourceID)
+	}
+	wrongOrigin, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "ci")
+	if err != nil || wrongOrigin != nil {
+		t.Fatalf("FindSBOMByHashOwner with other origin = %+v, err %v; want nil", wrongOrigin, err)
+	}
+	pending, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "")
+	if err != nil || pending == nil || pending.JobID != pendingID {
+		t.Fatalf("FindPendingSBOMJob = %+v, err %v; want job %s", pending, err, pendingID)
+	}
+	pendingOtherOrigin, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "ci")
+	if err != nil || pendingOtherOrigin != nil {
+		t.Fatalf("FindPendingSBOMJob with other origin = %+v, err %v; want nil", pendingOtherOrigin, err)
+	}
+
+	clonedID, err := c.CloneImageSBOM(ctx, *owner, "", "", "", "", "target-cluster", "team", "worker", "", "ci", "", []string{"fleet"}, "", "", "")
+	if err != nil {
+		t.Fatalf("CloneImageSBOM: %v", err)
+	}
+	if clonedID != targetID.String() {
+		t.Fatalf("clone ID = %s, want deterministic %s", clonedID, targetID)
+	}
+	clonedOwner, err := c.FindSBOMByHashOwner(ctx, hash, "target-cluster", "team", "worker", "ci")
+	if err != nil || clonedOwner == nil || clonedOwner.SBOMID != targetID {
+		t.Fatalf("cloned owner = %+v, err %v; want target %s", clonedOwner, err, targetID)
+	}
+}
