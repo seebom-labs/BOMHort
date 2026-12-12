@@ -2085,6 +2085,9 @@ func resolveUploadStorage(cfg *config.Config, s3Available bool) (pushBucket conf
 	return pushBucket, useS3Push, localWritable
 }
 
+// localHashLock serialises content-hash dedup when no Lease-backed lock exists.
+var localHashLock = claimlock.LocalKeyed()
+
 // uploadDeps bundles uploadHandler's runtime dependencies and the storage-
 // routing decision resolved once at startup (see resolveUploadStorage),
 // instead of six positional constructor
@@ -2759,16 +2762,29 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			writeJSON(w, http.StatusAccepted, respMap)
 		}
 
-		if !cfg.DedupByImageDigest || len(r.URL.Query()["image"]) == 0 {
-			process(w, r)
-			return
+		imagePath := cfg.DedupByImageDigest && len(r.URL.Query()["image"]) > 0
+		lock, lockKey := deps.imageDedupLock, imageDigest
+		if !imagePath {
+			if fileType == models.JobTypeVEX {
+				process(w, r)
+				return
+			}
+			// Serialise the ownership-aware hash dedup so concurrent identical
+			// uploads cannot both enqueue a job.
+			// shortcut: without DEDUP_BY_IMAGE_DIGEST this lock is per process, so
+			// replicas can still race (the worker drops the duplicate); enable it
+			// to get the cluster-wide Lease.
+			lockKey = "sha256:" + hash
+			if lock == nil {
+				lock = localHashLock
+			}
 		}
-		if deps.imageDedupLock == nil {
+		if lock == nil {
 			writeError(w, http.StatusServiceUnavailable, "Image deduplication lock is unavailable")
 			return
 		}
 		recorder := httptest.NewRecorder()
-		lockErr := deps.imageDedupLock.WithKey(r.Context(), imageDigest, func(ctx context.Context) error {
+		lockErr := lock.WithKey(r.Context(), lockKey, func(ctx context.Context) error {
 			process(recorder, r.WithContext(ctx))
 			return nil
 		})
