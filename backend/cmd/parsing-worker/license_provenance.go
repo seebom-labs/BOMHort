@@ -82,8 +82,9 @@ var coveredPURLTypes = map[string]bool{
 
 // explainUnresolved records, for every package whose license is still
 // unknown, why: first-party code, no purl, an ecosystem no resolver covers,
-// or what the last resolver that covers it found out (not published, no
-// license declared upstream). Anything else is "unresolved".
+// or what the most authoritative resolver that covers it found out (not
+// published, no license declared upstream, not harvested; see reasonRank).
+// Anything else is "unresolved".
 func explainUnresolved(resolvers []registryResolver, purls, licenses, sources []string, roots []uint32) {
 	firstParty := make(map[int]bool, len(roots))
 	for _, r := range roots {
@@ -111,14 +112,20 @@ func unresolvedReason(resolvers []registryResolver, purl string, isRoot bool) st
 	if !coveredPURLTypes[purlType(purl)] {
 		return license.ReasonUnsupported
 	}
-	reason := ""
+	reason, rank := "", 0
 	for _, rr := range resolvers {
 		ex, ok := rr.resolver.(explainer)
 		if !ok {
 			continue
 		}
-		if handled, r, _ := ex.Explain(purl); handled && r != "" {
-			reason = r // later resolvers are more specific to the ecosystem
+		handled, r, _ := ex.Explain(purl)
+		if !handled || r == "" {
+			continue
+		}
+		// Among equally authoritative resolvers the later one is more
+		// specific to the ecosystem.
+		if reason == "" || rr.reasonRank() <= rank {
+			reason, rank = r, rr.reasonRank()
 		}
 	}
 	if reason == "" {

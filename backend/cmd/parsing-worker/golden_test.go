@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/seebom-labs/bomhort/backend/internal/clearlydefined"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/sbom"
 )
@@ -21,11 +22,15 @@ type outcome struct {
 // Explain contract (why a purl stayed unresolved, whether "latest" was used).
 type fakeRegistry struct {
 	prefixes []string
+	covers   func(purl string) bool // replaces prefixes when set
 	known    map[string]outcome
 	onLookup func()
 }
 
 func (f *fakeRegistry) handles(purl string) bool {
+	if f.covers != nil {
+		return f.covers(purl)
+	}
 	for _, p := range f.prefixes {
 		if strings.HasPrefix(purl, p) {
 			return true
@@ -54,6 +59,14 @@ func (f *fakeRegistry) Explain(purl string) (bool, string, bool) {
 
 func (f *fakeRegistry) PreloadCache(map[string]string)  {}
 func (f *fakeRegistry) CacheEntries() map[string]string { return nil }
+
+// coveredByClearlyDefined is the coverage of the real ClearlyDefined
+// resolver: every purl it can map to a coordinate, i.e. every versioned npm,
+// PyPI, Maven, NuGet, Cargo, Gem, Composer and GitHub-hosted Go purl.
+func coveredByClearlyDefined(purl string) bool {
+	_, ok := clearlydefined.CoordinateFromPURL(purl)
+	return ok
+}
 
 // TestLicensePipelineGolden runs a synthetic SBOM that contains every edge
 // case the license pipeline has a rule for through the real parser, the real
@@ -105,8 +118,13 @@ func TestLicensePipelineGolden(t *testing.T) {
 			"pkg:pypi/typing-extensions@4.0.0": {license: "PSF-2.0"},
 			"pkg:pypi/legacy-tool@0.1":         {reason: license.ReasonNoLicenseUpstream},
 		}}},
-		{"clearlydefined", &fakeRegistry{prefixes: []string{"pkg:npm/clearlydefined-pkg"}, known: map[string]outcome{
+		// ClearlyDefined answers for every versioned purl, like the real
+		// resolver, including packages it never harvested (a definition
+		// without a license), so it explains packages a registry already did.
+		{"clearlydefined", &fakeRegistry{covers: coveredByClearlyDefined, known: map[string]outcome{
 			"pkg:npm/clearlydefined-pkg@1.0.0": {license: "MIT"},
+			"pkg:npm/internal-ui@1.0.0":        {reason: license.ReasonNoLicenseUpstream},
+			"pkg:pypi/legacy-tool@0.1":         {reason: license.ReasonNotHarvested},
 		}}},
 	}
 

@@ -53,6 +53,34 @@ type registryResolver struct {
 	resolver licenseResolver
 }
 
+// Several resolvers can explain the same unresolved purl (npm, deps.dev and
+// ClearlyDefined all cover npm), and they can disagree. The reason recorded
+// comes from the most authoritative one, whatever its place in the chain:
+const (
+	// reasonFromRegistry: the ecosystem's own registry knows whether a
+	// package is published and what its author declared.
+	reasonFromRegistry = iota
+	// reasonFromMirror: deps.dev indexes several registries and can miss
+	// what the registry itself has.
+	reasonFromMirror
+	// reasonFromAggregator: ClearlyDefined has a definition for every
+	// versioned purl, including packages it never harvested and private ones
+	// no registry published, so its reason only counts when nobody else has one.
+	reasonFromAggregator
+)
+
+// reasonRank returns rr's place in the reason authority order above.
+func (rr registryResolver) reasonRank() int {
+	switch rr.name {
+	case "depsdev":
+		return reasonFromMirror
+	case license.SourceClearlyDefined:
+		return reasonFromAggregator
+	default:
+		return reasonFromRegistry
+	}
+}
+
 // newRegistryResolvers builds the enabled registry resolvers and preloads their
 // caches from ClickHouse. ghResolver may be nil; when present, the NuGet
 // resolver uses it to derive licenses of legacy packages from their GitHub repo.
@@ -116,7 +144,7 @@ func buildRegistryResolvers(cfg *config.Config, ghResolver *gh.Resolver) []regis
 	if !cfg.SkipClearlyDefinedResolve {
 		cd := clearlydefined.NewResolver()
 		cd.SetPrivatePrefixes(cfg.PrivatePackagePrefixes)
-		out = append(out, registryResolver{name: "clearlydefined", resolver: cd})
+		out = append(out, registryResolver{name: license.SourceClearlyDefined, resolver: cd})
 		log.Println("ClearlyDefined license resolver enabled (api.clearlydefined.io)")
 	} else {
 		log.Println("ClearlyDefined license resolver disabled (SKIP_CLEARLYDEFINED_RESOLVE=true)")
