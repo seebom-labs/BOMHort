@@ -3,8 +3,10 @@ package osv
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -510,5 +512,191 @@ func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
 	}
 	if q := captured.Queries[3]; q.Package.PURL != "pkg:npm/lodash@4.17.21" || q.Package.Ecosystem != "" {
 		t.Errorf("NPM query = %+v, want raw PURL", q)
+	}
+}
+
+// page is one fake OSV answer: the package a page token belongs to, the ids
+// on that page and the token for the next one.
+type page struct {
+	purl string
+	ids  []string
+	next string
+}
+
+// pagingServer answers first queries from first[purl] and paged queries from
+// pages[token], and fails the test when a token is not sent with the same
+// query its purl translates to. It counts requests in *calls.
+func pagingServer(t *testing.T, first map[string]page, pages map[string]page, calls *int) *Client {
+	t.Helper()
+	firstByQuery := map[BatchQuery]page{}
+	for purl, p := range first {
+		firstByQuery[PURLToQuery(purl)] = p
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*calls++
+		var req BatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		var resp BatchResponse
+		for _, q := range req.Queries {
+			token := q.PageToken
+			q.PageToken = ""
+			p := firstByQuery[q]
+			if token != "" {
+				var ok bool
+				if p, ok = pages[token]; !ok || PURLToQuery(p.purl) != q {
+					t.Errorf("token %q sent with %+v", token, q)
+				}
+			}
+			qr := QueryResult{NextPageToken: p.next}
+			for _, id := range p.ids {
+				qr.Vulns = append(qr.Vulns, VulnEntry{ID: id})
+			}
+			resp.Results = append(resp.Results, qr)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(server.Close)
+	return &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+}
+
+func ids(r QueryResult) []string {
+	var out []string
+	for _, v := range r.Vulns {
+		out = append(out, v.ID)
+	}
+	return out
+}
+
+func TestQueryBatch_FollowsNextPageToken(t *testing.T) {
+	// OSV caps each query at 1000 vulns and returns next_page_token for the
+	// rest. Two queries are cut short, at different positions and for a
+	// different number of pages; each page must be sent with its own
+	// package and land on its own query, in order.
+	const kernel, thunderbird = "pkg:rpm/redhat/kernel@4.18.0-80.el8", "pkg:deb/ubuntu/thunderbird@91.8.0"
+	first := map[string]page{
+		kernel:               {ids: []string{"K1"}, next: "k2"},
+		"pkg:npm/test@1.0.0": {ids: []string{"B"}},
+		thunderbird:          {ids: []string{"T1"}, next: "t2"},
+	}
+	pages := map[string]page{
+		"k2": {purl: kernel, ids: []string{"K2"}},
+		"t2": {purl: thunderbird, ids: []string{"T2"}, next: "t3"},
+		"t3": {purl: thunderbird, ids: []string{"T3"}},
+	}
+	var calls int
+	client := pagingServer(t, first, pages, &calls)
+
+	resp, err := client.QueryBatch(context.Background(), []string{kernel, "", "pkg:npm/test@1.0.0", thunderbird})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if calls != 3 {
+		t.Errorf("expected 3 requests, got %d", calls)
+	}
+	want := [][]string{{"K1", "K2"}, nil, {"B"}, {"T1", "T2", "T3"}}
+	for i, w := range want {
+		if got := ids(resp.Results[i]); !slices.Equal(got, w) {
+			t.Errorf("result %d: got %v, want %v", i, got, w)
+		}
+	}
+}
+
+func TestQueryBatch_FailedPageKeepsBatch(t *testing.T) {
+	// A page request that fails must not throw away the batch: every query
+	// keeps what its first page returned.
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls > 1 {
+			http.Error(w, "upstream", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results": [
+			{"vulns": [{"id": "A"}], "next_page_token": "t1"},
+			{"vulns": [{"id": "B"}]}
+		]}`))
+	}))
+	defer server.Close()
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	resp, err := client.QueryBatch(context.Background(), []string{"pkg:deb/debian/linux@4.19.67-2", "pkg:npm/test@1.0.0"})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if got := ids(resp.Results[0]); !slices.Equal(got, []string{"A"}) {
+		t.Errorf("paged query: got %v, want [A]", got)
+	}
+	if got := ids(resp.Results[1]); !slices.Equal(got, []string{"B"}) {
+		t.Errorf("unpaged query: got %v, want [B]", got)
+	}
+}
+
+func TestQueryBatch_StopsAtMaxVulnsPerQuery(t *testing.T) {
+	// A kernel-class package has tens of thousands of records. Paging stops
+	// once a query holds maxVulnsPerQuery, and the overflow is cut off.
+	const linux = "pkg:deb/ubuntu/linux@5.15.0-25.25"
+	block := func(prefix string) []string {
+		out := make([]string, 1000)
+		for i := range out {
+			out[i] = fmt.Sprintf("%s-%d", prefix, i)
+		}
+		return out
+	}
+	first := map[string]page{linux: {ids: block("p1"), next: "p2"}}
+	pages := map[string]page{
+		"p2": {purl: linux, ids: block("p2"), next: "p3"},
+		"p3": {purl: linux, ids: block("p3"), next: "p4"},
+	}
+	var calls int
+	client := pagingServer(t, first, pages, &calls)
+
+	resp, err := client.QueryBatch(context.Background(), []string{linux})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if want := 1 + (maxVulnsPerQuery-1)/1000; calls != want {
+		t.Errorf("expected %d requests, got %d", want, calls)
+	}
+	if got := len(resp.Results[0].Vulns); got != maxVulnsPerQuery {
+		t.Errorf("kept %d records, want %d", got, maxVulnsPerQuery)
+	}
+	if resp.Results[0].NextPageToken != "" {
+		t.Errorf("next page token left set: %q", resp.Results[0].NextPageToken)
+	}
+}
+
+func TestQueryBatch_StopsAfterMaxPages(t *testing.T) {
+	// A server that keeps returning tokens, even with empty pages, is cut
+	// off after maxPages extra requests.
+	const pkg = "pkg:npm/test@1.0.0"
+	first := map[string]page{pkg: {ids: []string{"A"}, next: "again"}}
+	pages := map[string]page{"again": {purl: pkg, next: "again"}}
+	var calls int
+	client := pagingServer(t, first, pages, &calls)
+
+	resp, err := client.QueryBatch(context.Background(), []string{pkg})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if calls != 1+maxPages {
+		t.Errorf("expected %d requests, got %d", 1+maxPages, calls)
+	}
+	if got := ids(resp.Results[0]); !slices.Equal(got, []string{"A"}) {
+		t.Errorf("got %v, want [A]", got)
 	}
 }

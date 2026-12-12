@@ -26,6 +26,15 @@ const (
 	maxRetries = 5
 	// baseBackoff is the initial backoff duration.
 	baseBackoff = 500 * time.Millisecond
+	// maxVulnsPerQuery bounds how many records QueryBatch keeps for one
+	// package. Every kept id is hydrated and held in memory, and kernel
+	// packages have tens of thousands (pkg:deb/ubuntu/linux@5.15.0-25.25:
+	// 12,379 records, about 324 KB each), enough to OOM the worker. OSV
+	// pages hold 1000 ids, so this follows at most one extra page.
+	maxVulnsPerQuery = 2000
+	// maxPages bounds how many next_page_token rounds QueryBatch follows,
+	// so a server that keeps returning tokens cannot loop it forever.
+	maxPages = 10
 )
 
 // rateLimiter is a simple token-bucket limiter shared across all workers
@@ -116,8 +125,18 @@ func NewClient() *Client {
 
 // BatchQuery represents a single query in a batch request.
 type BatchQuery struct {
-	Package PackageQuery `json:"package"`
-	Version string       `json:"version,omitempty"`
+	Package   PackageQuery `json:"package"`
+	Version   string       `json:"version,omitempty"`
+	PageToken string       `json:"page_token,omitempty"`
+}
+
+// label names the query in logs: its PURL, or ecosystem/name@version when
+// PURLToQuery translated it.
+func (q BatchQuery) label() string {
+	if q.Package.PURL != "" {
+		return q.Package.PURL
+	}
+	return q.Package.Ecosystem + "/" + q.Package.Name + "@" + q.Version
 }
 
 // PackageQuery identifies a package by PURL or by ecosystem and name.
@@ -140,6 +159,9 @@ type BatchResponse struct {
 // QueryResult contains the vulnerabilities for a single query.
 type QueryResult struct {
 	Vulns []VulnEntry `json:"vulns"`
+	// NextPageToken is set when OSV capped this query's results (at 1000);
+	// QueryBatch follows it, so callers see the full list.
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
 
 // VulnEntry represents a single vulnerability from OSV.
@@ -322,6 +344,96 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 		return &BatchResponse{Results: make([]QueryResult, len(purls))}, nil
 	}
 
+	batchResp, err := c.postBatch(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
+	c.followPages(ctx, queries, batchResp.Results)
+
+	if len(nonEmptyIndices) == len(purls) {
+		return batchResp, nil
+	}
+
+	// Map query results back to original positional indices so that
+	// the returned Results slice maintains 1:1 positional alignment with purls.
+	results := make([]QueryResult, len(purls))
+	for i, qr := range batchResp.Results {
+		if i < len(nonEmptyIndices) {
+			results[nonEmptyIndices[i]] = qr
+		}
+	}
+	return &BatchResponse{Results: results}, nil
+}
+
+// followPages re-queries every result that came back with a next_page_token
+// and appends the extra vulns to it, until no token is left or the result
+// holds maxVulnsPerQuery records. OSV returns at most 1000 vulns per query,
+// so kernel packages and the like need this. It never fails: a page that
+// cannot be fetched leaves the results as they are, so the rest of the batch
+// is still used.
+func (c *Client) followPages(ctx context.Context, queries []BatchQuery, results []QueryResult) {
+	pages := map[int]int{} // query index -> pages fetched after the first
+	defer func() {
+		for i, n := range pages {
+			log.Printf("  OSV: paged %s: %d extra page(s), %d records kept", queries[i].label(), n, len(results[i].Vulns))
+		}
+	}()
+
+	for page := 1; ; page++ {
+		var next []BatchQuery
+		var idx []int
+		for i := range results {
+			if i < len(queries) && results[i].NextPageToken != "" {
+				q := queries[i] // keep Version for ecosystem/name queries
+				q.PageToken = results[i].NextPageToken
+				next = append(next, q)
+				idx = append(idx, i)
+			}
+		}
+		if len(next) == 0 {
+			return
+		}
+		if page > maxPages {
+			for _, i := range idx {
+				results[i].NextPageToken = ""
+				log.Printf("  WARNING: OSV: %s still had a next page after %d pages, kept %d records", queries[i].label(), maxPages, len(results[i].Vulns))
+			}
+			return
+		}
+
+		resp, err := c.postBatch(ctx, next)
+		if err != nil {
+			for _, i := range idx {
+				results[i].NextPageToken = ""
+				log.Printf("  WARNING: OSV: next page for %s failed, kept %d records: %v", queries[i].label(), len(results[i].Vulns), err)
+			}
+			return
+		}
+		for j, i := range idx {
+			pages[i]++
+			results[i].NextPageToken = ""
+			if j >= len(resp.Results) {
+				continue
+			}
+			r := &results[i]
+			r.Vulns = append(r.Vulns, resp.Results[j].Vulns...)
+			r.NextPageToken = resp.Results[j].NextPageToken
+			if len(r.Vulns) < maxVulnsPerQuery || (len(r.Vulns) == maxVulnsPerQuery && r.NextPageToken == "") {
+				continue
+			}
+			left := fmt.Sprintf("%d records", len(r.Vulns)-maxVulnsPerQuery)
+			if r.NextPageToken != "" {
+				left += " and every page after them"
+			}
+			log.Printf("  WARNING: OSV: %s has more than %d records, kept the first %d, left out %s", queries[i].label(), maxVulnsPerQuery, maxVulnsPerQuery, left)
+			r.Vulns = r.Vulns[:maxVulnsPerQuery]
+			r.NextPageToken = ""
+		}
+	}
+}
+
+// postBatch sends one /v1/querybatch request, with rate limiting and retries.
+func (c *Client) postBatch(ctx context.Context, queries []BatchQuery) (*BatchResponse, error) {
 	req := BatchRequest{Queries: queries}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -373,20 +485,7 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 				return nil, fmt.Errorf("failed to decode OSV response: %w", decErr)
 			}
 			resp.Body.Close()
-
-			if len(nonEmptyIndices) == len(purls) {
-				return &batchResp, nil
-			}
-
-			// Map query results back to original positional indices so that
-			// the returned Results slice maintains 1:1 positional alignment with purls.
-			results := make([]QueryResult, len(purls))
-			for i, qr := range batchResp.Results {
-				if i < len(nonEmptyIndices) {
-					results[nonEmptyIndices[i]] = qr
-				}
-			}
-			return &BatchResponse{Results: results}, nil
+			return &batchResp, nil
 		}
 
 		respBody, _ := io.ReadAll(resp.Body)
