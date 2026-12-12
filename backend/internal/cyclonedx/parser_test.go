@@ -574,3 +574,26 @@ func TestExtractTools(t *testing.T) {
 		t.Errorf("expected nil for non-CycloneDX input, got %v", nonCDX)
 	}
 }
+
+// syft writes "sha256:<hex>" as the license name of a license file it could
+// not identify (#759). The hash names a file, not a license.
+func TestExtractLicense_LicenseFileHash(t *testing.T) {
+	const hash = "sha256:fd7e4aae7e7b05f217bcf2d02322825c360e66c52c4c2f1b28d784d6297a1c23"
+	tests := []struct {
+		name string
+		lics []CDXLicense
+		want string
+	}{
+		{"hash only", []CDXLicense{{License: &CDXLicenseID{Name: hash}}}, "NOASSERTION"},
+		{"hash next to a license", []CDXLicense{{License: &CDXLicenseID{Name: hash}}, {License: &CDXLicenseID{ID: "GPL-2.0-only"}}}, "GPL-2.0-only"},
+		{"uppercase hex", []CDXLicense{{License: &CDXLicenseID{Name: "sha256:FD7E4AAE7E7B05F217BCF2D02322825C360E66C52C4C2F1B28D784D6297A1C23"}}}, "NOASSERTION"},
+		{"not a full hash", []CDXLicense{{License: &CDXLicenseID{Name: "sha256:abc"}}}, "sha256:abc"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := extractLicense(tt.lics); got != tt.want {
+				t.Errorf("extractLicense() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

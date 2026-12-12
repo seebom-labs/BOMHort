@@ -616,8 +616,8 @@ func extractLicense(lics []CDXLicense) string {
 		} else if l.License != nil {
 			if l.License.ID != "" {
 				lic = strings.TrimSpace(l.License.ID)
-			} else if l.License.Name != "" {
-				lic = strings.TrimSpace(l.License.Name)
+			} else if name := strings.TrimSpace(l.License.Name); name != "" && !isLicenseFileHash(name) {
+				lic = name
 			}
 		}
 		if lic != "" {
@@ -636,6 +636,23 @@ func extractLicense(lics []CDXLicense) string {
 		parts[i] = license.ParenthesizeCompound(p)
 	}
 	return strings.Join(parts, " AND ")
+}
+
+// isLicenseFileHash reports whether name is "sha256:<64 hex digits>". syft
+// writes that as the license name of a license file it could not identify
+// (#759). The hash names a file, not a license, so it is not a declared
+// license.
+func isLicenseFileHash(name string) bool {
+	hex, ok := strings.CutPrefix(name, "sha256:")
+	if !ok || len(hex) != 64 {
+		return false
+	}
+	for _, r := range hex {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return false
+		}
+	}
+	return true
 }
 
 // extractSourceRepo derives (source_repo, source_ref) for #332 from the BOM's
