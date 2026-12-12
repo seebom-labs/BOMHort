@@ -745,6 +745,15 @@ cveRefresher:
       nuclei: ""
       metasploit: ""
       exploitdb: ""
+  # CISA Known Exploited Vulnerabilities (KEV) catalogue (#410). The feed is a
+  # single JSON file (~2 MB) downloaded on every run and skipped when
+  # catalogVersion and dateReleased are unchanged.
+  kev:
+    enabled: true
+    # Override the feed URL for internal https:// mirrors or file:// paths on
+    # a mounted volume in air-gapped installs. Empty = CISA's official
+    # cisagov/kev-data GitHub mirror (develop branch).
+    feedUrl: ""
   resources:
     requests:
       cpu: 100m

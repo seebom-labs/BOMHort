@@ -44,6 +44,7 @@ import {
   OriginItem,
   SbomListOptions,
   ClusterSbomOptions,
+  KEVStatusResponse,
 } from './api.models';
 
 /** Base URL of the REST API; the app uses the nginx proxy at `/api/v1`, embedded elements point it elsewhere. */
@@ -664,5 +665,9 @@ export class ApiService {
     }
     return this.http.get<PaginatedResponse<SBOMListItem>>(
       `${this.baseUrl}/namespaces/${encodeURIComponent(namespace)}/sboms`, { params });
+  }
+
+  getKevStatus(): Observable<KEVStatusResponse> {
+    return this.http.get<KEVStatusResponse>(`${this.baseUrl}/kev/status`);
   }
 }

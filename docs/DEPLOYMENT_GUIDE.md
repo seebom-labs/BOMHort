@@ -739,6 +739,19 @@ For air-gapped installs, mirror the three files and point `urls` at an internal 
 
 The data lives in `exploit_refs` (migration `033`). Findings are matched against it at query time, by `vuln_id` or any alias, so nothing has to be re-scanned when a new exploit appears.
 
+### CISA KEV Catalogue
+
+The `cve-refresher` CronJob also downloads the CISA Known Exploited Vulnerabilities (KEV) catalogue JSON (~2 MB, defaulting to CISA's official `cisagov/kev-data` GitHub mirror) on each run and stores it in `kev_catalog` with sync outcomes recorded in `kev_sync_status` (migration `043`). When both `catalogVersion` and `dateReleased` match the latest stored snapshot, the insert is skipped.
+
+```yaml
+cveRefresher:
+  kev:
+    enabled: true    # false: skip the KEV sync (SKIP_KEV=true)
+    feedUrl: ""      # empty = upstream CISA JSON feed
+```
+
+For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL or a `file:///path` on a mounted volume. Plain `http://` URLs and redirects away from `https://` are refused. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
+
 ## 8. Verifying the Deployment
 
 ```bash

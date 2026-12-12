@@ -23,6 +23,7 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
 import { VulnAliasesComponent } from '../../shared/vuln-aliases/vuln-aliases.component';
 import { AdvisoryBadgeComponent } from '../../shared/advisory-badge/advisory-badge.component';
 import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.component';
+import { KevBadgeComponent } from '../../shared/kev-badge/kev-badge.component';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
 
@@ -31,7 +32,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex' | 'crypto';
 @Component({
   selector: 'app-sbom-detail',
   standalone: true,
-  imports: [CommonModule, ScrollingModule, RouterModule, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, DocumentCryptoComponent],
+  imports: [CommonModule, ScrollingModule, RouterModule, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, DocumentCryptoComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sbom-detail" *ngIf="detail">
@@ -132,6 +133,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex' | 'crypto';
                 </a>
                 <app-vuln-aliases [vuln]="vuln"></app-vuln-aliases>
               <app-advisory-badge [vuln]="vuln"></app-advisory-badge>
+              <app-kev-badge [vuln]="vuln"></app-kev-badge>
               <app-exploit-badge [vuln]="vuln"></app-exploit-badge>
               </span>
               <span class="summary">{{ vuln.summary }}</span>

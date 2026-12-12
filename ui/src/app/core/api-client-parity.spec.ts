@@ -63,6 +63,7 @@ const calls: Record<string, unknown[]> = {
   getNamespaceSboms: ['payments', 'prod-eu', 2, 50],
   uploadEvidence: ['id-1', '{"config":{}}', 'ref-1'],
   getImage: ['sha256:abc'],
+  getKevStatus: [],
 };
 
 describe('ApiService ↔ @bomhort/api-client parity', () => {

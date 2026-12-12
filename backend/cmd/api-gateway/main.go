@@ -929,6 +929,9 @@ func main() {
 	// ── Remediation SLA Policy (read-only, #411) ──────────────────────
 	mux.HandleFunc("GET /api/v1/remediation-policy", remediationPolicyHandler())
 
+	// ── CISA KEV Sync Status (#410) ────────────────────────────────────
+	mux.HandleFunc("GET /api/v1/kev/status", kevStatusHandler(!cfg.SkipKEV, chClient))
+
 	// ── Archived GitHub Packages ───────────────────────────────────────
 	mux.HandleFunc("GET /api/v1/packages/archived", archivedPackagesHandler(chClient.QueryArchivedPackages))
 	mux.HandleFunc("GET /api/v1/packages/archived/repos", func(w http.ResponseWriter, r *http.Request) {

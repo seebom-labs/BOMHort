@@ -55,6 +55,8 @@ type DashboardStats struct {
 	AverageQualityScore float64 `json:"average_quality_score"`
 	// OriginBreakdown splits the estate's SBOMs by how they were produced (#455).
 	OriginBreakdown map[string]uint64 `json:"origin_breakdown,omitempty"`
+	// KEVCount is the number of findings listed in the KEV catalogue (#410).
+	KEVCount uint64 `json:"kev_count"`
 }
 
 // SBOMListItem is the response DTO for listing SBOMs.
@@ -238,6 +240,38 @@ type VulnerabilityListItem struct {
 	SLAStatus     string `json:"sla_status,omitempty"`
 	DueDate       string `json:"due_date,omitempty"`
 	DaysRemaining *int   `json:"days_remaining,omitempty"`
+
+	// KEVListed reports whether the finding's CVE (matched by vuln_id or any
+	// alias) appears in the CISA Known Exploited Vulnerabilities catalogue (#410).
+	// KEVDateAdded, KEVDueDate, KEVRansomware, KEVRequiredAction, and KEVSources
+	// are populated when KEVListed is true and omitted otherwise.
+	KEVListed         bool     `json:"kev_listed"`
+	KEVDateAdded      string   `json:"kev_date_added,omitempty"`
+	KEVDueDate        string   `json:"kev_due_date,omitempty"`
+	KEVRansomware     bool     `json:"kev_ransomware,omitempty"`
+	KEVRequiredAction string   `json:"kev_required_action,omitempty"`
+	KEVSources        []string `json:"kev_sources,omitempty"`
+}
+
+// KEVSourceStatus reports the loaded snapshot metadata and latest sync
+// attempt for one KEV catalogue source (#410).
+type KEVSourceStatus struct {
+	Source         string `json:"source"`
+	State          string `json:"state"`
+	CatalogVersion string `json:"catalog_version,omitempty"`
+	DateReleased   string `json:"date_released,omitempty"`
+	EntryCount     uint64 `json:"entry_count"`
+	LastAttemptAt  string `json:"last_attempt_at,omitempty"`
+	LastSuccessAt  string `json:"last_success_at,omitempty"`
+	LastResult     string `json:"last_result,omitempty"`
+	LastError      string `json:"last_error,omitempty"`
+}
+
+// KEVStatusResponse is returned by GET /api/v1/kev/status (#410).
+type KEVStatusResponse struct {
+	Enabled bool              `json:"enabled"`
+	State   string            `json:"state"`
+	Sources []KEVSourceStatus `json:"sources"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).
@@ -797,6 +831,9 @@ type ProjectDetail struct {
 	// Remediation SLA counters derived at query time from remediation-policy.json (#411).
 	OverdueCount     uint64 `json:"overdue_count"`
 	DueWithin7DCount uint64 `json:"due_within_7d_count"`
+	// KEVCount is the number of distinct (vuln_id, purl) findings in this
+	// project listed in the KEV catalogue (#410).
+	KEVCount uint64 `json:"kev_count"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 
