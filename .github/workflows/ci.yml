@@ -85,7 +85,6 @@ jobs:
           cat > "$tls_dir/clickhouse-tls.xml" <<'EOF'
           <clickhouse>
             <listen_host>0.0.0.0</listen_host>
-            <tcp_port>0</tcp_port>
             <tcp_port_secure>9440</tcp_port_secure>
             <openSSL>
               <server>
@@ -98,10 +97,7 @@ jobs:
           </clickhouse>
           EOF
 
-          docker run -d --name bomhort-clickhouse-tls -p 9440:9440 \
-            -e CLICKHOUSE_DB=bomhort \
-            -e CLICKHOUSE_USER=default \
-            -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
+          docker run -d --name bomhort-clickhouse-tls -p 9440:9440 -e CLICKHOUSE_SKIP_USER_SETUP=1 \
             -v "$tls_dir/server:/etc/clickhouse-server/tls:ro" \
             -v "$tls_dir/clickhouse-tls.xml:/etc/clickhouse-server/config.d/tls.xml:ro" \
             "$CLICKHOUSE_IMAGE"
@@ -128,7 +124,7 @@ jobs:
           CLICKHOUSE_TLS_INTEGRATION: "1"
           CLICKHOUSE_HOST: 127.0.0.1
           CLICKHOUSE_PORT: "9440"
-          CLICKHOUSE_DATABASE: bomhort
+          CLICKHOUSE_DATABASE: default
           CLICKHOUSE_CA_FILE: ${{ runner.temp }}/bomhort-clickhouse-tls/ca.crt
           CLICKHOUSE_CERT_FILE: ${{ runner.temp }}/bomhort-clickhouse-tls/client.crt
           CLICKHOUSE_KEY_FILE: ${{ runner.temp }}/bomhort-clickhouse-tls/client.key
@@ -218,14 +214,14 @@ jobs:
         env:
           CLICKHOUSE_HOST: 127.0.0.1
           CLICKHOUSE_PORT: "9000"
-          CLICKHOUSE_DATABASE: bomhort
+          CLICKHOUSE_DATABASE: default
         run: go test ./internal/clickhouse/ -count=1 -run 'TestQueriesExecute|TestSBOMDetailProjectionMatchesScan|TestSBOMVulnerabilitiesVEXJoin|TestClusterSBOMsQuery|TestProjectRowsUsePrimaryKey|TestQueryLimitsReachTheServer|TestFindingsCarryCVEAndAliases|TestAffectedProjectsByAnyAlias|TestVEXStatementsAndSearchCarryAliases|TestStreamVulnerabilitiesMatchesPagedListing|TestVulnerabilityOwnershipFilter|TestAffectedProjectsAndDashboardOwnership|TestLicenseRecheckQueries|TestConcurrentClaimJobs|TestTransitionsOutrankPreviousRow|TestClaimJobsReleasesOwnAbandonedClaims|TestProjectBadgeStatsSeeded|Seeded' -v
 
       - name: Run CBOM ClickHouse integration tests
         env:
           CLICKHOUSE_HOST: 127.0.0.1
           CLICKHOUSE_PORT: "9000"
-          CLICKHOUSE_DATABASE: bomhort_crypto_test
+          CLICKHOUSE_DATABASE: default_crypto_test
           CLICKHOUSE_CRYPTO_REPAIR_DISPOSABLE: "1"
         run: go test ./internal/clickhouse/ -count=1 -run '^TestCrypto.*Integration$' -v
 
