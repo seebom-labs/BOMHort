@@ -1,6 +1,6 @@
 import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY } from 'rxjs';
 import { catchError, switchMap } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -225,6 +225,7 @@ export class GlobalSearchResultsComponent implements OnInit {
           this.query = '';
           this.searchInput = '';
           this.data = null;
+          this.loading = false;
           this.cdr.markForCheck();
           return EMPTY;
         }
@@ -232,7 +233,14 @@ export class GlobalSearchResultsComponent implements OnInit {
         this.searchInput = q;
         this.loading = true;
         this.cdr.markForCheck();
-        return this.api.globalSearch(q, 50).pipe(catchError(() => of(null)));
+        return this.api.globalSearch(q, 50).pipe(
+          catchError(() => {
+            this.data = null;
+            this.loading = false;
+            this.cdr.markForCheck();
+            return EMPTY;
+          })
+        );
       }),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(resp => {
