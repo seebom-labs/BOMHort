@@ -103,7 +103,11 @@ const packageKeyExpr = `arrayMap(
 // pre-release ("-rc.1") below its release, build metadata ("+build.4")
 // ignored, ingested_at as the tie-breaker
 // and the only key when the version has no number. %s is the table alias.
-const latestKey = "(arrayMap(x -> toUInt64OrZero(x), extractAll(splitByRegexp('[-+]', %[1]s.document_version)[1], '\\d+')), position(%[1]s.document_version, '-') = 0, %[1]s.ingested_at)"
+// An image digest ("sha256:9e8d…", also after "@") is not a version (#686):
+// its hex digits would order SBOMs at random, so it is stripped first.
+const latestKey = "(arrayMap(x -> toUInt64OrZero(x), extractAll(splitByRegexp('[-+]', " + versionWithoutDigest + ")[1], '\\d+')), position(" + versionWithoutDigest + ", '-') = 0, %[1]s.ingested_at)"
+
+const versionWithoutDigest = "replaceRegexpOne(%[1]s.document_version, '@?[a-z0-9]+:[0-9a-f]{32,}$', '')"
 
 // QueryProjects fetches a grouped project listing.
 //
