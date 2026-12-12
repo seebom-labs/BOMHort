@@ -33,8 +33,12 @@ import (
 )
 
 const (
-	// DefaultRegistrationBase is the public nuget.org registration hive.
-	DefaultRegistrationBase = "https://api.nuget.org/v3/registration5-semver1"
+	// DefaultRegistrationBase is the public nuget.org registration hive that
+	// lists every version. The semver1 hive leaves out SemVer 2.0.0 versions
+	// (4.0.0-beta.1, 9.0.0-preview.1.24080.9) and answers 404 for them, which
+	// would be cached as not-published. This hive is served gzip-compressed;
+	// net/http decompresses it transparently.
+	DefaultRegistrationBase = "https://api.nuget.org/v3/registration5-gz-semver2"
 
 	defaultRate  = 5.0
 	defaultBurst = 10
