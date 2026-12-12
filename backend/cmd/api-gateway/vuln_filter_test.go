@@ -245,6 +245,8 @@ func TestParseVulnSort(t *testing.T) {
 		"":           {val: "", ok: true},
 		"severity":   {val: "", ok: true},
 		"cvss_score": {val: "cvss_score", ok: true},
+		"epss_score": {val: "epss_score", ok: true},
+		"EPSS_SCORE": {ok: false},
 		"unknown":    {ok: false},
 		"CVSS_SCORE": {ok: false},
 	} {

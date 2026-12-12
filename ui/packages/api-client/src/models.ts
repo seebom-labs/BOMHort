@@ -398,6 +398,20 @@ export interface VulnerabilityListItem {
   exploit_available?: boolean;
   exploit_sources?: ExploitSource[];
   exploits?: ExploitRef[];
+  /**
+   * FIRST EPSS score of the finding's CVE (#64): the probability (0-1) that
+   * it is exploited in the wild within the next 30 days, matched by vuln_id
+   * or any alias (the highest wins). `epss_percentile` ranks it among all
+   * scored CVEs (0-1), `epss_date` is the score day (YYYY-MM-DD) and
+   * `epss_model_version` the EPSS model that produced it: scores of
+   * different models are not comparable. All four are absent for a finding
+   * without a score, never 0; `getEpssStatus` tells whether scores are
+   * loaded at all.
+   */
+  epss_score?: number;
+  epss_percentile?: number;
+  epss_date?: string;
+  epss_model_version?: string;
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
   /** Remediation SLA fields derived at query time (#411). */
@@ -1018,7 +1032,7 @@ export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
   min_cvss?: number;
-  sort?: 'severity' | 'cvss_score' | '';
+  sort?: 'severity' | 'cvss_score' | 'epss_score' | '';
   status?: RemediationStatus | '';
 }
 
@@ -1066,4 +1080,28 @@ export interface NamespaceStats {
   low_vulns: number;
   license_breakdown: Record<string, number>;
   last_ingested?: string;
+}
+
+/**
+ * Returned by GET /api/v1/epss/status (#64): whether EPSS scores are loaded,
+ * so "not loaded" is told apart from "this CVE has no score".
+ */
+export interface EPSSStatusResponse {
+  /**
+   * `ok`, `missing` (no scores stored yet), `sync_failed` (the last sync
+   * failed; a stored day is still served) or `disabled` (SKIP_EPSS=true).
+   */
+  state: 'ok' | 'missing' | 'sync_failed' | 'disabled';
+  /** The day served on findings; absent (count 0) when none is stored. */
+  score_date?: string;
+  model_version?: string;
+  score_count: number;
+  /** Newest sync: `loaded`, `unchanged`, `failed` or `skipped`. */
+  last_result?: 'loaded' | 'unchanged' | 'failed' | 'skipped';
+  /** RFC 3339 UTC. */
+  last_attempt_at?: string;
+  /** Newest loaded or unchanged sync, RFC 3339 UTC. */
+  last_success_at?: string;
+  /** Set when the newest sync failed. */
+  last_error?: string;
 }

@@ -448,8 +448,8 @@ type VulnFilter struct {
 	Source string
 	// MinCVSS (#408) keeps findings with cvss_score >= *MinCVSS.
 	MinCVSS *float32
-	// Sort (#408) selects an explicit ordering ("cvss_score"); empty keeps the
-	// default severity + discovery order.
+	// Sort (#408, #64) selects an explicit ordering ("cvss_score",
+	// "epss_score"); empty keeps the default severity + discovery order.
 	Sort string
 	// Status filters findings by derived remediation_status (#411):
 	// open, in_progress, mitigated, fixed, not_affected, or overdue.
@@ -551,8 +551,15 @@ func vulnerabilityListSQL(scopeWhere string) string {
 
 func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 	orderBy := "v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
-	if sortBy == "cvss_score" {
+	epssJoin := ""
+	switch sortBy {
+	case "cvss_score":
 		orderBy = "v.cvss_score DESC, " + orderBy
+	case "epss_score":
+		// Unscored findings join as 0 and sort with the lowest scores.
+		epssJoin = `
+		LEFT JOIN ` + epssByVulnID + ` AS ep ON ep.vuln_id = v.vuln_id`
+		orderBy = "ep.epss_score DESC, " + orderBy
 	}
 	return `
 		SELECT
@@ -604,7 +611,7 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 			GROUP BY f.sbom_id, f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id
 			AND vx.purl = v.purl
-			AND vx.sbom_id = toString(v.sbom_id)
+			AND vx.sbom_id = toString(v.sbom_id)` + epssJoin + `
 		ORDER BY ` + orderBy + `
 `
 }
@@ -662,9 +669,9 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 // VulnerabilityCursor streams the rows of the instance-wide finding listing
 // one at a time (#266). Close it when done.
 //
-// Rows are read ahead in batches of streamBatch so exploit references can be
-// looked up once per batch instead of once per row; memory stays bounded by
-// the batch, not by the export.
+// Rows are read ahead in batches of streamBatch so exploit references and
+// EPSS scores can be looked up once per batch instead of once per row;
+// memory stays bounded by the batch, not by the export.
 type VulnerabilityCursor struct {
 	c    *Client
 	ctx  context.Context
@@ -711,7 +718,8 @@ func (cur *VulnerabilityCursor) Next() bool {
 	return true
 }
 
-// fill reads the next batch and attaches its exploit references.
+// fill reads the next batch and attaches its exploit references and EPSS
+// scores.
 func (cur *VulnerabilityCursor) fill() bool {
 	cur.buf, cur.pos = cur.buf[:0], 0
 	for len(cur.buf) < streamBatch && cur.rows.Next() {
@@ -726,7 +734,7 @@ func (cur *VulnerabilityCursor) fill() bool {
 		return false
 	}
 	if cur.c != nil {
-		if err := cur.c.enrichExploits(cur.ctx, cur.buf); err != nil {
+		if err := cur.c.enrichFindings(cur.ctx, cur.buf); err != nil {
 			cur.err = err
 			return false
 		}
@@ -811,7 +819,7 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read vulnerability rows: %w", err)
 	}
-	if err := c.enrichExploits(ctx, items); err != nil {
+	if err := c.enrichFindings(ctx, items); err != nil {
 		return nil, err
 	}
 
