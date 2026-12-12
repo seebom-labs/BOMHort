@@ -38,6 +38,9 @@ type DashboardStats struct {
 	HighVulns                uint64 `json:"high_vulns"`
 	MediumVulns              uint64 `json:"medium_vulns"`
 	LowVulns                 uint64 `json:"low_vulns"`
+	// Remediation SLA counters derived at query time from remediation-policy.json (#411).
+	OverdueCount     uint64 `json:"overdue_count"`
+	DueWithin7DCount uint64 `json:"due_within_7d_count"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown       map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	LicenseBreakdown     map[string]uint64         `json:"license_breakdown"`
@@ -228,6 +231,13 @@ type VulnerabilityListItem struct {
 	ExploitAvailable bool         `json:"exploit_available"`
 	ExploitSources   []string     `json:"exploit_sources,omitempty"`
 	Exploits         []ExploitRef `json:"exploits,omitempty"`
+
+	// Remediation SLA fields derived at query time from remediation-policy.json (#411).
+	// Named sla_status to avoid colliding with the CSV export's remediation_status
+	// column, which carries the VEX status.
+	SLAStatus     string `json:"sla_status,omitempty"`
+	DueDate       string `json:"due_date,omitempty"`
+	DaysRemaining *int   `json:"days_remaining,omitempty"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).
@@ -784,6 +794,9 @@ type ProjectDetail struct {
 	HighVulns     uint64 `json:"high_vulns"`
 	MediumVulns   uint64 `json:"medium_vulns"`
 	LowVulns      uint64 `json:"low_vulns"`
+	// Remediation SLA counters derived at query time from remediation-policy.json (#411).
+	OverdueCount     uint64 `json:"overdue_count"`
+	DueWithin7DCount uint64 `json:"due_within_7d_count"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 

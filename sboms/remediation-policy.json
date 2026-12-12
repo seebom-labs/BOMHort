@@ -1,0 +1,17 @@
+{
+  "description": "Default remediation SLA policy. Due dates are derived at query time from discovered_at and effective VEX status; adjust sla_days to match your organization's policy.",
+  "sla_days": {
+    "critical": 14,
+    "high": 30,
+    "medium": 90,
+    "low": 180
+  },
+  "kev_overrides_sla": true,
+  "clock_starts_at": "discovered_at",
+  "paused_by_vex_status": [
+    "not_affected",
+    "fixed"
+  ],
+  "under_investigation_grace_days": 7
+}
+

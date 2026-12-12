@@ -52,6 +52,7 @@ var vulnerabilityCSVHeader = []string{
 	"exploit_available", "exploit_sources",
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
+	"sla_status", "due_date", "days_remaining",
 }
 
 func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
@@ -63,6 +64,10 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	if v.CVSSScore > 0 {
 		cvssScore = strconv.FormatFloat(float64(v.CVSSScore), 'f', 1, 32)
 	}
+	daysRemaining := ""
+	if v.DaysRemaining != nil {
+		daysRemaining = strconv.Itoa(*v.DaysRemaining)
+	}
 	rec := []string{
 		v.CVEID, v.VulnID, strings.Join(v.Aliases, ";"), v.Severity, v.PURL, v.Summary,
 		v.FixedVersion, v.SourceFile, v.DiscoveredAt,
@@ -71,8 +76,13 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		strconv.FormatBool(v.ExploitAvailable), strings.Join(v.ExploitSources, ";"),
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
+		v.SLAStatus, v.DueDate, daysRemaining,
 	}
 	for i := range rec {
+		if i == len(rec)-1 {
+			// days_remaining is a signed integer; negative values must stay numeric.
+			continue
+		}
 		rec[i] = csvSafe(rec[i])
 	}
 	return rec
@@ -121,6 +131,11 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		remStatus, ok := parseRemediationStatus(q.Get("status"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidStatusMsg)
+			return
+		}
 
 		f, status, msg := filter(r)
 		if status != 0 {
@@ -129,6 +144,7 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 		}
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.Status = remStatus
 
 		rows, err := stream(r.Context(), scope, f)
 		if err != nil {

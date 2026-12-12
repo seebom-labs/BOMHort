@@ -138,10 +138,16 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		remStatus, ok := parseRemediationStatus(r.URL.Query().Get("status"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidStatusMsg)
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.Status = remStatus
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest

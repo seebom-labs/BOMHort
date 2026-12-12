@@ -336,6 +336,19 @@ describe('ProjectDetailComponent', () => {
     expect(component.copyState).toBe('failed');
     expect(component.copiedBadges).toBe(false);
   });
+
+  it('shows overdue SLA KPI card linked to project overdue findings', async () => {
+    const { harness } = await open('kubernetes-mcp-server');
+    flushInitial('kubernetes-mcp-server', detail({ overdue_count: 3, due_within_7d_count: 1 }));
+    harness.detectChanges();
+
+    const link = harness.routeNativeElement!.querySelector('a.kpi-card.warn') as HTMLAnchorElement;
+    expect(link).toBeTruthy();
+    expect(link.getAttribute('href')).toContain('/vulnerabilities');
+    expect(link.getAttribute('href')).toContain('status=overdue');
+    expect(link.getAttribute('href')).toContain('project=kubernetes-mcp-server');
+    expect(link.textContent).toContain('3');
+  });
 });
 
 

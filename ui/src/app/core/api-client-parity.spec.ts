@@ -29,6 +29,7 @@ const calls: Record<string, unknown[]> = {
   getVEXStatements: [1, 50],
   getLicenseExceptions: [],
   getPrivateVulnerabilities: [],
+  getRemediationPolicy: [],
   getArchivedPackages: ['id-1'],
   getArchivedRepos: [2, 20],
   searchPackages: ['net', 2, 10],

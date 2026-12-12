@@ -212,6 +212,19 @@ func main() {
 	}
 	applyLicenseExpressionMode(cfg.LicenseExpressionMode)
 
+	// Load remediation SLA policy (#411). A missing file keeps the default
+	// policy; an existing file that fails to parse or validate stops startup.
+	rp, fromFile, err := initRemediationPolicy(cfg.RemediationPolicyFile)
+	if err != nil {
+		log.Fatalf("Failed to load remediation policy %s: %v", cfg.RemediationPolicyFile, err)
+	}
+	if fromFile {
+		log.Printf("Loaded remediation policy: critical=%dd high=%dd medium=%dd low=%dd",
+			rp.SLADays.Critical, rp.SLADays.High, rp.SLADays.Medium, rp.SLADays.Low)
+	} else {
+		log.Printf("Using default remediation policy (file not found: %s)", cfg.RemediationPolicyFile)
+	}
+
 	var cdResolver *clearlydefined.Resolver
 	if !cfg.SkipClearlyDefinedResolve {
 		cdResolver = clearlydefined.NewResolver()
@@ -912,6 +925,9 @@ func main() {
 	mux.HandleFunc("GET /api/v1/license-policy", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, license.GetPolicy())
 	})
+
+	// ── Remediation SLA Policy (read-only, #411) ──────────────────────
+	mux.HandleFunc("GET /api/v1/remediation-policy", remediationPolicyHandler())
 
 	// ── Archived GitHub Packages ───────────────────────────────────────
 	mux.HandleFunc("GET /api/v1/packages/archived", archivedPackagesHandler(chClient.QueryArchivedPackages))

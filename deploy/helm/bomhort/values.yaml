@@ -420,6 +420,18 @@ licensePolicy:
   # Key inside existingConfigMap that holds the policy JSON.
   existingConfigMapKey: license-policy.json
 
+# Remediation SLA policy – defines query-time due dates and overdue thresholds (ConfigMap, read-only)
+remediationPolicy:
+  enabled: true
+  mountPath: /data/config/remediation-policy.json
+  # Replace the default remediation-policy.json content entirely with a JSON string.
+  # Mutually exclusive with existingConfigMap.
+  custom: ""
+  # Name of a ConfigMap you manage yourself holding remediation-policy.json.
+  existingConfigMap: ""
+  # Key inside existingConfigMap that holds the policy JSON.
+  existingConfigMapKey: remediation-policy.json
+
 # Project groups – which parent (product) a project belongs to.
 #
 # The API groups projects under a parent automatically when the SBOMs say so

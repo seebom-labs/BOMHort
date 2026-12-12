@@ -173,8 +173,9 @@ type Config struct {
 	// ProjectGroupsFile is the optional mapping file that assigns projects
 	// to parents explicitly (internal/projectgroup). A missing file means
 	// "no explicit rules"; the automatic grouping still applies.
-	ProjectGroupsFile string
-	LicensePolicyFile string // Path to license-policy.json
+	ProjectGroupsFile     string
+	LicensePolicyFile     string // Path to license-policy.json
+	RemediationPolicyFile string // Path to remediation-policy.json
 	// LicenseExpressionMode overrides the policy file's expressionMode for
 	// compound SPDX expressions: "strict" | "permissive-wins" | "off".
 	// Empty (default) defers to the policy file, then the built-in default.
@@ -341,6 +342,7 @@ func Load() (*Config, error) {
 		PrivateVulnerabilitiesFile: getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
 		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
 		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
+		RemediationPolicyFile:      getEnv("REMEDIATION_POLICY_FILE", "/data/config/remediation-policy.json"),
 		LicenseExpressionMode:      strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
 		GitHubToken:                getEnv("GITHUB_TOKEN", ""),
 		ClusterName:                getEnv("CLUSTER_NAME", ""),

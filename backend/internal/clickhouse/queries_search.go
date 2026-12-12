@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
@@ -184,6 +185,7 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 	if err := c.enrichExploits(ctx, items); err != nil {
 		return nil, err
 	}
+	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}
 	}

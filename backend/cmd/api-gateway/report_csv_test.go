@@ -68,6 +68,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			Reachability:                "not_reachable", EvidenceSource: "govulncheck v1.1.3",
 			EvidenceRef: "job-42", EvidenceAt: "2026-05-15T01:00:00Z",
 			ExploitAvailable: true, ExploitSources: []string{"nuclei", "exploitdb"},
+			SLAStatus: "overdue", DueDate: "2026-05-29", DaysRemaining: intPtrCSV(-3),
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
 		{
@@ -113,7 +114,8 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"true", "nuclei;exploitdb",
 		"Upgrade to v0.33.0; then re-scan the fleet.\nFull plan follows.", "2026-05-15T02:00:00Z",
 		"Example Org Security Team",
-		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1"}
+		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1",
+		"overdue", "2026-05-29", "-3"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)
 	}
