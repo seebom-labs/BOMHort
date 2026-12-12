@@ -1,4 +1,4 @@
--- 042_create_scorecard_results.up.sql
+-- 043_create_scorecard_results.up.sql
 -- OpenSSF Scorecard per upstream repository (#61).
 --
 -- The cve-refresher maps the corpus' Go and GitHub packages to their GitHub
