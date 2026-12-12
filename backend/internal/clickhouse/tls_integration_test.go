@@ -18,7 +18,7 @@ func TestClickHouseVerifiedTLSIntegration(t *testing.T) {
 	base := &config.Config{
 		ClickHouseHost:     os.Getenv("CLICKHOUSE_HOST"),
 		ClickHousePort:     9440,
-		ClickHouseDatabase: "bomhort",
+		ClickHouseDatabase: "default",
 		ClickHouseUser:     "default",
 		ClickHouseSecure:   true,
 		ClickHouseCAFile:   os.Getenv("CLICKHOUSE_CA_FILE"),
