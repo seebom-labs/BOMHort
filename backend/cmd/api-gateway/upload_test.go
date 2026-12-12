@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -25,6 +26,8 @@ import (
 // fakeUploadStore mirrors fakePinger (health_test.go) so uploadHandler can be
 // exercised without a live ClickHouse connection.
 type fakeUploadStore struct {
+	mu                     sync.Mutex
+	enqueueMarksPending    bool
 	hashExists             bool
 	hashExistsErr          error
 	enqueueErr             error
@@ -86,6 +89,8 @@ func (f *fakeUploadStore) FindSBOMByHashOwner(ctx context.Context, hash, cluster
 }
 
 func (f *fakeUploadStore) FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin string) (*models.IngestionJob, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	j := f.pendingJob
 	if j != nil && j.Cluster == cluster && j.Namespace == namespace && j.Project == project && j.Origin == origin {
 		return j, nil
@@ -115,10 +120,16 @@ func (f *fakeUploadStore) HashExists(ctx context.Context, hash string) (bool, er
 }
 
 func (f *fakeUploadStore) EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.enqueueErr != nil {
 		return f.enqueueErr
 	}
 	f.enqueuedJobs = append(f.enqueuedJobs, jobs...)
+	if f.enqueueMarksPending && f.pendingJob == nil && len(jobs) > 0 {
+		j := jobs[0]
+		f.pendingJob = &j
+	}
 	return nil
 }
 
@@ -817,6 +828,35 @@ func TestUploadHandler_KnownContentPendingJob_SameOwnership(t *testing.T) {
 		t.Errorf("pending content must not enqueue another job, got %d", len(store.enqueuedJobs))
 	}
 	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_ConcurrentIdenticalUploads_EnqueueOnce(t *testing.T) {
+	cfg := testUploadConfig(t)
+	store := &fakeUploadStore{enqueueMarksPending: true}
+	h := localUploadHandler(cfg, store)
+	var wg sync.WaitGroup
+	codes := make(chan int, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?project=web", bytes.NewReader([]byte(`{"bomFormat":"CycloneDX"}`)))
+			req.Header.Set("X-Filename", "app.cdx.json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			codes <- rec.Code
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	for c := range codes {
+		if c != http.StatusAccepted {
+			t.Errorf("unexpected status %d", c)
+		}
+	}
+	if n := len(store.enqueuedJobs); n != 1 {
+		t.Fatalf("concurrent identical uploads enqueued %d jobs, want 1", n)
+	}
 }
 
 func TestUploadHandler_KnownContentQueuedOtherOwnership_Conflict(t *testing.T) {
