@@ -139,6 +139,7 @@ type Config struct {
 	SkipNPMResolve            bool     // Skip npm registry license resolution for unknown licenses
 	SkipNuGetResolve          bool     // Skip NuGet license resolution for unknown licenses
 	SkipDepsDevResolve        bool     // Skip deps.dev license resolution for unknown licenses
+	SkipMavenResolve          bool     // Skip Maven Central parent POM license resolution for unknown Java licenses
 	SkipPackagistResolve      bool     // Skip Packagist (Composer) license resolution for unknown licenses
 	SkipPyPIResolve           bool     // Skip PyPI license resolution for unknown licenses
 	SkipClearlyDefinedResolve bool     // Skip ClearlyDefined license resolution and discrepancy check
@@ -330,6 +331,7 @@ func Load() (*Config, error) {
 		SkipNPMResolve:             getEnvBool("SKIP_NPM_RESOLVE", false),
 		SkipNuGetResolve:           getEnvBool("SKIP_NUGET_RESOLVE", false),
 		SkipDepsDevResolve:         getEnvBool("SKIP_DEPSDEV_RESOLVE", false),
+		SkipMavenResolve:           getEnvBool("SKIP_MAVEN_RESOLVE", false),
 		SkipPackagistResolve:       getEnvBool("SKIP_PACKAGIST_RESOLVE", false),
 		SkipPyPIResolve:            getEnvBool("SKIP_PYPI_RESOLVE", false),
 		SkipClearlyDefinedResolve:  getEnvBool("SKIP_CLEARLYDEFINED_RESOLVE", false),

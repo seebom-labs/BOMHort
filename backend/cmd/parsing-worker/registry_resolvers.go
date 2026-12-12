@@ -10,6 +10,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/depsdev"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/maven"
 	"github.com/seebom-labs/bomhort/backend/internal/npm"
 	"github.com/seebom-labs/bomhort/backend/internal/nuget"
 	"github.com/seebom-labs/bomhort/backend/internal/packagist"
@@ -95,6 +96,15 @@ func buildRegistryResolvers(cfg *config.Config, ghResolver *gh.Resolver) []regis
 		log.Println("deps.dev license resolver enabled (api.deps.dev)")
 	} else {
 		log.Println("deps.dev license resolver disabled (SKIP_DEPSDEV_RESOLVE=true)")
+	}
+
+	// Maven Central runs after deps.dev: it resolves licenses inherited from
+	// parent POMs that deps.dev could not extract (#804).
+	if !cfg.SkipMavenResolve {
+		out = append(out, registryResolver{name: "maven", resolver: maven.NewResolver()})
+		log.Println("Maven Central POM license resolver enabled (repo1.maven.org)")
+	} else {
+		log.Println("Maven Central POM license resolver disabled (SKIP_MAVEN_RESOLVE=true)")
 	}
 
 	if !cfg.SkipPackagistResolve {

@@ -1304,6 +1304,7 @@ parsingWorker:
   skipNPMResolve: false
   skipNuGetResolve: false
   skipDepsDevResolve: false
+  skipMavenResolve: false
   skipPackagistResolve: false
   skipPyPIResolve: false
 ```

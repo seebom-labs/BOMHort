@@ -16,6 +16,7 @@ describe('license-source', () => {
       'deps.dev (taken from the latest release, not the exact version; normalized to an SPDX identifier)',
     );
     expect(licenseSourceTooltip('declared')).toBe('Source: Declared in the SBOM');
+    expect(licenseSourceTooltip('maven')).toBe('Source: Maven Central');
   });
 
   it('marks unresolved reasons as unresolved', () => {

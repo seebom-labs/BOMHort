@@ -486,6 +486,7 @@ parsingWorker:
   skipNPMResolve: false     # Skip npm registry license resolution for unknown npm licenses
   skipNuGetResolve: false   # Skip NuGet license resolution for unknown NuGet licenses
   skipDepsDevResolve: false # Skip deps.dev license resolution for unknown package licenses
+  skipMavenResolve: false   # Skip Maven Central parent POM license resolution for unknown Java licenses
   skipPackagistResolve: false # Skip Packagist license resolution for unknown Composer licenses
   skipPyPIResolve: false    # Skip PyPI license resolution for unknown Python licenses
   skipClearlyDefinedResolve: false # Skip ClearlyDefined license resolution and discrepancy check

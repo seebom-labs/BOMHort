@@ -14,6 +14,7 @@ func TestLoad_ResolverSwitches(t *testing.T) {
 		"SKIP_NPM_RESOLVE":            func(c *Config) bool { return c.SkipNPMResolve },
 		"SKIP_NUGET_RESOLVE":          func(c *Config) bool { return c.SkipNuGetResolve },
 		"SKIP_DEPSDEV_RESOLVE":        func(c *Config) bool { return c.SkipDepsDevResolve },
+		"SKIP_MAVEN_RESOLVE":          func(c *Config) bool { return c.SkipMavenResolve },
 		"SKIP_PACKAGIST_RESOLVE":      func(c *Config) bool { return c.SkipPackagistResolve },
 		"SKIP_PYPI_RESOLVE":           func(c *Config) bool { return c.SkipPyPIResolve },
 		"SKIP_CLEARLYDEFINED_RESOLVE": func(c *Config) bool { return c.SkipClearlyDefinedResolve },
