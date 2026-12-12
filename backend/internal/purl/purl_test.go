@@ -33,6 +33,14 @@ func TestParse(t *testing.T) {
 	if p, _ := Parse("pkg:deb/debian/util-linux@2.38.1?upstream=util-linux%402.38.1-5%2Bdeb12u3"); p.Qualifiers["upstream"] != "util-linux@2.38.1-5+deb12u3" {
 		t.Errorf("upstream qualifier not unescaped: %q", p.Qualifiers["upstream"])
 	}
+
+	// A literal '+' is a plus, not a space: PURL components are
+	// percent-encoded, not form-encoded. Debian source versions carry it
+	// (openssl 3.0.11+dfsg), and the upstream qualifier decides which
+	// source package a finding is matched against.
+	if p, _ := Parse("pkg:deb/debian/openssl@3.0.11-1?upstream=openssl@3.0.11+dfsg"); p.Qualifiers["upstream"] != "openssl@3.0.11+dfsg" {
+		t.Errorf("literal '+' in a qualifier = %q, want %q", p.Qualifiers["upstream"], "openssl@3.0.11+dfsg")
+	}
 }
 
 func TestDistroRelease(t *testing.T) {

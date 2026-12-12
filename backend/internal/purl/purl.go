@@ -34,7 +34,11 @@ func Parse(s string) (PURL, bool) {
 		p.Qualifiers = map[string]string{}
 		for _, kv := range strings.Split(rest[i+1:], "&") {
 			k, v, _ := strings.Cut(kv, "=")
-			if dv, err := url.QueryUnescape(v); err == nil {
+			// PURL components are percent-encoded, never form-encoded: a
+			// literal '+' is a plus (openssl@3.0.11+dfsg), not a space.
+			// QueryUnescape would rewrite it and change which source
+			// package/version a finding is matched against.
+			if dv, err := url.PathUnescape(v); err == nil {
 				v = dv
 			}
 			p.Qualifiers[strings.ToLower(k)] = v
