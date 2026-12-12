@@ -145,3 +145,34 @@ func TestRateLimit_PlainForbiddenIsNotARateLimit(t *testing.T) {
 		t.Error("plain 403 should be cached as a negative result")
 	}
 }
+
+func TestRateLimit_ResetTimeFromHeaders(t *testing.T) {
+	// GitHub sends X-RateLimit-Reset on every response, also on a secondary
+	// limit, where Retry-After is the wait to honour.
+	const retryAfter = time.Minute
+	reset := time.Now().Add(45 * time.Minute).Unix()
+
+	for _, tc := range []struct {
+		name      string
+		remaining string
+		want      time.Duration
+	}{
+		{"secondary limit waits for Retry-After", "4000", retryAfter},
+		{"exhausted quota waits for the later reset", "0", 45 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _ := newRateLimitedResolver(t, http.StatusForbidden, map[string]string{
+				"Retry-After":           strconv.Itoa(int(retryAfter.Seconds())),
+				"X-RateLimit-Remaining": tc.remaining,
+				"X-RateLimit-Reset":     strconv.FormatInt(reset, 10),
+			})
+
+			if _, err := r.ResolveErr(context.Background(), "pkg:golang/github.com/spf13/cobra@v1.8.0"); !errors.Is(err, ErrRateLimited) {
+				t.Fatalf("err = %v, want ErrRateLimited", err)
+			}
+			if d := time.Until(r.RateLimitResetAt()); d < tc.want-5*time.Second || d > tc.want+5*time.Second {
+				t.Errorf("RateLimitResetAt() is %v away, want ~%v", d.Round(time.Second), tc.want)
+			}
+		})
+	}
+}

@@ -496,22 +496,26 @@ func isRateLimitResponse(resp *http.Response) bool {
 	return resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
 }
 
-// noteRateLimit records until when the resolver is rate-limited, from
-// X-RateLimit-Reset (epoch seconds) or Retry-After (seconds), falling back
-// to rateLimitFallback. It never sleeps: the worker holding a job must put
-// the job back rather than stall the whole queue.
+// noteRateLimit records until when the resolver is rate-limited. Retry-After
+// (seconds) wins; X-RateLimit-Reset (epoch seconds) applies without it, or when
+// the quota is exhausted and resets later. GitHub sends the reset header on
+// every response, so on a secondary limit it says nothing about the wait.
+// Without either it falls back to rateLimitFallback. It never sleeps: the
+// worker holding a job must put the job back rather than stall the whole queue.
 func (r *Resolver) noteRateLimit(resp *http.Response) {
-	until := time.Now().Add(rateLimitFallback)
-	if v := resp.Header.Get("X-RateLimit-Reset"); v != "" {
-		if resetUnix, err := strconv.ParseInt(v, 10, 64); err == nil {
-			if t := time.Unix(resetUnix, 0); t.After(time.Now()) {
-				until = t.Add(time.Second)
-			}
+	var until time.Time
+	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+		until = time.Now().Add(time.Duration(secs) * time.Second)
+	}
+	if resetUnix, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		t := time.Unix(resetUnix, 0)
+		exhausted := resp.Header.Get("X-RateLimit-Remaining") == "0"
+		if t.After(time.Now()) && (until.IsZero() || exhausted && t.After(until)) {
+			until = t.Add(time.Second)
 		}
-	} else if v := resp.Header.Get("Retry-After"); v != "" {
-		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
-			until = time.Now().Add(time.Duration(secs) * time.Second)
-		}
+	}
+	if until.IsZero() {
+		until = time.Now().Add(rateLimitFallback)
 	}
 	r.mu.Lock()
 	if until.After(r.rateLimitedUntil) {
