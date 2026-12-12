@@ -304,7 +304,7 @@ func (s *Service) ListProducts(ctx context.Context, page, pageSize uint64) (*Pag
 		results = append(results, toProduct(sum))
 	}
 
-	hasNext := (page * pageSize) < total
+	hasNext := hasNextPage(page, pageSize, total)
 	var nextPageToken string
 	if hasNext {
 		nextPageToken = fmt.Sprintf("%d", page+1)
@@ -345,7 +345,7 @@ func (s *Service) ListProductReleases(ctx context.Context, idOrUUID string, page
 		results = append(results, toProductRelease(r, sum.ProjectName, authority))
 	}
 
-	hasNext := (page * pageSize) < total
+	hasNext := hasNextPage(page, pageSize, total)
 	var nextPageToken string
 	if hasNext {
 		nextPageToken = fmt.Sprintf("%d", page+1)
@@ -371,7 +371,7 @@ func (s *Service) ListAllProductReleases(ctx context.Context, page, pageSize uin
 		results = append(results, toProductRelease(r, r.Project, authority))
 	}
 
-	hasNext := (page * pageSize) < total
+	hasNext := hasNextPage(page, pageSize, total)
 	var nextPageToken string
 	if hasNext {
 		nextPageToken = fmt.Sprintf("%d", page+1)
@@ -652,7 +652,7 @@ func (s *Service) ListComponents(ctx context.Context, page, pageSize uint64) (*P
 		results = append(results, toComponent(sum))
 	}
 
-	hasNext := (page * pageSize) < total
+	hasNext := hasNextPage(page, pageSize, total)
 	var nextPageToken string
 	if hasNext {
 		nextPageToken = fmt.Sprintf("%d", page+1)
@@ -693,7 +693,7 @@ func (s *Service) ListComponentReleases(ctx context.Context, idOrUUID string, pa
 		results = append(results, toComponentRelease(r, compUUID))
 	}
 
-	hasNext := (page * pageSize) < total
+	hasNext := hasNextPage(page, pageSize, total)
 	var nextPageToken string
 	if hasNext {
 		nextPageToken = fmt.Sprintf("%d", page+1)
@@ -806,6 +806,19 @@ func (s *Service) GetArtifactData(ctx context.Context, artifactUUID string, vers
 	return data, err
 }
 
+// hasNextPage reports whether a next page exists without multiplying page by
+// pageSize, which wraps for a huge page token.
+func hasNextPage(page, pageSize, total uint64) bool {
+	if pageSize == 0 {
+		return false
+	}
+	pages := total / pageSize
+	if total%pageSize != 0 {
+		pages++
+	}
+	return page < pages
+}
+
 // Helper methods
 
 func (s *Service) findProduct(ctx context.Context, idOrUUID string) (*ProductSummary, error) {
@@ -860,7 +873,7 @@ func (s *Service) refreshProjectIndex(ctx context.Context) error {
 			newIndex[ProductUUID(sum.ProjectName)] = sum.ProjectName
 			newIndex[ComponentUUID(sum.RootPURL, sum.ProjectName)] = sum.ProjectName
 		}
-		if page*pageSize >= total || len(summaries) == 0 {
+		if !hasNextPage(page, pageSize, total) || len(summaries) == 0 {
 			break
 		}
 		page++

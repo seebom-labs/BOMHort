@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"strconv"
@@ -540,6 +541,13 @@ func parsePagination(r *http.Request) (page, pageSize uint64) {
 		if v, err := strconv.ParseUint(pt, 10, 64); err == nil && v > 0 {
 			page = v
 		}
+	}
+	// The token is untrusted and the stores compute (page-1)*pageSize in
+	// uint64. A page whose offset cannot be represented would wrap into a
+	// valid-looking one (page 10330176681277348906 with pageSize 25 reads
+	// offset 1), so clamp it to the first page past the representable end.
+	if page-1 > math.MaxUint64/pageSize {
+		page = math.MaxUint64/pageSize + 1
 	}
 	return page, pageSize
 }
