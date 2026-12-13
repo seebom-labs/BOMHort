@@ -10,7 +10,7 @@ import (
 
 // globalSearchProjectKeyExpr derives a stable project key from an SBOM row
 // aliased as `s`: S3 paths yield org/repo (or bucket-relative project), and
-// document names of the form "Project - component version" yield "Project".
+// other rows the document name through documentProjectKeyExpr.
 const globalSearchProjectKeyExpr = `
 	multiIf(
 		position(s.source_file, 's3://') = 1,
@@ -20,11 +20,7 @@ const globalSearchProjectKeyExpr = `
 			arrayElement(splitByChar('/', replaceOne(s.source_file, 's3://', '')), 2)
 		),
 		s.document_name != '',
-		if(
-			position(s.document_name, ' - ') > 0,
-			trim(BOTH ' ' FROM substring(s.document_name, 1, position(s.document_name, ' - ') - 1)),
-			s.document_name
-		),
+		` + documentProjectKeyExpr + `,
 		s.source_file
 	)
 `
