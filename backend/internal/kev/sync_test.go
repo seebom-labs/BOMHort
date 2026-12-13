@@ -144,6 +144,66 @@ func TestSyncCISA_ErrorsDoNotInsert(t *testing.T) {
 	}
 }
 
+func TestSyncCISA_RefusesSuddenShrink(t *testing.T) {
+	prevTime := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	store := &memStore{
+		meta: SnapshotMeta{
+			CatalogVersion: "2026.12.01",
+			DateReleased:   "2026-12-01T12:00:00Z",
+			EntryCount:     1826,
+			LastSuccessAt:  prevTime,
+		},
+	}
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
+	// A valid 1-entry feed with a newer catalogVersion must NOT replace a
+	// populated 1,826-entry catalogue.
+	oneEntryUpdate := strings.ReplaceAll(testFeedJSON, "2026.12.01", "2026.12.02")
+	_, err := SyncCISA(context.Background(), store, staticFetcher(oneEntryUpdate), DefaultFeedURL, now)
+	if !errors.Is(err, ErrUnexpectedShrink) {
+		t.Fatalf("expected ErrUnexpectedShrink, got %v", err)
+	}
+	if store.inserts != 0 {
+		t.Errorf("expected 0 inserts on sudden shrink, got %d", store.inserts)
+	}
+	if len(store.statuses) != 1 {
+		t.Fatalf("expected 1 recorded status, got %d", len(store.statuses))
+	}
+	got := store.statuses[0]
+	if got.Status != SyncResultFailed || got.CatalogVersion != "2026.12.01" || got.EntryCount != 1826 || !got.LastSuccessAt.Equal(prevTime) {
+		t.Errorf("status = %+v, want failed preserving previous snapshot", got)
+	}
+	if !strings.Contains(got.LastError, "1826") || !strings.Contains(got.LastError, "1") {
+		t.Errorf("LastError = %q, want entry counts mentioned", got.LastError)
+	}
+
+	// A modest shrink (<50% drop, e.g. 100 -> 80) is still accepted.
+	storeSmall := &memStore{
+		meta: SnapshotMeta{
+			CatalogVersion: "2026.12.01",
+			DateReleased:   "2026-12-01T12:00:00Z",
+			EntryCount:     60,
+			LastSuccessAt:  prevTime,
+		},
+	}
+	var b strings.Builder
+	b.WriteString(`{"catalogVersion":"2026.12.02","dateReleased":"2026-12-02T12:00:00Z","vulnerabilities":[`)
+	for i := 0; i < 40; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"cveID":"CVE-2026-%04d","dateAdded":"2026-12-01","dueDate":"2026-12-21"}`, i+1)
+	}
+	b.WriteString(`]}`)
+	res, err := SyncCISA(context.Background(), storeSmall, staticFetcher(b.String()), DefaultFeedURL, now)
+	if err != nil {
+		t.Fatalf("expected modest shrink (60 -> 40) to succeed, got %v", err)
+	}
+	if res.Entries != 40 || storeSmall.inserts != 1 {
+		t.Errorf("res = %+v (inserts=%d), want 40 entries inserted", res, storeSmall.inserts)
+	}
+}
+
 func TestHTTPFetcher_FileAndHTTPSOnly(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kev.json")
