@@ -1,6 +1,10 @@
 package advisory
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/seebom-labs/bomhort/backend/internal/osv"
+)
 
 // Reasons a component is not evaluated by any advisory source (#634). A
 // component without a finding is either clean or was never checked; these
@@ -16,12 +20,13 @@ const (
 	NotEvaluatedNoEcosystem = "no_ecosystem"
 )
 
-// osvPURLPrefixes are the PURL prefixes osv.dev answers for. osv.dev returns
-// an empty result, not an error, for any other PURL, so this list is the
-// only way to tell "checked and clean" from "not checked". Each entry was
-// checked against api.osv.dev with a known vulnerable version. Distro types
-// are listed per namespace: osv.dev answers pkg:rpm/rocky-linux but returns
-// nothing for syft's pkg:rpm/rocky.
+// osvPURLPrefixes are the PURL prefixes osv.dev answers for when it is
+// queried by PURL. osv.dev returns an empty result, not an error, for any
+// other PURL, so this list is the only way to tell "checked and clean" from
+// "not checked". Each entry was checked against api.osv.dev with a known
+// vulnerable version. Distro namespaces the OSV client queries by ecosystem
+// instead, such as syft's pkg:rpm/rocky, come from osv.EcosystemPURLPrefixes,
+// so this file and the client cannot disagree.
 var osvPURLPrefixes = []string{
 	"pkg:bitnami/",
 	"pkg:cargo/",
@@ -51,9 +56,16 @@ var osvPURLPrefixes = []string{
 }
 
 // EvaluablePrefixes returns the lower-case PURL prefixes some advisory source
-// answers for: osv.dev's, then those of the configured feeds.
+// answers for: osv.dev's by PURL, those the OSV client queries by ecosystem,
+// then those of the configured feeds.
+//
+// shortcut: a prefix cannot see qualifiers, so a pkg:rpm/rocky PURL without a
+// distro release counts as evaluated although the client then sends the PURL
+// as it is. Syft writes the distro qualifier for OS packages; revisit if a
+// scanner omits it.
 func EvaluablePrefixes(sources []Source) []string {
 	out := append([]string(nil), osvPURLPrefixes...)
+	out = append(out, osv.EcosystemPURLPrefixes()...)
 	for _, s := range sources {
 		out = append(out, s.Prefixes...)
 	}

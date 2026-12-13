@@ -1,6 +1,10 @@
 package advisory
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/osv"
+)
 
 func TestNotEvaluatedReason(t *testing.T) {
 	feeds := []Source{{Name: "acme", Prefixes: []string{"pkg:apk/acme", "pkg:generic/acme/"}}}
@@ -21,8 +25,12 @@ func TestNotEvaluatedReason(t *testing.T) {
 		{"pkg:generic/postgresql@16.16", NotEvaluatedGenericPURL},
 		{"", NotEvaluatedNoPURL},
 		{"   ", NotEvaluatedNoPURL},
+		// The OSV client queries these by ecosystem name (#645), because
+		// osv.dev returns nothing for syft's PURL namespaces.
+		{"pkg:rpm/rocky/openssl-libs@3.0.7-27.el9?distro=rocky-9.4", ""},
+		{"pkg:rpm/rhel/openssl-libs@3.0.7-27.el9?distro=rhel-9.4", ""},
+		{"pkg:rpm/centos/openssl-libs@3.0.7-27.el9?distro=centos-9", ""},
 		// osv.dev returns nothing for these, even for vulnerable versions.
-		{"pkg:rpm/rocky/openssl-libs@3.0.7-27.el9?distro=rocky-9.4", NotEvaluatedNoEcosystem},
 		{"pkg:deb/kali/openssl@3.0.0", NotEvaluatedNoEcosystem},
 		{"pkg:github/tj-actions/changed-files@v35", NotEvaluatedNoEcosystem},
 		{"pkg:conan/openssl@1.0.0", NotEvaluatedNoEcosystem},
@@ -44,10 +52,21 @@ func TestNotEvaluatedReason(t *testing.T) {
 	}
 }
 
+// Every PURL the OSV client looks up by ecosystem is evaluated. The prefixes
+// come from the client, so the two lists cannot drift (#739 review).
+func TestEvaluablePrefixesCoverOSVEcosystemQueries(t *testing.T) {
+	prefixes := EvaluablePrefixes(nil)
+	for _, pre := range osv.EcosystemPURLPrefixes() {
+		if got := NotEvaluatedReason(pre+"pkg@1.0", prefixes); got != "" {
+			t.Errorf("%s is queried by ecosystem but reported %q", pre, got)
+		}
+	}
+}
+
 func TestEvaluablePrefixesWithoutFeeds(t *testing.T) {
 	got := EvaluablePrefixes(nil)
-	if len(got) != len(osvPURLPrefixes) {
-		t.Fatalf("len = %d, want %d", len(got), len(osvPURLPrefixes))
+	if want := len(osvPURLPrefixes) + len(osv.EcosystemPURLPrefixes()); len(got) != want {
+		t.Fatalf("len = %d, want %d", len(got), want)
 	}
 	got[0] = "changed"
 	if osvPURLPrefixes[0] == "changed" {

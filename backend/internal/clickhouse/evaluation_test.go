@@ -25,6 +25,8 @@ func TestNotEvaluatedExprMatchesGo(t *testing.T) {
 		"",
 		"   ",
 		"pkg:rpm/rocky/openssl-libs@3.0.7-27.el9?distro=rocky-9.4",
+		"pkg:rpm/rhel/openssl-libs@3.0.7-27.el9?distro=rhel-9.4",
+		"pkg:rpm/centos/openssl-libs@3.0.7-27.el9?distro=centos-9",
 		"pkg:deb/debianx/curl@1",
 		"pkg:github/tj-actions/changed-files@v35",
 		"cpe:2.3:a:acme:w:1.0:*:*:*:*:*:*:*",

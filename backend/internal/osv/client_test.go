@@ -512,3 +512,21 @@ func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
 		t.Errorf("NPM query = %+v, want raw PURL", q)
 	}
 }
+
+// Every prefix the advisory package treats as checked by ecosystem must
+// really be queried by ecosystem once the PURL carries a release (#634).
+func TestEcosystemPURLPrefixesAreQueriedByEcosystem(t *testing.T) {
+	prefixes := EcosystemPURLPrefixes()
+	if len(prefixes) == 0 {
+		t.Fatal("no prefixes")
+	}
+	for _, pre := range prefixes {
+		q := PURLToQuery(pre + "openssl@3.0.7-1?distro=x-9.3")
+		if q.Package.Ecosystem == "" || q.Package.PURL != "" {
+			t.Errorf("%s: got %+v, want an ecosystem query", pre, q.Package)
+		}
+	}
+	if q := PURLToQuery("pkg:deb/ubuntu/openssl@3.0.2?distro=ubuntu-22.04"); q.Package.PURL == "" {
+		t.Errorf("pkg:deb/ubuntu is answered by PURL, got %+v", q.Package)
+	}
+}

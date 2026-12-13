@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -232,11 +233,51 @@ func isAllDigits(s string) bool {
 	return true
 }
 
+// ecosystemQueries maps the distro PURLs that are queried by OSV ecosystem,
+// release and name, keyed "type/namespace", to the ecosystem for a release.
+// An empty result means the release is missing, and the PURL is sent as it is.
+// osv.dev returns nothing (or every release) for these PURLs. The advisory
+// package reads the keys through EcosystemPURLPrefixes, so both agree on
+// which components are checked (#634).
+var ecosystemQueries = map[string]func(release string) string{
+	"deb/debian":      withRelease("Debian:", 1),
+	"apk/alpine":      withRelease("Alpine:v", 2),
+	"rpm/almalinux":   withRelease("AlmaLinux:", 1),
+	"rpm/rocky-linux": withRelease("Rocky Linux:", 1),
+	"rpm/rocky":       withRelease("Rocky Linux:", 1),
+	"rpm/redhat":      anyRelease("Red Hat"),
+	"rpm/rhel":        anyRelease("Red Hat"),
+	"rpm/centos":      anyRelease("Red Hat"),
+}
+
+func withRelease(prefix string, parts int) func(string) string {
+	return func(release string) string {
+		if rel := releaseParts(release, parts); rel != "" {
+			return prefix + rel
+		}
+		return ""
+	}
+}
+
+func anyRelease(ecosystem string) func(string) string {
+	return func(string) string { return ecosystem }
+}
+
+// EcosystemPURLPrefixes returns the lower-case PURL prefixes PURLToQuery
+// queries by ecosystem, such as "pkg:rpm/rocky/", sorted.
+func EcosystemPURLPrefixes() []string {
+	out := make([]string, 0, len(ecosystemQueries))
+	for key := range ecosystemQueries {
+		out = append(out, "pkg:"+key+"/")
+	}
+	sort.Strings(out)
+	return out
+}
+
 // PURLToQuery converts a package URL into an OSV BatchQuery. Language
 // packages, and distributions whose PURL query works as it is, keep the PURL.
-// Debian, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by
-// ecosystem, release and name instead, because osv.dev returns nothing (or
-// every release) for their PURLs.
+// The distributions in ecosystemQueries are queried by ecosystem, release and
+// name instead.
 //
 // Debian and Alpine records are keyed by source package, so a binary package
 // (libssl3) is queried under the source name from Syft's upstream qualifier
@@ -248,50 +289,28 @@ func PURLToQuery(s string) BatchQuery {
 	if !ok {
 		return BatchQuery{Package: PackageQuery{PURL: s}}
 	}
-	ns := strings.ToLower(p.Namespace)
-	release := purl.DistroRelease(p.Qualifiers["distro"])
-	byName := func(ecosystem, name, version string) BatchQuery {
-		return BatchQuery{Package: PackageQuery{Name: name, Ecosystem: ecosystem}, Version: version}
+	ecosystemFor, ok := ecosystemQueries[p.Type+"/"+strings.ToLower(p.Namespace)]
+	if !ok {
+		return BatchQuery{Package: PackageQuery{PURL: s}}
+	}
+	ecosystem := ecosystemFor(purl.DistroRelease(p.Qualifiers["distro"]))
+	if ecosystem == "" {
+		return BatchQuery{Package: PackageQuery{PURL: s}}
 	}
 
-	switch p.Type {
-	case "deb", "apk":
-		name, version := p.Name, p.Version
+	name, version := p.Name, p.Version
+	if p.Type == "deb" || p.Type == "apk" {
 		if up, upVersion, _ := strings.Cut(strings.TrimSpace(p.Qualifiers["upstream"]), "@"); up != "" {
 			name = up
 			if upVersion != "" {
 				version = upVersion
 			}
 		}
-		if p.Type == "deb" {
-			version = purl.WithEpoch(version, p.Qualifiers["epoch"])
-		}
-		if p.Type == "deb" && ns == "debian" {
-			if rel := releaseParts(release, 1); rel != "" {
-				return byName("Debian:"+rel, name, version)
-			}
-		}
-		if p.Type == "apk" && ns == "alpine" {
-			if rel := releaseParts(release, 2); rel != "" {
-				return byName("Alpine:v"+rel, name, version)
-			}
-		}
-	case "rpm":
-		version := purl.WithEpoch(p.Version, p.Qualifiers["epoch"])
-		switch ns {
-		case "almalinux":
-			if rel := releaseParts(release, 1); rel != "" {
-				return byName("AlmaLinux:"+rel, p.Name, version)
-			}
-		case "rocky-linux", "rocky":
-			if rel := releaseParts(release, 1); rel != "" {
-				return byName("Rocky Linux:"+rel, p.Name, version)
-			}
-		case "redhat", "rhel", "centos":
-			return byName("Red Hat", p.Name, version)
-		}
 	}
-	return BatchQuery{Package: PackageQuery{PURL: s}}
+	if p.Type == "deb" || p.Type == "rpm" {
+		version = purl.WithEpoch(version, p.Qualifiers["epoch"])
+	}
+	return BatchQuery{Package: PackageQuery{Name: name, Ecosystem: ecosystem}, Version: version}
 }
 
 // QueryBatch sends a batch of PURLs to the OSV API and returns the results.

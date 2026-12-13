@@ -198,11 +198,13 @@ components as **not evaluated** instead, with a reason:
 | Reason | Meaning | Example |
 |---|---|---|
 | `generic_purl` | A `pkg:generic` PURL names no ecosystem. | `pkg:generic/postgresql@16.16`, from Syft's binary classifier in `postgres:16-alpine` |
-| `no_ecosystem` | No OSV ecosystem and no configured feed covers the PURL's type or namespace. | `pkg:rpm/rocky/...` (osv.dev knows `rocky-linux`), `pkg:conan/...`, `pkg:github/...` |
+| `no_ecosystem` | No OSV ecosystem and no configured feed covers the PURL's type or namespace. | `pkg:deb/kali/...`, `pkg:conan/...`, `pkg:github/...` |
 | `no_purl` | The component has no PURL to look up. | |
 
 A component counts as evaluated when its PURL starts with a type osv.dev
-answers for, or with a prefix of a configured feed (see
+answers for, with a distribution namespace the OSV client queries by ecosystem
+(such as Syft's `pkg:rpm/rocky/` and `pkg:rpm/rhel/`; the list comes from the
+client itself), or with a prefix of a configured feed (see
 [Configuring feeds](#configuring-feeds)). A feed prefix matches at a PURL
 boundary only, the same rule the feeds use. The status is computed from the
 stored PURLs when the API is asked, so it needs no re-scan and follows
