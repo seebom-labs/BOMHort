@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -412,5 +413,73 @@ func TestCVSSBackfillKeysPagingCursorOrderAndLimit(t *testing.T) {
 		if r.VulnID == "CVE-2099-D5" {
 			t.Errorf("QueryVulnerabilitiesByKeys returned empty-osv_json row D5")
 		}
+	}
+}
+
+// TestCVSSBackfillQueryVulnerabilitiesByKeysLongPURLBatchSplit verifies against
+// a live ClickHouse instance that QueryVulnerabilitiesByKeys splits large tuple
+// lists at maxCVSSKeyBatchSQLBytes and fetches every batch. Eight ~40 KB PURLs
+// exceed ClickHouse's default 256 KiB max_query_size (~320 KB unsplit) if
+// batching is removed, and return fewer than 8 rows if only the first batch is
+// read.
+func TestCVSSBackfillQueryVulnerabilitiesByKeysLongPURLBatchSplit(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+
+	sbomID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	const numRows = 8
+
+	vulns := make([]models.Vulnerability, numRows)
+	keys := make([]CVSSBackfillKey, numRows)
+	wantByID := make(map[string]string, numRows)
+	for i := range numRows {
+		vulnID := fmt.Sprintf("CVE-2099-LONG-%02d", i)
+		purl := fmt.Sprintf("pkg:golang/example.com/%s-%02d'\\@v1.0.0", strings.Repeat("p", 40000), i)
+		vulns[i] = models.Vulnerability{
+			DiscoveredAt:     now,
+			SBOMID:           sbomID,
+			SourceFile:       "long-purl.spdx.json",
+			PURL:             purl,
+			VulnID:           vulnID,
+			Severity:         "HIGH",
+			CVSSScore:        0,
+			OSVJSON:          `{"id":"` + vulnID + `"}`,
+			AffectedVersions: []string{},
+			Aliases:          []string{},
+			CWEIDs:           []string{},
+		}
+		keys[i] = CVSSBackfillKey{SBOMID: sbomID, VulnID: vulnID, PURL: purl}
+		wantByID[vulnID] = purl
+	}
+	t.Cleanup(func() {
+		_ = c.Conn.Exec(context.Background(),
+			"ALTER TABLE vulnerabilities DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", sbomID)
+	})
+	if err := c.InsertVulnerabilities(ctx, vulns); err != nil {
+		t.Fatalf("InsertVulnerabilities: %v", err)
+	}
+
+	got, err := c.QueryVulnerabilitiesByKeys(ctx, keys)
+	if err != nil {
+		t.Fatalf("QueryVulnerabilitiesByKeys with %d long PURLs: %v", numRows, err)
+	}
+	if len(got) != numRows {
+		t.Fatalf("QueryVulnerabilitiesByKeys returned %d rows, want %d (did batching stop after first batch?)", len(got), numRows)
+	}
+	seen := make(map[string]bool, numRows)
+	for _, r := range got {
+		wantPURL, ok := wantByID[r.VulnID]
+		if !ok {
+			t.Errorf("unexpected vuln %s", r.VulnID)
+			continue
+		}
+		if r.PURL != wantPURL {
+			t.Errorf("vuln %s PURL mismatch (len %d != %d)", r.VulnID, len(r.PURL), len(wantPURL))
+		}
+		seen[r.VulnID] = true
+	}
+	if len(seen) != numRows {
+		t.Fatalf("saw %d distinct vuln IDs, want %d", len(seen), numRows)
 	}
 }

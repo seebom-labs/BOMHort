@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -33,6 +34,22 @@ import (
 )
 
 func main() {
+	cryptoBackfill := flag.Bool("crypto-backfill", false, "backfill crypto assets in existing CycloneDX documents")
+	cryptoReinspect := flag.Bool("crypto-reinspect", false, "also reinspect completed CycloneDX documents during crypto backfill")
+	cryptoRepair := flag.Bool("crypto-repair", false, "repair historical crypto assets counted as software (offline only)")
+	cryptoRepairJournal := flag.String("crypto-repair-journal", "", "persistent directory for offline repair recovery")
+	cryptoRepairConfirm := flag.String("crypto-repair-confirm", "", "offline maintenance confirmation")
+	flag.Parse()
+	if *cryptoReinspect && !*cryptoBackfill {
+		log.Fatal("-crypto-reinspect requires -crypto-backfill")
+	}
+	if *cryptoRepair && (*cryptoBackfill || *cryptoReinspect || *cryptoRepairJournal == "" ||
+		*cryptoRepairConfirm != "BACKUP_VERIFIED_AND_SERVICES_STOPPED") {
+		log.Fatal("-crypto-repair requires a persistent -crypto-repair-journal directory, -crypto-repair-confirm=BACKUP_VERIFIED_AND_SERVICES_STOPPED, and cannot be combined with backfill")
+	}
+	if !*cryptoRepair && (*cryptoRepairJournal != "" || *cryptoRepairConfirm != "") {
+		log.Fatal("-crypto-repair-journal and -crypto-repair-confirm require -crypto-repair")
+	}
 	log.Println("BOMHort Parsing Worker starting...")
 
 	cfg, err := config.Load()
@@ -143,6 +160,19 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	if *cryptoRepair {
+		if err := runCryptoRepair(ctx, chClient, cfg, s3c, originals, *cryptoRepairJournal); err != nil {
+			log.Fatalf("Crypto repair failed: %v", err)
+		}
+		return
+	}
+	if *cryptoBackfill {
+		if err := runCryptoBackfill(ctx, chClient, cfg, s3c, originals, *cryptoReinspect); err != nil {
+			log.Fatalf("Crypto backfill failed: %v", err)
+		}
+		return
+	}
 
 	// License exceptions: a mounted file (ConfigMap) by default, or a remote
 	// document (EXCEPTIONS_SOURCE). Kept current while the worker runs; a
@@ -330,7 +360,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 	// Branch on job type.
 	switch job.JobType {
 	case models.JobTypeVEX:
-		return processVEXJob(ctx, chClient, openFile, job)
+		return processVEXJob(ctx, cfg, chClient, openFile, job)
 	case models.JobTypeLicenseRecheck:
 		return runLicenseRecheckJob(ctx, chClient, job, rules.Current(), recheckPollInterval(cfg.ExceptionsRefreshInterval))
 	}
@@ -348,14 +378,45 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
 }
 
-func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
+// maxDocumentBytes returns the maximum byte limit for worker document processing.
+// Returns 0 if no limit is configured.
+func maxDocumentBytes(cfg *config.Config) int64 {
+	if cfg == nil || cfg.MaxDocumentSizeMB <= 0 {
+		return 0
+	}
+	return int64(cfg.MaxDocumentSizeMB) * 1024 * 1024
+}
+
+// readBounded reads from rc up to maxBytes. If maxBytes > 0 and the stream exceeds
+// maxBytes, it returns an error.
+func readBounded(rc io.Reader, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return io.ReadAll(rc)
+	}
+	lr := io.LimitReader(rc, maxBytes+1)
+	data, err := io.ReadAll(lr)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("document exceeds maximum allowed size of %d MB", maxBytes/(1024*1024))
+	}
+	return data, nil
+}
+
+func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
 	rc, err := openFile()
 	if err != nil {
 		return fmt.Errorf("failed to open VEX source %s: %w", job.SourceFile, err)
 	}
 	defer rc.Close()
 
-	result, err := vex.Parse(rc, job.SourceFile)
+	raw, err := readBounded(rc, maxDocumentBytes(cfg))
+	if err != nil {
+		return fmt.Errorf("failed to read VEX source %s: %w", job.SourceFile, err)
+	}
+
+	result, err := vex.Parse(bytes.NewReader(raw), job.SourceFile)
 	if err != nil {
 		return err
 	}
@@ -457,7 +518,7 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	if err != nil {
 		return fmt.Errorf("failed to open SBOM source %s: %w", job.SourceFile, err)
 	}
-	raw, err := io.ReadAll(rc)
+	raw, err := readBounded(rc, maxDocumentBytes(cfg))
 	rc.Close()
 	if err != nil {
 		return fmt.Errorf("failed to read SBOM source %s: %w", job.SourceFile, err)
@@ -559,6 +620,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	result.Packages.ImageDigest = result.SBOM.ImageDigest
 	if err := chClient.InsertSBOMPackages(ctx, &result.Packages); err != nil {
 		return err
+	}
+	if result.CryptoInspected {
+		if err := chClient.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets, result.CryptoEvidence); err != nil {
+			return err
+		}
 	}
 
 	// 5. Evaluate OSV (unless SKIP_OSV=true) and private vulnerability advisories.

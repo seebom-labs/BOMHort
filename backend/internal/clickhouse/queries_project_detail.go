@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -143,6 +144,27 @@ func (c *Client) QueryProjectDetail(ctx context.Context, name string) (*dto.Proj
 	if err != nil {
 		return nil, err
 	}
+	overdue, due7d, err := c.queryProjectRemediationCounts(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	d.OverdueCount = overdue
+	d.DueWithin7DCount = due7d
+
+	// Distinct KEV-listed (vuln_id, purl) findings in this project (#410).
+	if err := c.Conn.QueryRow(ctx, fmt.Sprintf(`
+		SELECT count()
+		FROM (
+			SELECT v.vuln_id, v.purl
+			FROM %s AS s
+			INNER JOIN %s AS v
+				ON v.sbom_id = s.sbom_id
+			WHERE `+kevPredicateFor("v")+`
+			GROUP BY v.vuln_id, v.purl
+		)
+	`, projectSBOMs, projectRows("sbom_id, vuln_id, purl, aliases", "vulnerabilities", "s.project_name = ?")), name).Scan(&d.KEVCount); err != nil {
+		return nil, fmt.Errorf("failed to count KEV findings of %q: %w", name, err)
+	}
 
 	// License categories, summed over SBOMs. This one is deliberately *not*
 	// de-duplicated: license_compliance stores per-SBOM package counts per
@@ -176,7 +198,7 @@ func (c *Client) QueryProjectDetail(ctx context.Context, name string) (*dto.Proj
 // first. Same row shape as every other SBOM listing so the UI reuses the
 // component.
 func (c *Client) QueryProjectSBOMs(ctx context.Context, name string, page, pageSize uint64) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-	return c.QuerySBOMs(ctx, page, pageSize, "", name, "", 0)
+	return c.QuerySBOMs(ctx, page, pageSize, "", name, "", "", "", "", "", 0)
 }
 
 // QueryProjectSBOMIDByVersion returns the most recently ingested SBOM ID for a specific
@@ -297,12 +319,19 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 		scopeAnd = " AND " + pred
 	}
 	args := []any{name}
-	minCVSSWhere := ""
+	var outerPreds []string
 	if opts.MinCVSS != nil {
-		minCVSSWhere = " WHERE f.cvss_score >= ?"
+		outerPreds = append(outerPreds, "f.cvss_score >= ?")
 		args = append(args, *opts.MinCVSS)
 	}
-	orderBy := "multiIf(f.severity = 'CRITICAL', 0, f.severity = 'HIGH', 1, f.severity = 'MEDIUM', 2, f.severity = 'LOW', 3, 4) ASC, f.affected_sboms DESC, f.vuln_id ASC"
+	if opts.KEVOnly {
+		outerPreds = append(outerPreds, kevPredicateFor("f"))
+	}
+	minCVSSWhere := ""
+	if len(outerPreds) > 0 {
+		minCVSSWhere = " WHERE " + strings.Join(outerPreds, " AND ")
+	}
+	orderBy := "multiIf(f.severity = 'CRITICAL', 0, f.severity = 'HIGH', 1, f.severity = 'MEDIUM', 2, f.severity = 'LOW', 3, 4) ASC, if(" + kevPredicateFor("f") + ", 0, 1) ASC, f.affected_sboms DESC, f.vuln_id ASC"
 	if opts.Sort == "cvss_score" {
 		orderBy = "f.cvss_score DESC, " + orderBy
 	}
@@ -338,7 +367,7 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 				argMax(v.summary, v.discovered_at)       AS summary,
 				argMax(v.fixed_version, v.discovered_at) AS fixed_version,
 				argMax(v.source_file, v.discovered_at)   AS source_file,
-				max(v.discovered_at)                     AS discovered_at,
+				min(v.discovered_at)                     AS discovered_at,
 				uniqExact(v.sbom_id)                     AS affected_sboms,
 				min(v.dependency_depth)                  AS dependency_depth,
 				groupUniqArrayArray(v.aliases)           AS aliases,
@@ -444,6 +473,10 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 	if err := c.enrichExploits(ctx, items); err != nil {
 		return nil, err
 	}
+	if err := c.enrichKEV(ctx, items); err != nil {
+		return nil, err
+	}
+	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}
 	}

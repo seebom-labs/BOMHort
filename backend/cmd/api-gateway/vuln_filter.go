@@ -95,10 +95,11 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 		}
 		f.MinCVSS = opts.MinCVSS
 		f.Sort = opts.Sort
+		f.KEVOnly = opts.KEVOnly
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
-				log.Printf("ERROR: resolve parents: %v", err)
+				logRequestError(r, "ERROR: resolve parents", err)
 				return f, http.StatusInternalServerError, "Failed to resolve parents"
 			}
 			f.ParentMembers = parentMembers(parents, a)
@@ -138,10 +139,16 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		remStatus, ok := parseRemediationStatus(r.URL.Query().Get("status"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidStatusMsg)
+			return
+		}
 		f, status, msg := filter(r)
 		f.Reachability = reachability
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.Status = remStatus
 		if status == 0 && preset != nil {
 			if msg = preset(r, &f); msg != "" {
 				status = http.StatusBadRequest
@@ -154,7 +161,7 @@ func vulnListHandler(chClient vulnLister, filter vulnFilterFunc, preset func(r *
 
 		resp, err := chClient.QueryVulnerabilities(r.Context(), page, pageSize, scope, f)
 		if err != nil {
-			log.Printf("ERROR: list vulnerabilities: %v", err)
+			logRequestError(r, "ERROR: list vulnerabilities", err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch vulnerabilities")
 			return
 		}
@@ -364,6 +371,35 @@ func parseVulnSort(raw string) (string, bool) {
 	}
 }
 
+const invalidKEVMsg = "Invalid kev (expected true or false)"
+
+type kevStatusQuerier interface {
+	QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStatusResponse, error)
+}
+
+func kevStatusHandler(enabled bool, q kevStatusQuerier) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		resp, err := q.QueryKEVStatus(r.Context(), enabled)
+		if err != nil {
+			log.Printf("ERROR: KEV status: %v", err)
+			writeError(w, http.StatusInternalServerError, "Failed to query KEV status")
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+func parseKEV(raw string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "false":
+		return false, true
+	case "true":
+		return true, true
+	default:
+		return false, false
+	}
+}
+
 func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, string) {
 	q := r.URL.Query()
 	var opts clickhouse.VulnListOptions
@@ -375,7 +411,12 @@ func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, str
 	if !ok {
 		return opts, http.StatusBadRequest, invalidSortMsg
 	}
+	kevOnly, ok := parseKEV(q.Get("kev"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidKEVMsg
+	}
 	opts.MinCVSS = minCVSS
 	opts.Sort = sortBy
+	opts.KEVOnly = kevOnly
 	return opts, 0, ""
 }

@@ -6,10 +6,16 @@ metadata:
     app.kubernetes.io/name: bomhort
     app.kubernetes.io/instance: {{ .Release.Name }}
 data:
+  {{- include "bomhort.clickhouseTLS.validate" . }}
   CLICKHOUSE_HOST: {{ .Values.clickhouse.host | quote }}
   CLICKHOUSE_PORT: {{ .Values.clickhouse.port | quote }}
   CLICKHOUSE_DATABASE: {{ .Values.clickhouse.database | quote }}
   CLICKHOUSE_USER: {{ .Values.clickhouse.user | quote }}
+  CLICKHOUSE_SECURE: {{ .Values.clickhouse.tls.enabled | default false | quote }}
+  CLICKHOUSE_SKIP_VERIFY: {{ .Values.clickhouse.tls.skipVerify | default false | quote }}
+  CLICKHOUSE_CA_FILE: {{ include "bomhort.clickhouseTLS.caFile" . | quote }}
+  CLICKHOUSE_CERT_FILE: {{ include "bomhort.clickhouseTLS.clientCertFile" . | quote }}
+  CLICKHOUSE_KEY_FILE: {{ include "bomhort.clickhouseTLS.clientKeyFile" . | quote }}
   SBOM_DIR: {{ .Values.sbomSource.mountPath | quote }}
   {{- /* Without a sbom-data volume SBOM_DIR is only a path inside each pod.
        Say so, rather than leave the binaries to probe it: the gateway could
@@ -49,6 +55,7 @@ data:
   SKIP_PACKAGIST_RESOLVE: {{ .Values.parsingWorker.skipPackagistResolve | default false | quote }}
   SKIP_PYPI_RESOLVE: {{ .Values.parsingWorker.skipPyPIResolve | default false | quote }}
   SKIP_CLEARLYDEFINED_RESOLVE: {{ .Values.parsingWorker.skipClearlyDefinedResolve | default false | quote }}
+  MAX_DOCUMENT_SIZE_MB: {{ ternary 50 .Values.parsingWorker.maxDocumentSizeMB (kindIs "invalid" .Values.parsingWorker.maxDocumentSizeMB) | quote }}
   PRIVATE_PACKAGE_PREFIXES: {{ .Values.parsingWorker.privatePackagePrefixes | default "" | quote }}
   SBOM_LIMIT: {{ .Values.ingestionWatcher.sbomLimit | quote }}
   {{- /* advisorySources may be absent on `helm upgrade --reuse-values` from
@@ -66,6 +73,26 @@ data:
   EXCEPTIONS_FILE: {{ include "bomhort.licenseExceptions.file" . | quote }}
   EXCEPTIONS_SOURCE: {{ include "bomhort.licenseExceptions.source" . | quote }}
   EXCEPTIONS_REFRESH_INTERVAL: {{ include "bomhort.licenseExceptions.refreshInterval" . | quote }}
+  {{- $cl := .Values.cryptoLibraries | default dict }}
+  {{- if $cl.existingConfigMap }}
+  CRYPTO_LIBRARIES_FILE: "/data/config/crypto-libraries/crypto-libraries.json"
+  {{- end }}
+  {{- $cp := .Values.cryptoPolicy | default dict }}
+  {{- if $cp.enabled }}
+  {{- if eq (empty $cp.source) (empty $cp.existingConfigMap) }}
+  {{- fail "cryptoPolicy requires exactly one of source or existingConfigMap" }}
+  {{- end }}
+  CRYPTO_POLICY_FILE: "/data/config/crypto-policy/crypto-policy.json"
+  CRYPTO_POLICY_SOURCE: {{ $cp.source | default "" | quote }}
+  {{- $cryptoPolicyInterval := "60s" }}
+  {{- if hasKey $cp "refreshInterval" }}
+  {{- $cryptoPolicyInterval = toString $cp.refreshInterval }}
+  {{- if eq $cryptoPolicyInterval "0" }}
+  {{- $cryptoPolicyInterval = "0s" }}
+  {{- end }}
+  {{- end }}
+  CRYPTO_POLICY_REFRESH_INTERVAL: {{ $cryptoPolicyInterval | quote }}
+  {{- end }}
   PRIVATE_VULNERABILITIES_FILE: {{ include "bomhort.privateVulnerabilities.file" . | quote }}
   PRIVATE_VULNERABILITIES_SOURCE: {{ include "bomhort.privateVulnerabilities.source" . | quote }}
   PRIVATE_VULNERABILITIES_REFRESH_INTERVAL: {{ include "bomhort.privateVulnerabilities.refreshInterval" . | quote }}
@@ -79,6 +106,10 @@ data:
   PROJECT_GROUPS_FILE: ""
   {{- end }}
   LICENSE_POLICY_FILE: {{ .Values.licensePolicy.mountPath | quote }}
+  {{- $rp := .Values.remediationPolicy | default dict }}
+  {{- if $rp.enabled }}
+  REMEDIATION_POLICY_FILE: {{ $rp.mountPath | default "/data/config/remediation-policy.json" | quote }}
+  {{- end }}
   {{- with .Values.licensePolicy.expressionMode }}
   {{- if not (has . (list "strict" "permissive-wins" "off")) }}
   {{- fail (printf "licensePolicy.expressionMode must be one of strict, permissive-wins, off (got %q)" .) }}

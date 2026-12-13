@@ -83,3 +83,6 @@ examples/**/*.cdx.json
 # fixture without a word.
 backend/**/testdata/**/*.spdx.json
 backend/**/testdata/**/*.cdx.json
+
+# Local ClickHouse client TLS material (docker-compose CLICKHOUSE_TLS_DIR default)
+certs/

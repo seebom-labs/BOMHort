@@ -96,7 +96,7 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
             <div class="project-info">
               <span class="name">{{ project.project_name }}</span>
               <span class="meta">
-                {{ project.sbom_count }} {{ project.sbom_count === 1 ? 'version' : 'versions' }}
+                {{ project.sbom_count }} {{ project.sbom_count === 1 ? 'document' : 'documents' }}
                 <!--
                   A project's groupings, shown inline. Only tags other than the
                   active filter are listed: repeating the tag every row was
@@ -453,4 +453,3 @@ export class ProjectListComponent implements OnInit, OnDestroy {
     return item.tag;
   }
 }
-

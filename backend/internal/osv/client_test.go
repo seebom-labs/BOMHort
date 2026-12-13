@@ -318,3 +318,197 @@ func TestQueryBatch_AllEmptyPURLs(t *testing.T) {
 		}
 	}
 }
+
+func TestPURLToQuery(t *testing.T) {
+	tests := []struct {
+		name          string
+		purl          string
+		wantEcosystem string
+		wantName      string
+		wantVersion   string
+		wantPURL      string
+	}{
+		{
+			name:          "Debian with distro debian-12.7",
+			purl:          "pkg:deb/debian/openssl@3.0.11-1~deb12u1?arch=amd64&distro=debian-12.7",
+			wantEcosystem: "Debian:12",
+			wantName:      "openssl",
+			wantVersion:   "3.0.11-1~deb12u1",
+		},
+		{
+			name:          "Debian with codename bookworm",
+			purl:          "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=bookworm",
+			wantEcosystem: "Debian:12",
+			wantName:      "openssl",
+			wantVersion:   "3.0.11-1~deb12u1",
+		},
+		{
+			name:          "Debian binary package uses the source name",
+			purl:          "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?arch=amd64&distro=debian-12.7&upstream=openssl",
+			wantEcosystem: "Debian:12",
+			wantName:      "openssl",
+			wantVersion:   "3.0.11-1~deb12u1",
+		},
+		{
+			name:          "Debian source version from the upstream qualifier",
+			purl:          "pkg:deb/debian/libblkid1@2.38.1-5%2Bb1?distro=debian-12&upstream=util-linux%402.38.1-5%2Bdeb12u3",
+			wantEcosystem: "Debian:12",
+			wantName:      "util-linux",
+			wantVersion:   "2.38.1-5+deb12u3",
+		},
+		{
+			name:          "Debian Trivy epoch qualifier",
+			purl:          "pkg:deb/debian/libcap2@2.66-4%2Bdeb12u3%2Bb1?distro=debian-12&epoch=1",
+			wantEcosystem: "Debian:12",
+			wantName:      "libcap2",
+			wantVersion:   "1:2.66-4+deb12u3+b1",
+		},
+		{
+			name:          "Debian git with epoch qualifier",
+			purl:          "pkg:deb/debian/git@2.39.2-1.1?distro=debian-12.7&epoch=1",
+			wantEcosystem: "Debian:12",
+			wantName:      "git",
+			wantVersion:   "1:2.39.2-1.1",
+		},
+		{
+			name:          "Alpine binary package uses the origin name",
+			purl:          "pkg:apk/alpine/libcrypto3@3.1.4-r0?distro=alpine-3.19.1&upstream=openssl",
+			wantEcosystem: "Alpine:v3.19",
+			wantName:      "openssl",
+			wantVersion:   "3.1.4-r0",
+		},
+		{
+			name:          "Red Hat version carries the epoch",
+			purl:          "pkg:rpm/redhat/openssl-libs@3.0.7-16.el9_2?distro=rhel-9.2&epoch=1",
+			wantEcosystem: "Red Hat",
+			wantName:      "openssl-libs",
+			wantVersion:   "1:3.0.7-16.el9_2",
+		},
+		{
+			name:     "Debian without a usable release keeps the PURL",
+			purl:     "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=sid",
+			wantPURL: "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=sid",
+		},
+		{
+			name:          "Alpine with distro alpine-3.19.1",
+			purl:          "pkg:apk/alpine/openssl@3.1.4-r0?arch=x86_64&distro=alpine-3.19.1",
+			wantEcosystem: "Alpine:v3.19",
+			wantName:      "openssl",
+			wantVersion:   "3.1.4-r0",
+		},
+		{
+			name:          "Alpine with distro 3.20.0",
+			purl:          "pkg:apk/alpine/curl@8.7.1-r0?distro=3.20.0",
+			wantEcosystem: "Alpine:v3.20",
+			wantName:      "curl",
+			wantVersion:   "8.7.1-r0",
+		},
+		{
+			name:          "AlmaLinux 9",
+			purl:          "pkg:rpm/almalinux/openssl@3.0.7-27.el9_2?distro=almalinux-9.2",
+			wantEcosystem: "AlmaLinux:9",
+			wantName:      "openssl",
+			wantVersion:   "3.0.7-27.el9_2",
+		},
+		{
+			name:          "Rocky Linux 9",
+			purl:          "pkg:rpm/rocky-linux/openssl@3.0.7-27.el9_2?distro=rocky-9.2",
+			wantEcosystem: "Rocky Linux:9",
+			wantName:      "openssl",
+			wantVersion:   "3.0.7-27.el9_2",
+		},
+		{
+			name:          "Red Hat RHEL 9",
+			purl:          "pkg:rpm/redhat/openssl-libs@3.5.9-1.el9_9?distro=rhel-9.9",
+			wantEcosystem: "Red Hat",
+			wantName:      "openssl-libs",
+			wantVersion:   "3.5.9-1.el9_9",
+		},
+		{
+			name:          "CentOS 7",
+			purl:          "pkg:rpm/centos/curl@7.29.0-59.el7?distro=centos-7",
+			wantEcosystem: "Red Hat",
+			wantName:      "curl",
+			wantVersion:   "7.29.0-59.el7",
+		},
+		{
+			name:     "Ubuntu preserves PURL",
+			purl:     "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu-22.04",
+			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu-22.04",
+		},
+		{
+			name:     "NPM preserves PURL",
+			purl:     "pkg:npm/lodash@4.17.15",
+			wantPURL: "pkg:npm/lodash@4.17.15",
+		},
+		{
+			name:     "Invalid PURL preserves string",
+			purl:     "not-a-purl",
+			wantPURL: "not-a-purl",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := PURLToQuery(tt.purl)
+			if tt.wantPURL != "" {
+				if q.Package.PURL != tt.wantPURL {
+					t.Errorf("q.Package.PURL = %q, want %q", q.Package.PURL, tt.wantPURL)
+				}
+				return
+			}
+			if q.Package.Ecosystem != tt.wantEcosystem {
+				t.Errorf("q.Package.Ecosystem = %q, want %q", q.Package.Ecosystem, tt.wantEcosystem)
+			}
+			if q.Package.Name != tt.wantName {
+				t.Errorf("q.Package.Name = %q, want %q", q.Package.Name, tt.wantName)
+			}
+			if q.Version != tt.wantVersion {
+				t.Errorf("q.Version = %q, want %q", q.Version, tt.wantVersion)
+			}
+		})
+	}
+}
+
+func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
+	var captured BatchRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+			t.Fatalf("decode BatchRequest: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"CVE-1"}]},{"vulns":[]},{"vulns":[{"id":"RHSA-1"}]},{"vulns":[]}]}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+	purls := []string{
+		"pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12.7&upstream=openssl",
+		"pkg:deb/debian/libcap2@2.66-4+deb12u3+b1?distro=debian-12&epoch=1",
+		"pkg:rpm/rhel/expat@2.5.0-1.el9?distro=rhel-9.2",
+		"pkg:npm/lodash@4.17.21",
+	}
+	if _, err := client.QueryBatch(context.Background(), purls); err != nil {
+		t.Fatalf("QueryBatch: %v", err)
+	}
+	if len(captured.Queries) != 4 {
+		t.Fatalf("sent %d queries, want 4", len(captured.Queries))
+	}
+	if q := captured.Queries[0]; q.Package.PURL != "" || q.Package.Ecosystem != "Debian:12" || q.Package.Name != "openssl" || q.Version != "3.0.11-1~deb12u1" {
+		t.Errorf("Debian query = %+v", q)
+	}
+	if q := captured.Queries[1]; q.Package.PURL != "" || q.Package.Ecosystem != "Debian:12" || q.Package.Name != "libcap2" || q.Version != "1:2.66-4+deb12u3+b1" {
+		t.Errorf("Debian epoch query = %+v", q)
+	}
+	if q := captured.Queries[2]; q.Package.PURL != "" || q.Package.Ecosystem != "Red Hat" || q.Package.Name != "expat" || q.Version != "2.5.0-1.el9" {
+		t.Errorf("RHEL query = %+v", q)
+	}
+	if q := captured.Queries[3]; q.Package.PURL != "pkg:npm/lodash@4.17.21" || q.Package.Ecosystem != "" {
+		t.Errorf("NPM query = %+v, want raw PURL", q)
+	}
+}

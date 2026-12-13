@@ -1,13 +1,57 @@
 package cyclonedx
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 )
+
+func TestParse_CBOMReviewRegressionFixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "cbom-review-regression.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Parse(data, "cbom-review-regression.cdx.json", "fixture-hash")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got, want := len(result.Packages.PackageNames), 2; got != want {
+		t.Fatalf("software package count = %d, want %d", got, want)
+	}
+	if !reflect.DeepEqual(result.Packages.PackageNames, []string{"parent", "nested-child"}) {
+		t.Fatalf("software packages = %v", result.Packages.PackageNames)
+	}
+	if !reflect.DeepEqual(result.Packages.PackageDepths, []uint16{1, 2}) {
+		t.Errorf("software package depths = %v, want [1 2]", result.Packages.PackageDepths)
+	}
+
+	assets, err := cbom.Extract(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	if len(assets) != 2 {
+		t.Fatalf("crypto asset count = %d, want 2", len(assets))
+	}
+	if got := cbom.Classify(assets[0]); got != cbom.QuantumVulnerable {
+		t.Errorf("RSA-PSS classification = %q, want %q", got, cbom.QuantumVulnerable)
+	}
+	if got := cbom.Classify(assets[1]); got != cbom.Hybrid {
+		t.Errorf("X25519Kyber768Draft00 classification = %q, want %q", got, cbom.Hybrid)
+	}
+	if assets[0].Properties.Algorithm.ClassicalSecurityLevel == nil ||
+		*assets[0].Properties.Algorithm.ClassicalSecurityLevel != 112 {
+		t.Errorf("string classicalSecurityLevel was not retained: %+v", assets[0].Properties.Algorithm)
+	}
+	if got := assets[0].Properties.Algorithm.CertificationLevel; !reflect.DeepEqual(got, []string{"FIPS 140-3"}) {
+		t.Errorf("string certificationLevel = %v", got)
+	}
+}
 
 func TestParse_MinimalCycloneDX(t *testing.T) {
 	cdxJSON := []byte(`{
@@ -115,6 +159,31 @@ func TestParse_NoLicenses(t *testing.T) {
 
 	if result.Packages.PackageLicenses[0] != "NOASSERTION" {
 		t.Errorf("expected NOASSERTION for missing license, got %q", result.Packages.PackageLicenses[0])
+	}
+}
+
+func TestParseToleratesMalformedCryptoMetadataAndObjectDescription(t *testing.T) {
+	raw := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6",
+		"metadata":{"component":{"type":"application","bom-ref":"root","name":"app","description":{"text":"source"}}},
+		"components":[{"type":"cryptographic-asset","bom-ref":"rsa","name":"RSA-PSS",
+			"cryptoProperties":{"assetType":"algorithm","algorithmProperties":{
+				"certificationLevel":"FIPS 140-3","classicalSecurityLevel":"112"}}}]}`)
+	if _, err := Parse(raw, "app.json", ""); err != nil {
+		t.Fatalf("previously accepted document rejected: %v", err)
+	}
+}
+
+func TestParseIncludesNestedComponentsForOrdinarySBOMs(t *testing.T) {
+	raw := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+		{"type":"library","bom-ref":"parent","name":"parent","components":[
+			{"type":"library","bom-ref":"child","name":"child"}]}]}`)
+	result, err := Parse(raw, "nested.json", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Packages.PackageSPDXIDs, []string{"parent", "child"}) ||
+		!reflect.DeepEqual(result.Packages.PackageNames, []string{"parent", "child"}) {
+		t.Fatalf("nested packages = %v / %v", result.Packages.PackageSPDXIDs, result.Packages.PackageNames)
 	}
 }
 

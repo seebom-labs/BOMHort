@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
+	"github.com/seebom-labs/bomhort/backend/internal/apikey"
 	"github.com/seebom-labs/bomhort/backend/internal/exploit"
 	"github.com/seebom-labs/bomhort/backend/internal/ingestpath"
+	"github.com/seebom-labs/bomhort/backend/internal/kev"
 	"github.com/seebom-labs/bomhort/backend/internal/origin"
 	"github.com/seebom-labs/bomhort/backend/internal/tags"
 )
@@ -68,11 +70,16 @@ type S3BucketConfig struct {
 // Config holds all configuration values, read from environment variables.
 type Config struct {
 	// ClickHouse connection
-	ClickHouseHost     string
-	ClickHousePort     int
-	ClickHouseDatabase string
-	ClickHouseUser     string
-	ClickHousePassword string
+	ClickHouseHost       string
+	ClickHousePort       int
+	ClickHouseDatabase   string
+	ClickHouseUser       string
+	ClickHousePassword   string
+	ClickHouseSecure     bool   // Enable TLS for ClickHouse connection (CLICKHOUSE_SECURE)
+	ClickHouseSkipVerify bool   // Skip TLS certificate verification (CLICKHOUSE_SKIP_VERIFY)
+	ClickHouseCAFile     string // Path to custom CA cert file (CLICKHOUSE_CA_FILE)
+	ClickHouseCertFile   string // Path to client certificate file (CLICKHOUSE_CERT_FILE)
+	ClickHouseKeyFile    string // Path to client private key file (CLICKHOUSE_KEY_FILE)
 
 	// Per-query limits sent as ClickHouse session settings on every query of
 	// this process (#344-I). 0 means "not set": the server or user profile
@@ -109,8 +116,9 @@ type Config struct {
 	RateLimitMax         int    // Requests per IP per 10s window; 0 disables the limiter
 
 	// Worker
-	WorkerID        string
-	WorkerBatchSize int
+	WorkerID          string
+	WorkerBatchSize   int
+	MaxDocumentSizeMB int // Max accepted document size for worker parsing, in MB (default 50; 0 = unlimited)
 
 	// AdvisorySources are the OSV-format advisory feeds from ADVISORY_SOURCES
 	// ("name|index[|purl-prefix…]", comma-separated). The cve-refresher
@@ -124,6 +132,12 @@ type Config struct {
 	// each index (EXPLOIT_SOURCES, EXPLOIT_<SOURCE>_URL).
 	SkipExploitRefs bool
 	ExploitFeeds    []exploit.Feed
+
+	// CISA KEV catalogue sync (cve-refresher, #410). SkipKEV disables the
+	// daily feed sync; KEVFeedURL overrides the default CISA JSON URL (https://
+	// or file:// for air-gapped mirrors).
+	SkipKEV    bool
+	KEVFeedURL string
 
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
@@ -148,7 +162,12 @@ type Config struct {
 	// ExceptionsRefreshInterval is how often the exceptions are re-read, so
 	// a ConfigMap edit or a new remote version takes effect without a
 	// restart. 0 disables polling.
-	ExceptionsRefreshInterval time.Duration
+	ExceptionsRefreshInterval   time.Duration
+	CryptoPolicyFile            string
+	CryptoPolicySource          string
+	CryptoPolicySourceToken     string
+	CryptoPolicyRefreshInterval string
+	CryptoLibrariesFile         string
 	// PrivateVulnerabilitiesFile is the path to private-vulnerabilities.json.
 	PrivateVulnerabilitiesFile string
 	// PrivateVulnerabilitiesSource replaces PrivateVulnerabilitiesFile with
@@ -161,8 +180,9 @@ type Config struct {
 	// ProjectGroupsFile is the optional mapping file that assigns projects
 	// to parents explicitly (internal/projectgroup). A missing file means
 	// "no explicit rules"; the automatic grouping still applies.
-	ProjectGroupsFile string
-	LicensePolicyFile string // Path to license-policy.json
+	ProjectGroupsFile     string
+	LicensePolicyFile     string // Path to license-policy.json
+	RemediationPolicyFile string // Path to remediation-policy.json
 	// LicenseExpressionMode overrides the policy file's expressionMode for
 	// compound SPDX expressions: "strict" | "permissive-wins" | "off".
 	// Empty (default) defers to the policy file, then the built-in default.
@@ -203,14 +223,16 @@ type Config struct {
 	IngestPathLayout string
 
 	// API Authentication (opt-in, all empty by default)
-	AuthEnabled  bool     // Enable auth middleware (default false)
-	ServiceToken string   // Shared secret for upstream proxy/gateway integrations
-	APIKeys      []string // Pre-shared API keys for direct API consumers (CI/CD, scripts)
-	BadgesPublic bool     // Opt out /api/v1/badges/* from auth when AUTH_ENABLED=true
-	BrandName    string   // Brand label for badges, resolved from ui-config.json or BRAND_NAME
+	AuthEnabled  bool         // Enable auth middleware (default false)
+	ServiceToken string       // Shared secret for upstream proxy/gateway integrations
+	APIKeys      []string     // Pre-shared API keys for direct API consumers (CI/CD, scripts)
+	NamedAPIKeys []apikey.Key // Named, scoped API keys (#456) from API_KEYS_JSON
+	BadgesPublic bool         // Opt out /api/v1/badges/* from auth when AUTH_ENABLED=true
+	BrandName    string       // Brand label for badges, resolved from ui-config.json or BRAND_NAME
 
 	// Push-model upload (#135)
-	MaxUploadSizeMB int // Max accepted body size for POST /api/v1/sboms/upload, in MB (default 50)
+	MaxUploadSizeMB      int // Max accepted body size for POST /api/v1/sboms/upload, in MB (default 50)
+	MaxConcurrentUploads int // Max concurrent uploads allowed (default 10; 0 = unlimited)
 
 	// Transparency Exchange API (TEA Beta 2, #534).
 	// Base URL advertised in /.well-known/tea. Empty = auto-detected from request.
@@ -278,12 +300,26 @@ const (
 
 // Load reads configuration from environment variables with sensible defaults.
 func Load() (*Config, error) {
+	clickHouseSecure, err := getEnvBoolStrict("CLICKHOUSE_SECURE", false)
+	if err != nil {
+		return nil, err
+	}
+	clickHouseSkipVerify, err := getEnvBoolStrict("CLICKHOUSE_SKIP_VERIFY", false)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg := &Config{
 		ClickHouseHost:             getEnv("CLICKHOUSE_HOST", "localhost"),
 		ClickHousePort:             getEnvInt("CLICKHOUSE_PORT", 9000),
 		ClickHouseDatabase:         getEnv("CLICKHOUSE_DATABASE", "bomhort"),
 		ClickHouseUser:             getEnv("CLICKHOUSE_USER", "default"),
 		ClickHousePassword:         getEnv("CLICKHOUSE_PASSWORD", ""),
+		ClickHouseSecure:           clickHouseSecure,
+		ClickHouseSkipVerify:       clickHouseSkipVerify,
+		ClickHouseCAFile:           getEnv("CLICKHOUSE_CA_FILE", ""),
+		ClickHouseCertFile:         getEnv("CLICKHOUSE_CERT_FILE", ""),
+		ClickHouseKeyFile:          getEnv("CLICKHOUSE_KEY_FILE", ""),
 		SBOMDir:                    getEnv("SBOM_DIR", "./sboms"),
 		SBOMDirDisabled:            getEnvBool("SBOM_DIR_DISABLED", false),
 		APIPort:                    getEnvInt("API_PORT", 8080),
@@ -308,9 +344,12 @@ func Load() (*Config, error) {
 		SBOMLimit:                  getEnvInt("SBOM_LIMIT", 0),
 		IgnorePrefix:               getEnv("SBOM_IGNORE_PREFIX", "_"),
 		ExceptionsFile:             getEnv("EXCEPTIONS_FILE", "/data/config/license-exceptions.json"),
+		CryptoPolicyFile:           getEnv("CRYPTO_POLICY_FILE", "/data/config/crypto-policy.json"),
+		CryptoLibrariesFile:        getEnv("CRYPTO_LIBRARIES_FILE", ""),
 		PrivateVulnerabilitiesFile: getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
 		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
 		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
+		RemediationPolicyFile:      getEnv("REMEDIATION_POLICY_FILE", "/data/config/remediation-policy.json"),
 		LicenseExpressionMode:      strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),
 		GitHubToken:                getEnv("GITHUB_TOKEN", ""),
 		ClusterName:                getEnv("CLUSTER_NAME", ""),
@@ -326,6 +365,8 @@ func Load() (*Config, error) {
 		BadgesPublic:               getEnvBool("BADGES_PUBLIC", false),
 		BrandName:                  getEnv("BRAND_NAME", "BOMHort"),
 		MaxUploadSizeMB:            getEnvInt("MAX_UPLOAD_SIZE_MB", 50),
+		MaxConcurrentUploads:       getEnvInt("MAX_CONCURRENT_UPLOADS", 10),
+		MaxDocumentSizeMB:          boundedMB(getEnvInt("MAX_DOCUMENT_SIZE_MB", 50)),
 		TEABaseURL:                 strings.TrimRight(getEnv("TEA_BASE_URL", ""), "/"),
 
 		OriginalStoreBackend:  strings.ToLower(getEnv("ORIGINAL_STORE_BACKEND", OriginalStoreAuto)),
@@ -342,6 +383,13 @@ func Load() (*Config, error) {
 		MCPServiceToken:   getEnv("MCP_SERVICE_TOKEN", ""),
 		MCPRequestTimeout: getEnvInt("MCP_REQUEST_TIMEOUT_SECONDS", 30),
 	}
+	if err := cfg.ValidateClickHouseTLS(); err != nil {
+		return nil, err
+	}
+
+	if cfg.MaxConcurrentUploads < 0 {
+		return nil, fmt.Errorf("invalid MAX_CONCURRENT_UPLOADS %d (want a non-negative integer; 0 disables the limit)", cfg.MaxConcurrentUploads)
+	}
 
 	if err := loadClickHouseLimits(cfg); err != nil {
 		return nil, err
@@ -357,10 +405,46 @@ func Load() (*Config, error) {
 	}
 	cfg.ExploitFeeds = feeds
 
+	cfg.SkipKEV = getEnvBool("SKIP_KEV", false)
+	kevURL, err := loadKEVFeedURL()
+	if err != nil {
+		return nil, err
+	}
+	cfg.KEVFeedURL = kevURL
+
 	switch cfg.MCPTransport {
 	case MCPTransportStdio, MCPTransportHTTP:
 	default:
 		return nil, fmt.Errorf("invalid MCP_TRANSPORT %q (want stdio|http)", cfg.MCPTransport)
+	}
+
+	namedKeys, err := apikey.ParseKeysJSON(getEnv("API_KEYS_JSON", ""))
+	if err != nil {
+		return nil, fmt.Errorf("invalid API_KEYS_JSON: %w", err)
+	}
+	cfg.NamedAPIKeys = namedKeys
+
+	// Reject duplicate secrets between named API keys and SERVICE_TOKEN / flat API_KEYS (#456).
+	// The service-token and flat-key checks run first in auth middleware, so secret reuse
+	// would authenticate without a named key context, silently bypassing scope restrictions.
+	if cfg.ServiceToken != "" {
+		for _, k := range cfg.NamedAPIKeys {
+			if k.Secret == cfg.ServiceToken {
+				return nil, fmt.Errorf("named API key %q reuses SERVICE_TOKEN secret", k.Name)
+			}
+		}
+		for _, flat := range cfg.APIKeys {
+			if flat == cfg.ServiceToken {
+				return nil, fmt.Errorf("API_KEYS entry reuses SERVICE_TOKEN secret")
+			}
+		}
+	}
+	for _, flat := range cfg.APIKeys {
+		for _, k := range cfg.NamedAPIKeys {
+			if k.Secret == flat {
+				return nil, fmt.Errorf("named API key %q reuses a secret from API_KEYS", k.Name)
+			}
+		}
 	}
 
 	// The release ships one secret for every component, so an operator who set
@@ -369,8 +453,12 @@ func Load() (*Config, error) {
 	if cfg.MCPServiceToken == "" {
 		cfg.MCPServiceToken = cfg.ServiceToken
 	}
-	if cfg.MCPAPIKey == "" && len(cfg.APIKeys) > 0 {
-		cfg.MCPAPIKey = cfg.APIKeys[0]
+	if cfg.MCPAPIKey == "" {
+		if len(cfg.APIKeys) > 0 {
+			cfg.MCPAPIKey = cfg.APIKeys[0]
+		} else if len(cfg.NamedAPIKeys) > 0 {
+			cfg.MCPAPIKey = cfg.NamedAPIKeys[0].Secret
+		}
 	}
 
 	switch cfg.OriginalStoreBackend {
@@ -392,6 +480,10 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid EXCEPTIONS_REFRESH_INTERVAL %q (want a duration such as 60s, or 0 to disable)", os.Getenv("EXCEPTIONS_REFRESH_INTERVAL"))
 	}
 	cfg.ExceptionsRefreshInterval = interval
+
+	cfg.CryptoPolicySource = strings.TrimSpace(getEnv("CRYPTO_POLICY_SOURCE", ""))
+	cfg.CryptoPolicySourceToken = getEnv("CRYPTO_POLICY_SOURCE_TOKEN", "")
+	cfg.CryptoPolicyRefreshInterval = getEnv("CRYPTO_POLICY_REFRESH_INTERVAL", "60s")
 
 	cfg.PrivateVulnerabilitiesSource = strings.TrimSpace(getEnv("PRIVATE_VULNERABILITIES_SOURCE", ""))
 	cfg.PrivateVulnerabilitiesSourceToken = getEnv("PRIVATE_VULNERABILITIES_SOURCE_TOKEN", "")
@@ -499,6 +591,22 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
+// ValidateClickHouseTLS rejects TLS options that would otherwise be ignored
+// and incomplete mutual-TLS credentials. It is also called by the connection
+// builder because some callers construct Config directly instead of using Load.
+func (c *Config) ValidateClickHouseTLS() error {
+	if !c.ClickHouseSecure {
+		if c.ClickHouseSkipVerify || c.ClickHouseCAFile != "" || c.ClickHouseCertFile != "" || c.ClickHouseKeyFile != "" {
+			return fmt.Errorf("ClickHouse TLS options require CLICKHOUSE_SECURE=true")
+		}
+		return nil
+	}
+	if (c.ClickHouseCertFile == "") != (c.ClickHouseKeyFile == "") {
+		return fmt.Errorf("CLICKHOUSE_CERT_FILE and CLICKHOUSE_KEY_FILE must be configured together")
+	}
+	return nil
+}
+
 // IngestLayout returns the parsed instance-wide ingestion path layout.
 // Load() already rejects a malformed layout, so the parse cannot fail here;
 // a disabled layout is returned rather than propagating a second error to
@@ -600,9 +708,16 @@ func (c *Config) OriginalStoreBucket() string {
 
 // ClickHouseDSN returns the ClickHouse connection string.
 func (c *Config) ClickHouseDSN() string {
-	return fmt.Sprintf("clickhouse://%s:%s@%s:%d/%s",
+	secureParam := ""
+	if c.ClickHouseSecure {
+		secureParam = "?secure=true"
+		if c.ClickHouseSkipVerify {
+			secureParam += "&skip_verify=true"
+		}
+	}
+	return fmt.Sprintf("clickhouse://%s:%s@%s:%d/%s%s",
 		c.ClickHouseUser, c.ClickHousePassword,
-		c.ClickHouseHost, c.ClickHousePort, c.ClickHouseDatabase)
+		c.ClickHouseHost, c.ClickHousePort, c.ClickHouseDatabase, secureParam)
 }
 
 // deduplicateBuckets removes duplicate bucket entries by name.
@@ -627,6 +742,16 @@ func getEnv(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+// boundedMB maps an unusable size limit to the 50 MB default: a negative value
+// would silently mean "unlimited" downstream, and a huge one overflows the
+// MB-to-bytes multiplication. 0 stays "unlimited" on purpose.
+func boundedMB(mb int) int {
+	if mb < 0 || mb > 1<<20 {
+		return 50
+	}
+	return mb
 }
 
 func getEnvInt(key string, fallback int) int {
@@ -718,6 +843,18 @@ func getEnvBool(key string, fallback bool) bool {
 	return val == "1" || val == "true" || val == "yes"
 }
 
+func getEnvBoolStrict(key string, fallback bool) (bool, error) {
+	val, ok := os.LookupEnv(key)
+	if !ok {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(strings.TrimSpace(val))
+	if err != nil {
+		return false, fmt.Errorf("invalid %s %q (want a boolean such as true or false)", key, val)
+	}
+	return parsed, nil
+}
+
 func boolPtr(v bool) *bool { return &v }
 
 // parseAPIKeys splits a comma-separated list of API keys, trimming whitespace
@@ -789,4 +926,12 @@ func loadExploitFeeds() ([]exploit.Feed, error) {
 		feeds = append(feeds, exploit.Feed{Source: n, URL: u})
 	}
 	return feeds, nil
+}
+
+func loadKEVFeedURL() (string, error) {
+	u := strings.TrimSpace(getEnv("KEV_FEED_URL", kev.DefaultFeedURL))
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "file://") {
+		return "", fmt.Errorf("invalid KEV_FEED_URL (want an https:// or file:// URL)")
+	}
+	return u, nil
 }

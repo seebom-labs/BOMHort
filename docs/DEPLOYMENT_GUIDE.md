@@ -17,6 +17,51 @@ CI runs the migrations and every API query against that exact image and against 
 
 Running a newer ClickHouse via `clickhouse.installation.podTemplate.containerImage` works, but only 24.8 and 24.12 are tested. Older than 24.8 is unsupported.
 
+### ClickHouse TLS and client certificates
+
+Set TLS on the **client connection** with `clickhouse.tls.enabled`. Configure the host and native secure port exposed by your ClickHouse service (commonly `9440`). The chart mounts certificate material from an existing Kubernetes Secret into the API gateway, ingestion watcher, parsing worker, CVE refresher, and migration jobs. The private key is never stored in Helm values.
+
+Create a Secret with the server CA and, when the server requires mutual TLS, both client files:
+
+```sh
+kubectl -n bomhort create secret generic bomhort-clickhouse-tls \
+  --from-file=ca.crt=./ca.crt \
+  --from-file=client.crt=./client.crt \
+  --from-file=client.key=./client.key
+```
+
+Configure the chart:
+
+```yaml
+clickhouse:
+  host: clickhouse.example.com
+  port: 9440
+  tls:
+    enabled: true
+    skipVerify: false
+    existingSecret: bomhort-clickhouse-tls
+    caKey: ca.crt
+    clientCertKey: client.crt # omit for server-authenticated TLS only
+    clientKeyKey: client.key  # set together with clientCertKey
+```
+
+For a public CA, omit `existingSecret` and `caKey`; the clients use their system trust store. `skipVerify: true` disables server identity checks and is intended only for isolated development. The schema migration job and the target-side ClickHouse client in the data migration hook use the same TLS settings. This configures BOMHort's clients; enabling TLS on a ClickHouse Operator managed server remains a separate server-side ClickHouse configuration. `CLICKHOUSE_SECURE` and `CLICKHOUSE_SKIP_VERIFY` must be valid booleans, and certificate/key settings without TLS or an incomplete mTLS pair make the application fail at startup.
+
+Docker Compose accepts the same environment settings. Put the files under `CLICKHOUSE_TLS_DIR` (default `./certs/clickhouse`) and use container paths for file variables:
+
+```dotenv
+CLICKHOUSE_HOST=clickhouse.example.com
+CLICKHOUSE_PORT=9440
+CLICKHOUSE_SECURE=true
+CLICKHOUSE_SKIP_VERIFY=false
+CLICKHOUSE_TLS_DIR=./certs/clickhouse
+CLICKHOUSE_CA_FILE=/run/secrets/clickhouse-tls/ca.crt
+CLICKHOUSE_CERT_FILE=/run/secrets/clickhouse-tls/client.crt
+CLICKHOUSE_KEY_FILE=/run/secrets/clickhouse-tls/client.key
+```
+
+The Compose certificate directory is mounted read-only into every backend service. Leave all TLS variables at their defaults for the local plaintext ClickHouse service.
+
 ### Chart source: published release or working tree
 
 The examples below install from the working tree (`deploy/helm/bomhort/`). For a published release use the OCI chart — it deploys the images of exactly that release (leave `image.tag` unset):
@@ -693,6 +738,19 @@ cveRefresher:
 For air-gapped installs, mirror the three files and point `urls` at an internal `https://` location, or at `file:///path` on a volume you mount into the CronJob. Outside Helm the variables are `SKIP_EXPLOIT_REFS`, `EXPLOIT_SOURCES` (comma-separated) and `EXPLOIT_NUCLEI_URL` / `EXPLOIT_METASPLOIT_URL` / `EXPLOIT_EXPLOITDB_URL`. An unknown source name or URL scheme stops the refresher at startup. Plain `http://` is refused — in the URL and as a redirect target — because an index rewritten in transit would plant false exploit matches; use `https://` or `file://`.
 
 The data lives in `exploit_refs` (migration `033`). Findings are matched against it at query time, by `vuln_id` or any alias, so nothing has to be re-scanned when a new exploit appears.
+
+### CISA KEV Catalogue
+
+The `cve-refresher` CronJob also downloads the CISA Known Exploited Vulnerabilities (KEV) catalogue JSON (~2 MB, defaulting to CISA's official `cisagov/kev-data` GitHub mirror) on each run and stores it in `kev_catalog` with sync outcomes recorded in `kev_sync_status` (migration `043`). When both `catalogVersion` and `dateReleased` match the latest stored snapshot, the insert is skipped.
+
+```yaml
+cveRefresher:
+  kev:
+    enabled: true    # false: skip the KEV sync (SKIP_KEV=true)
+    feedUrl: ""      # empty = upstream CISA JSON feed
+```
+
+For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL or a `file:///path` on a mounted volume. Plain `http://` URLs and redirects away from `https://` are refused. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
 
 ## 8. Verifying the Deployment
 

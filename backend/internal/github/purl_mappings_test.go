@@ -82,6 +82,8 @@ func TestExtractGitHubRepoImportPathDiffersFromRepo(t *testing.T) {
 	}{
 		{"pkg:golang/gopkg.in/yaml.v3@v3.0.1", "go-yaml/yaml"},
 		{"pkg:golang/gopkg.in/yaml.v2@v2.4.0", "go-yaml/yaml"},
+		// Same code as gopkg.in/yaml.v3, but served from the active successor.
+		{"pkg:golang/go.yaml.in/yaml/v3@v3.0.4", "yaml/go-yaml"},
 		{"pkg:golang/k8s.io/client-go@v0.29.0", "kubernetes/client-go"},
 		{"pkg:golang/google.golang.org/grpc@v1.58.3", "grpc/grpc-go"},
 		{"pkg:golang/go.uber.org/zap@v1.27.0", "uber-go/zap"},
@@ -105,4 +107,3 @@ func TestExtractGitHubRepoImportPathDiffersFromRepo(t *testing.T) {
 		}
 	}
 }
-
