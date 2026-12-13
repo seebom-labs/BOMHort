@@ -273,6 +273,7 @@ Lightweight daily CronJob that queries all unique PURLs (~20k) against the OSV A
 - **Rate Limiting:** Token bucket (10 req/s, burst 5)
 - **Retry:** Exponential backoff on HTTP 429/503
 - **Fixed version:** An OSV entry lists the fixes of every package and release line it affects (`stdlib` fixed in `1.21.9` and `1.22.2`, `golang.org/x/net` in `0.23.0`). A finding's `fixed_version` is read from the entry's `affected[]` for that finding's package only, from the range that covers the package's version (SemVer ranges and the apk/dpkg/rpm `ECOSYSTEM` ranges). When that range cannot be evaluated (an `ECOSYSTEM` range without a comparator, such as PyPI or Maven), it is the package's first listed fix: the release line is not guessed. An interval that ends in `last_affected` has no fix and stores an empty `fixed_version`.
+- **Versionless PURLs** (`pkg:npm/next@`, `pkg:pypi/jinja2`) are not queried: osv.dev answers them with every advisory the package ever had, not the ones that affect the installed version. Such a package gets no OSV findings until its SBOM carries a version.
 
 ## License Governance
 

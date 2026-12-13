@@ -323,6 +323,11 @@ func PURLToQuery(s string) BatchQuery {
 // The returned Results slice preserves 1:1 positional alignment with the input
 // purls slice, even if some input PURLs are empty strings.
 // Use HydrateVulns() to fetch full details (severity, affected, etc.).
+//
+// A PURL without a version is not sent and gets an empty result, like an
+// empty string: osv.dev answers a versionless query with every advisory the
+// package ever had, which would be stored as findings for a version nobody
+// knows.
 func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse, error) {
 	if len(purls) == 0 {
 		return &BatchResponse{}, nil
@@ -332,12 +337,20 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 	// the returned Results slice maintains 1:1 positional alignment with purls.
 	queries := make([]BatchQuery, 0, len(purls))
 	nonEmptyIndices := make([]int, 0, len(purls))
-	for idx, purl := range purls {
-		if purl == "" {
+	versionless := 0
+	for idx, s := range purls {
+		if s == "" {
+			continue
+		}
+		if !purl.HasVersion(s) {
+			versionless++
 			continue
 		}
 		nonEmptyIndices = append(nonEmptyIndices, idx)
-		queries = append(queries, PURLToQuery(purl))
+		queries = append(queries, PURLToQuery(s))
+	}
+	if versionless > 0 {
+		log.Printf("  OSV: %d of %d PURLs have no version and were not queried", versionless, len(purls))
 	}
 
 	if len(queries) == 0 {
