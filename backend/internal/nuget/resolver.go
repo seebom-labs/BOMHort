@@ -145,6 +145,17 @@ func (r *Resolver) Resolve(ctx context.Context, purl string) string {
 	return lic
 }
 
+// Explain reports why a NuGet purl stayed unresolved (a license.Reason* value,
+// "" when unknown). handled is false for non-NuGet purls or versionless purls,
+// because the NuGet registration leaf requires an exact version.
+func (r *Resolver) Explain(purl string) (handled bool, reason string, latest bool) {
+	id, version, ok := ExtractNuGetPackage(purl)
+	if !ok || version == "" {
+		return false, "", false
+	}
+	return true, r.Reason(CacheKey(id, version)), false
+}
+
 type registrationLeaf struct {
 	CatalogEntry json.RawMessage `json:"catalogEntry"`
 }

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/license"
 )
 
 func TestExtractNuGetPackage(t *testing.T) {
@@ -237,5 +239,58 @@ func TestOversizedResponseIsNotDecoded(t *testing.T) {
 	}
 	if _, found := r.LoadValue(CacheKey("Huge", "1.0.0")); found {
 		t.Fatal("oversized response must not be cached")
+	}
+}
+
+func TestExplain(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reg/nolicense/1.0.0.json":
+			_, _ = w.Write([]byte(`{"catalogEntry":{"id":"NoLicense","version":"1.0.0"}}`))
+		case "/reg/flaky/1.0.0.json":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	r := NewResolverWithBase(srv.URL+"/reg", nil)
+	ctx := context.Background()
+
+	_ = r.Resolve(ctx, "pkg:nuget/Private.Pkg@1.0.0")
+	_ = r.Resolve(ctx, "pkg:nuget/NoLicense@1.0.0")
+	_ = r.Resolve(ctx, "pkg:nuget/Flaky@1.0.0")
+
+	cases := []struct {
+		purl       string
+		wantHandle bool
+		wantReason string
+	}{
+		{"pkg:nuget/Private.Pkg@1.0.0", true, license.ReasonNotPublished},
+		{"pkg:nuget/NoLicense@1.0.0", true, license.ReasonNoLicenseUpstream},
+		{"pkg:nuget/Flaky@1.0.0", true, ""},
+		{"pkg:nuget/NoVersion", false, ""},
+		{"pkg:npm/lodash@4.17.21", false, ""},
+	}
+	for _, tc := range cases {
+		handled, reason, latest := r.Explain(tc.purl)
+		if handled != tc.wantHandle || reason != tc.wantReason || latest {
+			t.Errorf("Explain(%q) = (%v, %q, %v), want (%v, %q, false)",
+				tc.purl, handled, reason, latest, tc.wantHandle, tc.wantReason)
+		}
+	}
+
+	// PreloadCache round-trip preserves negative reasons and ignores legacy "".
+	offline := NewResolverWithBase("http://127.0.0.1:9999", nil)
+	offline.PreloadCache(map[string]string{
+		"gone@1.0.0":   "!" + license.ReasonNotPublished,
+		"legacy@1.0.0": "",
+	})
+	if handled, reason, _ := offline.Explain("pkg:nuget/Gone@1.0.0"); !handled || reason != license.ReasonNotPublished {
+		t.Errorf("preloaded Explain(Gone) = (%v, %q), want (true, %q)", handled, reason, license.ReasonNotPublished)
+	}
+	if handled, reason, _ := offline.Explain("pkg:nuget/Legacy@1.0.0"); !handled || reason != "" {
+		t.Errorf("preloaded Explain(Legacy) = (%v, %q), want (true, \"\")", handled, reason)
 	}
 }

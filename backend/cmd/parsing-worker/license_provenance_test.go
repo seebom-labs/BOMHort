@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/nuget"
 )
 
 // plainResolver resolves nothing and does not implement explainer.
@@ -249,5 +252,43 @@ func TestResolvePackageLicenses_GitHubRateLimitAborts(t *testing.T) {
 	wrapped := &deferError{until: time.Now().Add(time.Hour), cause: err}
 	if !errors.As(error(wrapped), &d) || !errors.Is(wrapped, gh.ErrRateLimited) {
 		t.Error("deferError must unwrap to ErrRateLimited")
+	}
+}
+
+func TestResolvePackageLicenses_NuGetExplainPreservesReason(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/reg/no.license.pkg/1.0.0.json":
+			_, _ = w.Write([]byte(`{"catalogEntry":{"id":"No.License.Pkg","version":"1.0.0"}}`))
+		case "/reg/flaky.pkg/1.0.0.json":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	nugetResolver := nuget.NewResolverWithBase(srv.URL+"/reg", nil)
+	resolvers := []registryResolver{{"nuget", nugetResolver}}
+
+	purls := []string{
+		"pkg:nuget/Private.Internal@1.0.0",
+		"pkg:nuget/No.License.Pkg@1.0.0",
+		"pkg:nuget/Flaky.Pkg@1.0.0",
+	}
+	licenses := []string{"NOASSERTION", "NOASSERTION", "NOASSERTION"}
+
+	sources, _, err := resolvePackageLicenses(context.Background(), nil, resolvers, purls, licenses, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources[0] != license.ReasonNotPublished {
+		t.Errorf("sources[0] = %q, want %q", sources[0], license.ReasonNotPublished)
+	}
+	if sources[1] != license.ReasonNoLicenseUpstream {
+		t.Errorf("sources[1] = %q, want %q", sources[1], license.ReasonNoLicenseUpstream)
+	}
+	if sources[2] != license.ReasonUnresolved {
+		t.Errorf("sources[2] = %q, want %q", sources[2], license.ReasonUnresolved)
 	}
 }
