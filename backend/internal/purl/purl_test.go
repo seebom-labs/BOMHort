@@ -55,10 +55,28 @@ func TestDistroRelease(t *testing.T) {
 		"alpine":      "",
 		"rocky-linux": "",
 		"rhel":        "",
+		// The current Ubuntu release must not fall through to its codename.
+		"ubuntu-questing": "25.10",
+		"questing":        "25.10",
+		"ubuntu-xenial":   "16.04",
+		"kinetic":         "22.10",
 	}
 	for in, want := range cases {
 		if got := DistroRelease(in); got != want {
 			t.Errorf("DistroRelease(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestUbuntuCodenamesComplete fails when a codename in the table does not
+// resolve, so a release added to one place is not forgotten in the other.
+func TestUbuntuCodenamesComplete(t *testing.T) {
+	for code, rel := range ubuntuCodenames {
+		if got := DistroRelease(code); got != rel {
+			t.Errorf("DistroRelease(%q) = %q, want %q", code, got, rel)
+		}
+		if got := DistroRelease("ubuntu-" + code); got != rel {
+			t.Errorf("DistroRelease(%q) = %q, want %q", "ubuntu-"+code, got, rel)
 		}
 	}
 }
