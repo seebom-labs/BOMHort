@@ -8,27 +8,6 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
-// globalSearchProjectKeyExpr derives a stable project key from an SBOM row
-// aliased as `s`: S3 paths yield org/repo (or bucket-relative project), and
-// document names of the form "Project - component version" yield "Project".
-const globalSearchProjectKeyExpr = `
-	multiIf(
-		position(s.source_file, 's3://') = 1,
-		if(
-			length(splitByChar('/', replaceOne(s.source_file, 's3://', ''))) > 4,
-			arrayStringConcat(arraySlice(splitByChar('/', replaceOne(s.source_file, 's3://', '')), 2, 2), '/'),
-			arrayElement(splitByChar('/', replaceOne(s.source_file, 's3://', '')), 2)
-		),
-		s.document_name != '',
-		if(
-			position(s.document_name, ' - ') > 0,
-			trim(BOTH ' ' FROM substring(s.document_name, 1, position(s.document_name, ' - ') - 1)),
-			s.document_name
-		),
-		s.source_file
-	)
-`
-
 // QueryGlobalSearch runs a faceted search across packages, projects,
 // vulnerabilities, and licenses. Each facet returns at most `limit` items
 // plus a total match count. Facet queries run concurrently.
@@ -115,15 +94,20 @@ func (c *Client) searchPackagesFacet(ctx context.Context, pattern string, limit 
 	return rows.Err()
 }
 
+// searchProjectsFacet resolves projects through projectKeyExpr, the rule
+// GET /api/v1/projects uses, so a configured project label wins and a hit
+// carries the name the project list shows. A project also matches when one
+// of its SBOMs' document names does, so searching for the product an SBOM
+// describes still finds the project it was filed under.
 func (c *Client) searchProjectsFacet(ctx context.Context, pattern string, limit uint64, resp *dto.GlobalSearchResponse) error {
 	if err := c.Conn.QueryRow(ctx, fmt.Sprintf(`
 		SELECT count() FROM (
 			SELECT %s AS project_name
 			FROM (SELECT * FROM sboms FINAL) AS s
 			GROUP BY project_name
-			HAVING project_name ILIKE ?
+			HAVING project_name ILIKE ? OR countIf(s.document_name ILIKE ?) > 0
 		)
-	`, globalSearchProjectKeyExpr), pattern).Scan(&resp.TotalProjects); err != nil {
+	`, projectKeyExpr), pattern, pattern).Scan(&resp.TotalProjects); err != nil {
 		return fmt.Errorf("failed to count project search results: %w", err)
 	}
 
@@ -137,14 +121,15 @@ func (c *Client) searchProjectsFacet(ctx context.Context, pattern string, limit 
 				s.sbom_id,
 				s.ingested_at,
 				s.document_version,
+				s.document_name,
 				%s AS project_name
 			FROM (SELECT * FROM sboms FINAL) AS s
 		) AS s
 		GROUP BY project_name
-		HAVING project_name ILIKE ?
+		HAVING project_name ILIKE ? OR countIf(s.document_name ILIKE ?) > 0
 		ORDER BY sbom_count DESC, project_name ASC
 		LIMIT ?
-	`, globalSearchProjectKeyExpr), pattern, limit)
+	`, projectKeyExpr), pattern, pattern, limit)
 	if err != nil {
 		return fmt.Errorf("failed to search projects: %w", err)
 	}
