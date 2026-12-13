@@ -139,7 +139,9 @@ test.describe('Vulnerabilities', () => {
     await expect(page.locator('.export-btn')).not.toHaveAttribute('href', /[?&]kev=true/);
 
     // Deep-linking /vulnerabilities?kev=true pre-selects the KEV filter.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.goto('/vulnerabilities?kev=true');
     await expect(page.getByLabel('CISA KEV filter')).toHaveValue('true');
+    await expect(page.locator('.export-btn')).toHaveAttribute('href', /[?&]kev=true/);
   });
 });
