@@ -827,6 +827,13 @@ func TestReleaseMatches(t *testing.T) {
 		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9", "9.2", false},
 		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9.2", "9", true},
 		{"pkg:rpm/rhel/openssl@3.0.7?distro=rhel-9.2", "9.3", false},
+		// A qualifier that names only a distribution carries no release, so it
+		// must keep the finding like a PURL without the qualifier does.
+		{"pkg:deb/ubuntu/openssl@3.0.11?distro=ubuntu", "25.10", true},
+		{"pkg:deb/ubuntu/openssl@3.0.11?distro=ubuntu", "22.04", true},
+		{"pkg:deb/debian/openssl@3.0.11?distro=debian", "12", true},
+		{"pkg:apk/alpine/zlib@1.2.13-r0?distro=alpine", "3.19.1", true},
+		{"pkg:rpm/rocky-linux/openssl@3.0.7?distro=rocky-linux", "9.2", true},
 	}
 	for _, tc := range cases {
 		pp, ok := parsePURL(tc.purl)

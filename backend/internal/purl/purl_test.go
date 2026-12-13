@@ -48,6 +48,13 @@ func TestDistroRelease(t *testing.T) {
 		"ubuntu-22.04":  "22.04",
 		"v3.18":         "3.18",
 		"":              "",
+		// A qualifier that names a distribution but no release carries no
+		// release to match against, so it must not invent one.
+		"ubuntu":      "",
+		"Debian":      "",
+		"alpine":      "",
+		"rocky-linux": "",
+		"rhel":        "",
 	}
 	for in, want := range cases {
 		if got := DistroRelease(in); got != want {
