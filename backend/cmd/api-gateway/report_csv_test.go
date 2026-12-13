@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +165,8 @@ func TestVulnerabilityReportRejectsBadParams(t *testing.T) {
 		"/api/v1/reports/vulnerabilities?format=pdf",
 		"/api/v1/reports/vulnerabilities?format=CSV",
 		"/api/v1/reports/vulnerabilities?format=csv&scope=indirect",
+		"/api/v1/reports/vulnerabilities?format=csv&reachability=bogus",
+		"/api/v1/reports/vulnerabilities?format=csv&reachability=REACHABLE",
 		"/api/v1/reports/vulnerabilities?format=csv&exploit=yes",
 		"/api/v1/reports/vulnerabilities?format=csv&origin=invalid",
 		"/api/v1/reports/vulnerabilities?format=csv&min_cvss=11",
@@ -270,4 +273,91 @@ func TestVulnerabilityReportPassesSourceFilter(t *testing.T) {
 	if recBad.Code != http.StatusBadRequest {
 		t.Fatalf("status %d, want 400 for invalid source", recBad.Code)
 	}
+}
+
+func TestVulnerabilityReportPassesReachabilityFilter(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		want  string
+	}{
+		{"", ""},
+		{"&reachability=", ""},
+		{"&reachability=reachable", "reachable"},
+		{"&reachability=not_reachable", "not_reachable"},
+		{"&reachability=unknown", "unknown"},
+		{"&reachability=%20reachable%20", "reachable"},
+	} {
+		var got clickhouse.VulnFilter
+		called := false
+		h := vulnerabilityReportHandler(noParents, func(_ context.Context, _ string, f clickhouse.VulnFilter) (vulnerabilityRows, error) {
+			called = true
+			got = f
+			return &fakeVulnRows{}, nil
+		}, fixedNow)
+
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv"+tc.query, nil))
+		if rec.Code != http.StatusOK || !called {
+			t.Fatalf("query %q: status=%d called=%v body=%s", tc.query, rec.Code, called, rec.Body.String())
+		}
+		if got.Reachability != tc.want {
+			t.Errorf("query %q: Reachability = %q, want %q", tc.query, got.Reachability, tc.want)
+		}
+	}
+}
+
+func TestVulnerabilityReportMatchesListFilters(t *testing.T) {
+	const sharedQuery = "scope=direct&reachability=reachable&exploit=available&source=private&status=overdue&kev=true&min_cvss=7.5&sort=cvss_score&cwe=CWE-79&cluster=prod-eu&namespace=payments&project=checkout&origin=ci&tag=tier-1"
+
+	var listScope string
+	var listFilter clickhouse.VulnFilter
+	lister := &captureVulnLister{
+		onQuery: func(scope string, f clickhouse.VulnFilter) {
+			listScope = scope
+			listFilter = f
+		},
+	}
+	listRec := httptest.NewRecorder()
+	vulnListHandler(lister, noParents, nil).ServeHTTP(
+		listRec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?"+sharedQuery, nil),
+	)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body = %s", listRec.Code, listRec.Body.String())
+	}
+
+	var reportScope string
+	var reportFilter clickhouse.VulnFilter
+	reportRec := httptest.NewRecorder()
+	vulnerabilityReportHandler(noParents, func(_ context.Context, scope string, f clickhouse.VulnFilter) (vulnerabilityRows, error) {
+		reportScope = scope
+		reportFilter = f
+		return &fakeVulnRows{}, nil
+	}, fixedNow).ServeHTTP(
+		reportRec,
+		httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv&"+sharedQuery, nil),
+	)
+	if reportRec.Code != http.StatusOK {
+		t.Fatalf("report status = %d, body = %s", reportRec.Code, reportRec.Body.String())
+	}
+
+	if reportScope != listScope {
+		t.Errorf("scope mismatch: report=%q list=%q", reportScope, listScope)
+	}
+	if !reflect.DeepEqual(reportFilter, listFilter) {
+		t.Errorf("filter mismatch:\nreport=%+v\nlist  =%+v", reportFilter, listFilter)
+	}
+}
+
+type captureVulnLister struct {
+	onQuery func(scope string, f clickhouse.VulnFilter)
+}
+
+func (c *captureVulnLister) QueryVulnerabilities(_ context.Context, page, pageSize uint64, scope string, f clickhouse.VulnFilter) (*dto.PaginatedResponse[dto.VulnerabilityListItem], error) {
+	c.onQuery(scope, f)
+	return &dto.PaginatedResponse[dto.VulnerabilityListItem]{
+		Data:     []dto.VulnerabilityListItem{},
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
 }
