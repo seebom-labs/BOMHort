@@ -1373,9 +1373,10 @@ cveRefresher:
   kev:
     enabled: true    # false: skip the KEV sync (SKIP_KEV=true)
     feedUrl: ""      # empty = upstream CISA JSON feed
+    existingClaim: "" # or existingConfigMap: "" to mount a read-only file:// mirror
 ```
 
-For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL or a `file:///path` on a mounted volume. Plain `http://` URLs and redirects away from `https://` are refused. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
+For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL, or set `cveRefresher.kev.existingClaim` / `existingConfigMap` to mount a read-only volume (default `file:///data/kev/known_exploited_vulnerabilities.json`). Plain `http://` URLs and redirects away from `https://` are refused, and a populated catalogue (>50 entries) refuses a feed that drops by more than 50%. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
 
 ## 8b. EPSS Scores {#epss-scores}
 
