@@ -18,6 +18,15 @@ const MaxFeedBytes = 32 << 20
 // ErrTooLarge is returned when a KEV feed exceeds MaxFeedBytes.
 var ErrTooLarge = errors.New("KEV feed exceeds size limit")
 
+// MinPopulatedEntries is the stored-catalogue size above which SyncCISA refuses
+// a feed that shrinks the catalogue by more than 50% (e.g. a truncated or
+// single-entry error mirror replacing a full ~1,800-entry CISA catalogue).
+const MinPopulatedEntries uint64 = 50
+
+// ErrUnexpectedShrink is returned when a new KEV feed would shrink a populated
+// catalogue by more than 50%.
+var ErrUnexpectedShrink = errors.New("KEV feed shrank unexpectedly")
+
 // Fetcher opens a KEV feed document by URL.
 type Fetcher func(ctx context.Context, rawURL string) (io.ReadCloser, error)
 
@@ -248,6 +257,12 @@ func SyncCISA(ctx context.Context, store Store, fetch Fetcher, feedURL string, n
 			Entries:        len(cat.Entries),
 			Skipped:        true,
 		}, nil
+	}
+
+	if prev.EntryCount >= MinPopulatedEntries && uint64(len(cat.Entries))*2 < prev.EntryCount {
+		wrapped := fmt.Errorf("%w: entry count dropped from %d to %d (>50%% shrink)", ErrUnexpectedShrink, prev.EntryCount, len(cat.Entries))
+		recordFailure(wrapped)
+		return Result{Source: SourceCISA}, wrapped
 	}
 
 	rows := BuildRows(cat, now)
