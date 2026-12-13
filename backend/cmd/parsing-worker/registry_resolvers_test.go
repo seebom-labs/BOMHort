@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -66,9 +68,15 @@ func (f *fakeBatchResolver) CacheEntries() map[string]string { return f.cache }
 
 type fakeStore struct {
 	inserted map[string]map[string]string
+	calls    int
+	fail     bool
 }
 
 func (s *fakeStore) InsertRegistryLicenseCache(_ context.Context, registry string, entries map[string]string) error {
+	s.calls++
+	if s.fail {
+		return errors.New("temporary write failure")
+	}
 	if s.inserted == nil {
 		s.inserted = map[string]map[string]string{}
 	}
@@ -84,7 +92,7 @@ func TestApplyRegistryResolvers(t *testing.T) {
 	nuget := &fakeResolver{prefix: "pkg:nuget/", known: map[string]string{
 		"pkg:nuget/C@1": "Apache-2.0",
 	}}
-	resolvers := []registryResolver{{"npm", npm}, {"nuget", nuget}}
+	resolvers := []registryResolver{{name: "npm", resolver: npm}, {name: "nuget", resolver: nuget}}
 
 	purls := []string{"pkg:npm/a@1", "pkg:npm/b@1", "pkg:nuget/C@1", "pkg:golang/x@1", "", "pkg:nuget/D@1"}
 	licenses := []string{"NOASSERTION", "", "NONE", "NOASSERTION", "NOASSERTION", "BSD-3-Clause"}
@@ -119,7 +127,7 @@ func TestApplyRegistryResolvers_BatchResolverRunsAfterNPMForStillUnknownLicenses
 		"pkg:maven/g/a@1":  "Apache-2.0",
 		"pkg:cargo/skip@1": "BSD-3-Clause",
 	}}
-	resolvers := []registryResolver{{"npm", npm}, {"depsdev", depsdev}}
+	resolvers := []registryResolver{{name: "npm", resolver: npm}, {name: "depsdev", resolver: depsdev}}
 
 	purls := []string{"pkg:npm/a@1", "pkg:npm/b@1", "pkg:maven/g/a@1", "pkg:cargo/skip@1"}
 	licenses := []string{"NOASSERTION", "", "NONE", "MIT"}
@@ -143,7 +151,7 @@ func TestApplyRegistryResolvers_LicensesShorterThanPURLs(t *testing.T) {
 	r := &fakeResolver{prefix: "pkg:npm/", known: map[string]string{"pkg:npm/a@1": "MIT"}}
 	purls := []string{"pkg:npm/a@1", "pkg:npm/b@1"}
 	licenses := []string{"NOASSERTION"}
-	applyRegistryResolvers(context.Background(), []registryResolver{{"npm", r}}, purls, licenses, []string{""}, nil)
+	applyRegistryResolvers(context.Background(), []registryResolver{{name: "npm", resolver: r}}, purls, licenses, []string{""}, nil)
 	if licenses[0] != "MIT" || len(licenses) != 1 {
 		t.Errorf("got %v", licenses)
 	}
@@ -154,17 +162,42 @@ func TestPersistRegistryCaches(t *testing.T) {
 	r.PreloadCache(map[string]string{"a@1": "MIT", "b@1": "!not-published"})
 	empty := &fakeResolver{prefix: "pkg:nuget/"}
 	store := &fakeStore{}
+	resolvers := []registryResolver{
+		{name: "npm", resolver: r, persisted: maps.Clone(r.CacheEntries())},
+		{name: "nuget", resolver: empty, persisted: maps.Clone(empty.CacheEntries())},
+	}
 
-	persistRegistryCaches(context.Background(), store, []registryResolver{{"npm", r}, {"nuget", empty}})
+	persistRegistryCaches(context.Background(), store, resolvers)
+	if store.calls != 0 {
+		t.Fatalf("preloaded cache was re-persisted %d times", store.calls)
+	}
 
-	if got := store.inserted["npm"]; !reflect.DeepEqual(got, map[string]string{"a@1": "MIT", "b@1": "!not-published"}) {
-		t.Errorf("npm cache (with negative reasons) not persisted: %v", store.inserted)
+	r.cache["c@1"] = "!no-license-upstream"
+	persistRegistryCaches(context.Background(), store, resolvers)
+	if got := store.inserted["npm"]; !reflect.DeepEqual(got, map[string]string{"c@1": "!no-license-upstream"}) {
+		t.Errorf("only new negative result should be persisted: %v", store.inserted)
 	}
 	if _, ok := store.inserted["nuget"]; ok {
 		t.Errorf("empty cache must not be persisted: %v", store.inserted)
 	}
+	persistRegistryCaches(context.Background(), store, resolvers)
+	if store.calls != 1 {
+		t.Errorf("unchanged cache was re-persisted: %d writes", store.calls)
+	}
+
+	r.cache["a@1"] = "Apache-2.0"
+	store.fail = true
+	persistRegistryCaches(context.Background(), store, resolvers)
+	store.fail = false
+	persistRegistryCaches(context.Background(), store, resolvers)
+	if got := store.inserted["npm"]; !reflect.DeepEqual(got, map[string]string{"a@1": "Apache-2.0"}) {
+		t.Errorf("changed result was not retried after a failed write: %v", store.inserted)
+	}
+	if store.calls != 3 {
+		t.Errorf("writes after failure and retry = %d, want 3", store.calls)
+	}
 	// Must not panic without a persistence backend.
-	persistRegistryCaches(context.Background(), nil, []registryResolver{{"npm", r}})
+	persistRegistryCaches(context.Background(), nil, resolvers)
 }
 
 func TestApplyRegistryResolvers_NegativeCacheNotTreatedAsLicense(t *testing.T) {
@@ -178,7 +211,7 @@ func TestApplyRegistryResolvers_NegativeCacheNotTreatedAsLicense(t *testing.T) {
 			"npm/npmjs/-/unharvested/1.0.0": "!not-harvested",
 		},
 	}
-	resolvers := []registryResolver{{"clearlydefined", cd}}
+	resolvers := []registryResolver{{name: "clearlydefined", resolver: cd}}
 
 	purls := []string{"pkg:npm/unharvested@1.0.0"}
 	licenses := []string{"NOASSERTION"}
@@ -222,7 +255,7 @@ func TestDetectLicenseDiscrepancies_ExcludesPrivatePackages(t *testing.T) {
 	cd := &fakePrivateFilterResolver{
 		privatePrefixes: []string{"pkg:npm/%40acme-private/", "pkg:maven/com.acme.private/"},
 	}
-	resolvers := []registryResolver{{"clearlydefined", cd}}
+	resolvers := []registryResolver{{name: "clearlydefined", resolver: cd}}
 
 	purls := []string{
 		"pkg:npm/%40acme-private/billing@1.0.0",
