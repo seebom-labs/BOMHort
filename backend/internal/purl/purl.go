@@ -89,12 +89,30 @@ var ubuntuCodenames = map[string]string{
 	"resolute": "26.04",
 }
 
+// bareDistroNames are qualifiers that name a distribution but no release,
+// such as "distro=ubuntu" or "distro=rocky-linux". They carry no release, so
+// DistroRelease reports none for them: advisory matching then keeps its
+// findings, exactly as it does for a PURL without a distro qualifier. Without
+// this list the name below the last "-" ("ubuntu", "linux") is returned, and
+// matching reads it as a release that matches nothing.
+var bareDistroNames = map[string]struct{}{
+	"almalinux": {}, "alpine": {}, "amazonlinux": {}, "azurelinux": {},
+	"centos": {}, "chainguard": {}, "debian": {}, "fedora": {}, "mageia": {},
+	"openeuler": {}, "opensuse": {}, "oraclelinux": {}, "redhat": {},
+	"rhel": {}, "rocky": {}, "rocky-linux": {}, "sles": {}, "suse": {},
+	"ubuntu": {}, "wolfi": {},
+}
+
 // DistroRelease returns the release a distro qualifier names: "12.7" for
 // "debian-12.7", "3.19.1" for "alpine-3.19.1" or "3.19.1", "9.9" for
 // "rhel-9.9", "12" for "bookworm", "22.04" for "jammy". It returns "" for
-// an empty qualifier. Unknown codenames are returned lower-cased as they are.
+// an empty qualifier and for a qualifier that names only a distribution.
+// Unknown codenames are returned lower-cased as they are.
 func DistroRelease(distro string) string {
 	d := strings.ToLower(strings.TrimSpace(distro))
+	if _, ok := bareDistroNames[d]; ok {
+		return ""
+	}
 	if i := strings.LastIndexByte(d, '-'); i >= 0 {
 		d = d[i+1:]
 	}
