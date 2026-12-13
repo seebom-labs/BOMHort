@@ -512,3 +512,99 @@ func TestQueryBatch_SendsTranslatedOSQueries(t *testing.T) {
 		t.Errorf("NPM query = %+v, want raw PURL", q)
 	}
 }
+
+
+func TestQueryBatch_NextPageToken(t *testing.T) {
+	var requests [][]map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Queries []map[string]any
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("bad request body: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests = append(requests, body.Queries)
+		w.Header().Set("Content-Type", "application/json")
+		if len(requests) == 1 {
+			_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"CVE-1"}],"next_page_token":"tok1"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"CVE-2"}]}]}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	resp, err := client.QueryBatch(context.Background(), []string{"pkg:npm/test@1.0.0"})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if len(resp.Results) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(resp.Results))
+	}
+	if len(resp.Results[0].Vulns) != 2 {
+		t.Fatalf("expected 2 vulns (both pages), got %d", len(resp.Results[0].Vulns))
+	}
+	if resp.Results[0].Vulns[0].ID != "CVE-1" || resp.Results[0].Vulns[1].ID != "CVE-2" {
+		t.Errorf("unexpected vuln ids: %s, %s", resp.Results[0].Vulns[0].ID, resp.Results[0].Vulns[1].ID)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("expected 2 requests (initial + page_token follow-up), got %d", len(requests))
+	}
+	if _, ok := requests[1][0]["page_token"].(string); !ok || requests[1][0]["page_token"] != "tok1" {
+		t.Errorf("expected page_token tok1 on the follow-up request, got %v", requests[1][0]["page_token"])
+	}
+}
+
+func TestQueryBatch_NextPageToken_MultipleQueries(t *testing.T) {
+	var requestCount int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		w.Header().Set("Content-Type", "application/json")
+		if requestCount == 1 {
+			_, _ = w.Write([]byte(`{"results":[
+				{"vulns":[{"id":"CVE-1"}],"next_page_token":"tokA"},
+				{"vulns":[{"id":"CVE-2"}]}
+			]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[
+			{"vulns":[{"id":"CVE-3"}]}
+		]}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+
+	resp, err := client.QueryBatch(context.Background(), []string{
+		"pkg:npm/test1@1.0.0", "pkg:npm/test2@1.0.0",
+	})
+	if err != nil {
+		t.Fatalf("QueryBatch() returned error: %v", err)
+	}
+	if len(resp.Results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(resp.Results))
+	}
+	if len(resp.Results[0].Vulns) != 2 || resp.Results[0].Vulns[0].ID != "CVE-1" || resp.Results[0].Vulns[1].ID != "CVE-3" {
+		t.Errorf("unexpected result 0 vulns: %+v", resp.Results[0].Vulns)
+	}
+	if len(resp.Results[1].Vulns) != 1 || resp.Results[1].Vulns[0].ID != "CVE-2" {
+		t.Errorf("unexpected result 1 vulns: %+v", resp.Results[1].Vulns)
+	}
+	if requestCount != 2 {
+		t.Errorf("expected 2 requests, got %d", requestCount)
+	}
+}
+
