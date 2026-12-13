@@ -68,7 +68,7 @@ func TestSortByEPSSKeepsQueryOrderForTies(t *testing.T) {
 
 func TestVulnerabilityListSQLSortedByEPSS(t *testing.T) {
 	sql := vulnerabilityListSQLSorted("", "epss_score")
-	if !strings.Contains(sql, "ORDER BY ep.epss_score DESC, v.severity ASC, if(" + kevPredicateFor("v") + ", 0, 1) ASC, v.discovered_at DESC") {
+	if !strings.Contains(sql, "ORDER BY ep.epss_score DESC, v.severity ASC, if("+kevPredicateFor("v")+", 0, 1) ASC, v.discovered_at DESC") {
 		t.Errorf("epss_score ORDER BY unexpected:\n%s", sql)
 	}
 	if !strings.Contains(sql, "LEFT JOIN "+epssByVulnID+" AS ep ON ep.vuln_id = v.vuln_id") {
