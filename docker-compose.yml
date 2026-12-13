@@ -87,7 +87,7 @@ services:
       CRYPTO_POLICY_SOURCE_TOKEN: ${CRYPTO_POLICY_SOURCE_TOKEN:-}
       CRYPTO_POLICY_REFRESH_INTERVAL: ${CRYPTO_POLICY_REFRESH_INTERVAL:-60s}
       CRYPTO_LIBRARIES_FILE: ${CRYPTO_LIBRARIES_FILE:-}
-      REMEDIATION_POLICY_FILE: /data/config/remediation-policy.json
+      REMEDIATION_POLICY_FILE: ${REMEDIATION_POLICY_FILE:-/data/config/remediation-policy.json}
       PRIVATE_PACKAGE_PREFIXES: ${PRIVATE_PACKAGE_PREFIXES:-}
       # strict (default) | permissive-wins | off — how compound SPDX expressions
       # ("Apache-2.0 AND MIT") are classified. Overrides the policy file.
