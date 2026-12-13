@@ -1,4 +1,4 @@
-import { dueBadgeClass, formatDueRelative, formatRemediationStatus } from './remediation-sla';
+import { dueBadgeClass, formatDueRelative, formatRemediationStatus, showDueBadge } from './remediation-sla';
 import { VulnerabilityListItem } from '../core/api.models';
 
 describe('remediation-sla helpers', () => {
@@ -24,6 +24,14 @@ describe('remediation-sla helpers', () => {
     expect(dueBadgeClass({ ...base, sla_status: 'overdue', days_remaining: -3 })).toBe('sla-overdue');
     expect(dueBadgeClass({ ...base, sla_status: 'open', days_remaining: 4 })).toBe('sla-soon');
     expect(dueBadgeClass({ ...base, sla_status: 'open', days_remaining: 20 })).toBe('sla-ok');
+    // Fixed / not_affected / mitigated findings must never show a red overdue badge even if paused_by_vex_status is empty.
+    expect(dueBadgeClass({ ...base, sla_status: 'fixed', days_remaining: -10 })).toBe('sla-ok');
+    expect(dueBadgeClass({ ...base, sla_status: 'not_affected', days_remaining: -10 })).toBe('sla-ok');
+    expect(dueBadgeClass({ ...base, sla_status: 'mitigated', days_remaining: -10 })).toBe('sla-ok');
+    expect(showDueBadge({ ...base, sla_status: 'open', due_date: '2026-12-20', days_remaining: 4 })).toBe(true);
+    expect(showDueBadge({ ...base, sla_status: 'fixed', due_date: '2026-12-01', days_remaining: -10 })).toBe(false);
+    expect(showDueBadge({ ...base, sla_status: 'not_affected', due_date: '2026-12-01', days_remaining: -10 })).toBe(false);
+    expect(showDueBadge({ ...base, sla_status: 'mitigated', due_date: '2026-12-01', days_remaining: -10 })).toBe(false);
   });
 });
 

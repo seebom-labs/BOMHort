@@ -32,6 +32,16 @@ class RemediationPolicyTest(unittest.TestCase):
         self.assertIn("name: test-remediation-policy", rendered)
         self.assertIn('REMEDIATION_POLICY_FILE: "/data/config/remediation-policy.json"', rendered)
         self.assertIn('"critical": 14', rendered)
+        # Verify the api-gateway Deployment mounts the remediation-policy volume.
+        docs = {
+            doc.split("# Source: ", 1)[1].split("\n", 1)[0]: doc
+            for doc in rendered.split("\n---\n") if "# Source: " in doc
+        }
+        gateway = docs["bomhort/templates/deployment-api-gateway.yaml"]
+        self.assertIn("name: remediation-policy", gateway)
+        self.assertIn("mountPath: /data/config/remediation-policy.json", gateway)
+        self.assertIn("subPath: remediation-policy.json", gateway)
+        self.assertIn("name: test-remediation-policy", gateway)
 
     def test_custom_policy_renders(self):
         custom = json.dumps({
@@ -44,10 +54,13 @@ class RemediationPolicyTest(unittest.TestCase):
     def test_invalid_custom_policy_fails_render(self):
         cases = [
             ("zero sla_days", {"sla_days": {"critical": 0, "high": 14, "medium": 60, "low": 120}}, "sla_days.critical"),
+            ("over max sla_days", {"sla_days": {"critical": 14, "high": 30, "medium": 90, "low": 36500}}, "sla_days.low"),
+            ("19-digit sla_days", {"sla_days": {"critical": 14, "high": 30, "medium": 90, "low": 9999999999999999999}}, "sla_days.low"),
             ("string sla_days", {"sla_days": {"critical": "7", "high": 14, "medium": 60, "low": 120}}, "sla_days.critical"),
             ("bad clock_starts_at", {"clock_starts_at": "published_at"}, "clock_starts_at"),
             ("bad paused_by_vex_status", {"paused_by_vex_status": ["bogus"]}, "paused_by_vex_status"),
             ("negative grace_days", {"under_investigation_grace_days": -1}, "under_investigation_grace_days"),
+            ("over max grace_days", {"under_investigation_grace_days": 3651}, "under_investigation_grace_days"),
             ("unknown key", {"under_investigation_grace_day": 5}, "unknown key"),
         ]
         for label, payload, want in cases:
