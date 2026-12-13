@@ -60,7 +60,10 @@ func sbomVulnerabilitiesQuery(sbomID, scope, reachability, cwe string, opts Vuln
 		scopeAnd += " AND v.cvss_score >= ?"
 		args = append(args, *opts.MinCVSS)
 	}
-	orderBy := "v.severity ASC, v.discovered_at DESC"
+	if opts.KEVOnly {
+		scopeAnd += " AND " + kevPredicateFor("v")
+	}
+	orderBy := "v.severity ASC, if(" + kevPredicateFor("v") + ", 0, 1) ASC, v.discovered_at DESC"
 	if opts.Sort == "cvss_score" {
 		orderBy = "v.cvss_score DESC, " + orderBy
 	}
@@ -183,6 +186,9 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 		return nil, fmt.Errorf("rows error: %w", err)
 	}
 	if err := c.enrichExploits(ctx, items); err != nil {
+		return nil, err
+	}
+	if err := c.enrichKEV(ctx, items); err != nil {
 		return nil, err
 	}
 	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())

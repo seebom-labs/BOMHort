@@ -176,6 +176,23 @@ Every finding says whether public exploit code exists for its CVE — the signal
 
 The fields appear on `/api/v1/vulnerabilities` (and its cluster/namespace variants), `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities` and the CSV report. Each of these accepts `?exploit=available` to keep only findings with public exploit code; any other value is a `400`. The signal is looked up at query time, so a template published today shows on findings ingested months ago without a re-scan, and an entry removed upstream disappears with the next refresh.
 
+### CISA KEV catalogue {#cisa-kev}
+
+Every finding reports whether its CVE (matched by `vuln_id` or any alias) appears in the CISA Known Exploited Vulnerabilities (KEV) catalogue. KEV-listed findings are sorted first by default within each severity level.
+
+| Field | Description |
+|-------|-------------|
+| `kev_listed` | `true` when the finding's CVE is listed in the current KEV snapshot. Always present. |
+| `kev_date_added` | Date (`YYYY-MM-DD`) the CVE was added to KEV. Omitted when not listed. |
+| `kev_due_date` | Remediation due date (`YYYY-MM-DD`, BOD 22-01). Omitted when not listed. |
+| `kev_ransomware` | `true` when known to be used in ransomware campaigns. Omitted when false. |
+| `kev_required_action` | Required remediation action from the KEV catalogue. Omitted when not listed. |
+| `kev_sources` | Catalogue sources that list this CVE (e.g. `["cisa"]`). Omitted when not listed. |
+
+Pass `?kev=true` on `/api/v1/vulnerabilities`, `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities`, or `/api/v1/reports/vulnerabilities?format=csv` to keep only KEV-listed findings (`400` on invalid values). `GET /api/v1/stats/dashboard` and `GET /api/v1/projects/{name}` also return `kev_count`.
+
+`GET /api/v1/kev/status` reports the catalogue sync state per source (`enabled`, overall `state`, and each source's `state`, `catalog_version`, `date_released`, `entry_count`, `last_attempt_at`, `last_success_at`, `last_result`, and `last_error`) so alerting clients can tell "no finding is on KEV" from "KEV has not been loaded or failed to sync". Possible `state` values are `ok`, `sync_failed`, `missing`, and `disabled`.
+
 ### Error Responses
 
 All errors return:
@@ -1405,8 +1422,8 @@ A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 **Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
-cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version,sla_status,due_date,days_remaining
-CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1,not_affected,,
+cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version,sla_status,due_date,days_remaining,kev_listed,kev_date_added,kev_due_date,kev_ransomware,kev_sources
+CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1,not_affected,,,false,,,false,
 ```
 
 - `cve_id` comes first because that is the id audit questionnaires ask for. It is empty when the flaw has no CVE (see [Vulnerability ids and aliases](#vulnerability-ids)). `aliases` are `;`-joined.
@@ -1415,6 +1432,7 @@ CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/g
 - `remediation_status`, `action_statement`, `action_statement_timestamp` and `vex_author` carry the winning VEX statement's remediation record (#413) — what is being done, decided when, by whom. `action_statement_timestamp` is empty for statements ingested before migration `036` or produced without the OpenVEX timestamp.
 - `cvss_score`, `cvss_vector` and `cvss_version` carry the highest-version CVSS rating from OSV (#408) and are empty when unknown.
 - `sla_status`, `due_date`, and `days_remaining` carry the policy-derived remediation SLA status and target deadline (#411). `due_date` and `days_remaining` are empty when the clock is paused or `discovered_at` is missing.
+- `kev_listed`, `kev_date_added`, `kev_due_date`, `kev_ransomware` and `kev_sources` carry the [CISA KEV](#cisa-kev) status (#410).
 - Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them as formulas (CSV injection). Summaries come from OSV, and PURLs and file names come from uploaded SBOMs, so the export cannot trust them.
 - The status line goes out before the first row. If the database fails mid-export, the file is cut short and the gateway logs `vulnerability report truncated`. A query that fails up front returns `500` with a JSON error and no file.
 

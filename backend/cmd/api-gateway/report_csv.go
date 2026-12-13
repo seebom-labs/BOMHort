@@ -53,6 +53,7 @@ var vulnerabilityCSVHeader = []string{
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
 	"sla_status", "due_date", "days_remaining",
+	"kev_listed", "kev_date_added", "kev_due_date", "kev_ransomware", "kev_sources",
 }
 
 func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
@@ -77,9 +78,11 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
 		v.SLAStatus, v.DueDate, daysRemaining,
+		strconv.FormatBool(v.KEVListed), v.KEVDateAdded, v.KEVDueDate,
+		strconv.FormatBool(v.KEVRansomware), strings.Join(v.KEVSources, ";"),
 	}
 	for i := range rec {
-		if i == len(rec)-1 {
+		if vulnerabilityCSVHeader[i] == "days_remaining" {
 			// days_remaining is a signed integer; negative values must stay numeric.
 			continue
 		}
