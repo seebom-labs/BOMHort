@@ -106,6 +106,22 @@ var bareDistroNames = map[string]struct{}{
 	"ubuntu": {}, "wolfi": {},
 }
 
+// HasVersion reports whether s carries a non-empty version: an '@' after the
+// last '/' of the path, followed by at least one character. The '@' of an
+// npm scope is not a version separator, so "pkg:npm/@scope/name" has none,
+// and neither has "pkg:npm/name@" (an empty version some generators emit).
+func HasVersion(s string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(s), "pkg:")
+	if !ok {
+		return false
+	}
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	at := strings.LastIndexByte(rest, '@')
+	return at > strings.LastIndexByte(rest, '/') && at < len(rest)-1
+}
+
 // DistroRelease returns the release a distro qualifier names: "12.7" for
 // "debian-12.7", "3.19.1" for "alpine-3.19.1" or "3.19.1", "9.9" for
 // "rhel-9.9", "12" for "bookworm", "22.04" for "jammy". It returns "" for
