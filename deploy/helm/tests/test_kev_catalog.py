@@ -51,18 +51,22 @@ class KevCatalogTemplatesTest(unittest.TestCase):
             job,
         )
 
-    def test_existing_configmap_mounts_volume_and_defaults_file_url(self):
+    def test_existing_claim_mounts_readonly_pvc_and_defaults_file_url(self):
         job = self.render({"cveRefresher": {"kev": {
-            "existingConfigMap": "kev-mirror-cm",
+            "existingClaim": "kev-mirror-pvc",
             "mountPath": "/mirror/kev",
             "fileName": "kev.json",
         }}})[CRONJOB]
         self.assertIn(self.env("KEV_FEED_URL", "file:///mirror/kev/kev.json"), job)
-        self.assertIn("name: kev-mirror", job)
-        self.assertIn('mountPath: "/mirror/kev"', job)
-        self.assertIn('name: "kev-mirror-cm"', job)
+        self.assertIn(
+            '- name: kev-mirror\n                  mountPath: "/mirror/kev"\n                  readOnly: true',
+            job,
+        )
+        self.assertIn("persistentVolumeClaim:", job)
+        self.assertIn('claimName: "kev-mirror-pvc"', job)
+        self.assertIn("readOnly: true", job)
 
-    def test_existing_claim_mounts_pvc_and_respects_explicit_feed_url(self):
+    def test_existing_claim_respects_explicit_feed_url(self):
         job = self.render({"cveRefresher": {"kev": {
             "existingClaim": "kev-mirror-pvc",
             "feedUrl": "file:///data/kev/custom.json",
@@ -70,15 +74,10 @@ class KevCatalogTemplatesTest(unittest.TestCase):
         self.assertIn(self.env("KEV_FEED_URL", "file:///data/kev/custom.json"), job)
         self.assertIn("persistentVolumeClaim:", job)
         self.assertIn('claimName: "kev-mirror-pvc"', job)
-        self.assertIn('mountPath: "/data/kev"', job)
-
-    def test_configmap_and_claim_are_mutually_exclusive(self):
-        result = self.render_raw({"cveRefresher": {"kev": {
-            "existingConfigMap": "kev-cm",
-            "existingClaim": "kev-pvc",
-        }}})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("mutually exclusive", result.stderr)
+        self.assertIn(
+            '- name: kev-mirror\n                  mountPath: "/data/kev"\n                  readOnly: true',
+            job,
+        )
 
     def test_relative_mount_path_is_rejected(self):
         result = self.render_raw({"cveRefresher": {"kev": {
@@ -87,6 +86,14 @@ class KevCatalogTemplatesTest(unittest.TestCase):
         }}})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("absolute path", result.stderr)
+
+    def test_filename_with_slash_is_rejected(self):
+        result = self.render_raw({"cveRefresher": {"kev": {
+            "existingClaim": "kev-pvc",
+            "fileName": "sub/kev.json",
+        }}})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("plain file name", result.stderr)
 
     def test_only_the_refresher_gets_kev_settings(self):
         for source, doc in self.render().items():
