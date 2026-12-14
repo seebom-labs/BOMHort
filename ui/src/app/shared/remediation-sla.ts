@@ -42,7 +42,20 @@ export function formatRemediationStatus(status?: string): string {
   }
 }
 
+const TERMINAL_SLA_STATUSES = new Set(['fixed', 'not_affected', 'mitigated']);
+
+/** Whether the relative SLA due badge should be shown for a finding. */
+export function showDueBadge(v: VulnerabilityListItem): boolean {
+  if (!v.due_date || v.days_remaining === undefined || v.days_remaining === null) {
+    return false;
+  }
+  return !TERMINAL_SLA_STATUSES.has(v.sla_status ?? '');
+}
+
 export function dueBadgeClass(v: VulnerabilityListItem): string {
+  if (TERMINAL_SLA_STATUSES.has(v.sla_status ?? '')) {
+    return 'sla-ok';
+  }
   if (v.sla_status === 'overdue' || (v.days_remaining !== undefined && v.days_remaining < 0)) {
     return 'sla-overdue';
   }

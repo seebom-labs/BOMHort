@@ -644,8 +644,6 @@ export interface SBOMDetail {
   high_vulns: number;
   medium_vulns: number;
   low_vulns: number;
-  overdue_count?: number;
-  due_within_7d_count?: number;
   scope_breakdown?: ScopeBreakdown;
   /** Quality evaluation score (0-100) and deduction flags (#537). */
   quality_score?: number;
