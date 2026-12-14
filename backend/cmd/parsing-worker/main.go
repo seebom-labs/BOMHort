@@ -288,6 +288,7 @@ func main() {
 	}()
 
 	// Main polling loop.
+	var lastDepth time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -296,9 +297,16 @@ func main() {
 		default:
 		}
 
-		if counts, err := chClient.QueryQueueDepth(ctx); err == nil {
-			for _, st := range []string{"pending", "processing", "completed", "failed"} {
-				m.IngestionQueueDepth.WithLabelValues(st).Set(float64(counts[st]))
+		// Queue depth scans the whole queue; refresh it at scrape cadence, not per claim.
+		if m != nil && time.Since(lastDepth) >= 30*time.Second {
+			lastDepth = time.Now()
+			counts, err := chClient.QueryQueueDepth(ctx)
+			if err != nil {
+				log.Printf("WARN: queue depth for metrics: %v", err)
+			} else {
+				for _, st := range []string{"pending", "processing", "completed", "failed"} {
+					m.IngestionQueueDepth.WithLabelValues(st).Set(float64(counts[st]))
+				}
 			}
 		}
 
@@ -549,9 +557,9 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	result, err := sbom.Parse(bytes.NewReader(raw), job.SourceFile, job.SHA256Hash)
 	if m != nil {
 		if err != nil {
-			m.ParseFailuresTotal.WithLabelValues("unknown", "parse_error").Inc()
+			m.ParseFailuresTotal.WithLabelValues("parse_error").Inc()
 		} else {
-			m.ParseDuration.WithLabelValues("sbom").Observe(time.Since(parseStart).Seconds())
+			m.ParseDuration.WithLabelValues().Observe(time.Since(parseStart).Seconds())
 			m.LastSuccessfulParseTS.SetToCurrentTime()
 		}
 	}
