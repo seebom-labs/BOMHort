@@ -1,9 +1,11 @@
 import { Component, OnDestroy, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, SecurityContext } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { Subject } from 'rxjs';
+import { takeUntil } from 'rxjs/operators';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../../core/api.service';
+import { ClusterService } from '../../core/cluster.service';
 import { DashboardStats, KEVStatusResponse } from '../../core/api.models';
 import { CryptoSummary } from '../../core/crypto.models';
 import { SiteConfigService } from '../../core/site-config.service';
@@ -373,13 +375,16 @@ export class DashboardComponent implements OnInit, OnDestroy {
   severityBars: BarItem[] = [];
   licenseBars: BarItem[] = [];
 
-  /** Named clusters; empty hides the selector (no deployment semantics). */
-  clusters: string[] = [];
+  /** Named clusters from ClusterService; empty hides the selector. */
+  get clusters(): string[] {
+    return this.clusterService.clusters();
+  }
   cluster = '';
-  private request: Subscription | null = null;
-  private kevStatusRequest: Subscription | null = null;
-  private certificateRequest: Subscription | null = null;
-  private cryptoSummaryRequest: Subscription | null = null;
+  private readonly destroy$ = new Subject<void>();
+  private request: { unsubscribe(): void } | null = null;
+  private kevStatusRequest: { unsubscribe(): void } | null = null;
+  private certificateRequest: { unsubscribe(): void } | null = null;
+  private cryptoSummaryRequest: { unsubscribe(): void } | null = null;
 
   dashTitle = '';
   dashSubtitle = '';
@@ -388,6 +393,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   constructor(
     private readonly api: ApiService,
+    private readonly clusterService: ClusterService,
     private readonly cdr: ChangeDetectorRef,
     private readonly siteConfig: SiteConfigService,
     private readonly sanitizer: DomSanitizer,
@@ -404,13 +410,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.dashDescription = this.sanitizer.sanitize(SecurityContext.HTML, dc.description) ?? '';
     this.dashDisclaimer = this.sanitizer.sanitize(SecurityContext.HTML, dc.disclaimer) ?? '';
 
-    this.cluster = this.route.snapshot.queryParamMap.get('cluster') ?? '';
-    this.api.getClusters().subscribe({
-      next: (clusters) => {
-        this.clusters = clusters.map((c) => c.name).filter((n) => n !== '');
-        this.cdr.markForCheck();
-      },
-      error: () => {}, // the selector is optional; the stats still load
+    this.cluster = this.clusterService.resolveCluster(this.route.snapshot.queryParamMap.get('cluster'));
+    this.clusterService.ensureLoaded();
+    this.clusterService.changes$.pipe(takeUntil(this.destroy$)).subscribe((cluster) => {
+      if (cluster === this.cluster) return;
+      this.cluster = cluster;
+      this.cdr.markForCheck();
+      this.loadData();
     });
     this.kevStatusRequest = this.api.getKevStatus().subscribe({
       next: (status) => {
@@ -433,6 +439,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
     this.request?.unsubscribe();
     this.kevStatusRequest?.unsubscribe();
     this.certificateRequest?.unsubscribe();
@@ -465,6 +473,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   setCluster(cluster: string): void {
     this.cluster = cluster;
+    this.clusterService.selectCluster(cluster);
     void this.router.navigate([], { queryParams: { cluster: cluster || null }, queryParamsHandling: 'merge', replaceUrl: true });
     this.loadData();
   }

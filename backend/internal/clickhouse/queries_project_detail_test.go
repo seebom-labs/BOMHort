@@ -137,7 +137,7 @@ func TestProjectListDeduplicatesAcrossVersions(t *testing.T) {
 	f := insertProjectFixture(t, c)
 	ctx := context.Background()
 
-	resp, err := c.QueryProjects(ctx, 1, 10, f.child, "", "")
+	resp, err := c.QueryProjects(ctx, 1, 10, f.child, "", "", "")
 	if err != nil {
 		t.Fatalf("QueryProjects: %v", err)
 	}

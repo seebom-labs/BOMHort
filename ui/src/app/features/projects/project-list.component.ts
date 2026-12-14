@@ -3,9 +3,10 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
-import { Subject } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
+import { ClusterService } from '../../core/cluster.service';
 import { ProjectListItem, TagListItem } from '../../core/api.models';
 import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
 
@@ -22,6 +23,7 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
           {{ projects.length | number }} of {{ total | number }} projects
           <span *ngIf="searchTerm" class="search-hint">matching "{{ searchTerm }}"</span>
           <span *ngIf="activeTag" class="search-hint">in {{ activeTag }}</span>
+          <span *ngIf="activeCluster" class="search-hint">in cluster {{ activeCluster }}</span>
         </span>
       </div>
 
@@ -71,6 +73,11 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
         Sub-projects of
         <a [routerLink]="['/projects', activeTag]" class="parent-link">{{ activeTag }}</a>
         <span class="parent-hint">— open the parent for its own SBOMs and aggregated view</span>
+      </div>
+
+      <div class="cluster-banner" *ngIf="activeCluster">
+        Cluster <strong>{{ activeCluster }}</strong>
+        <button type="button" class="cluster-clear" (click)="clearCluster()" title="Show all clusters">✕ clear</button>
       </div>
 
       <div class="search-bar">
@@ -130,7 +137,7 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
       </div>
 
       <div *ngIf="!loading && total === 0 && searchTerm" class="empty-search">
-        No projects matching "{{ searchTerm }}"<span *ngIf="activeTag"> in {{ activeTag }}</span>
+        No projects matching "{{ searchTerm }}"<span *ngIf="activeTag"> in {{ activeTag }}</span><span *ngIf="activeCluster"> in cluster {{ activeCluster }}</span>
       </div>
 
       <!--
@@ -138,11 +145,11 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
         generic "ingest SBOMs" message would suggest the instance is empty
         when it is merely filtered.
       -->
-      <div *ngIf="!loading && total === 0 && !searchTerm && activeTag" class="empty-search">
-        No projects in {{ activeTag }}
+      <div *ngIf="!loading && total === 0 && !searchTerm && (activeTag || activeCluster)" class="empty-search">
+        No projects<span *ngIf="activeTag"> in {{ activeTag }}</span><span *ngIf="activeCluster"> in cluster {{ activeCluster }}</span>
       </div>
 
-      <div *ngIf="!loading && total === 0 && !searchTerm && !activeTag" class="empty-state">
+      <div *ngIf="!loading && total === 0 && !searchTerm && !activeTag && !activeCluster" class="empty-state">
         No projects found. Ingest SBOMs to see projects here.
       </div>
     </div>
@@ -174,7 +181,7 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
     }
     .tag-count { font-size: 0.65rem; opacity: 0.7; }
     .tag-chip.is-project { border-style: dashed; }
-    .parent-banner {
+    .parent-banner, .cluster-banner {
       display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
       margin: -4px 0 12px; padding: 8px 12px; font-size: 0.78rem;
       background: var(--status-info-bg); border: 1px solid var(--accent);
@@ -183,6 +190,11 @@ import { ORIGIN_FILTERS, Origin } from '../../shared/origin-dimension';
     .parent-link { font-weight: 700; color: var(--accent-hover); text-decoration: none; }
     .parent-link:hover { text-decoration: underline; }
     .parent-hint { color: var(--text-muted); }
+    .cluster-clear {
+      margin-left: auto; background: none; border: none; padding: 0;
+      color: var(--text-muted); font-size: 0.72rem; font-family: inherit; cursor: pointer;
+    }
+    .cluster-clear:hover { color: var(--text); }
     .tag-badge {
       display: inline-block; margin-left: 6px; padding: 1px 6px;
       background: var(--surface-alt); color: var(--text-secondary);
@@ -259,6 +271,8 @@ export class ProjectListComponent implements OnInit, OnDestroy {
   activeTag = '';
   /** Currently filtered origin; '' = no origin filter (#455). */
   activeOrigin: '' | Origin = '';
+  /** Currently filtered cluster; '' = all clusters (#267). */
+  activeCluster = '';
   readonly originFilters = ORIGIN_FILTERS;
 
   /**
@@ -273,14 +287,17 @@ export class ProjectListComponent implements OnInit, OnDestroy {
   private loadedTag: string | null = null;
   private loadedSearch: string | null = null;
   private loadedOrigin: string | null = null;
+  private loadedCluster: string | null = null;
 
   private page = 1;
   private readonly pageSize = 100;
+  private listRequest: Subscription | null = null;
   private readonly searchSubject = new Subject<string>();
   private readonly destroy$ = new Subject<void>();
 
   constructor(
     private readonly api: ApiService,
+    private readonly clusterService: ClusterService,
     private readonly cdr: ChangeDetectorRef,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
@@ -322,24 +339,41 @@ export class ProjectListComponent implements OnInit, OnDestroy {
       const tag = params['tag'] ?? '';
       const search = params['search'] ?? '';
       const origin = params['origin'] ?? '';
+      const cluster = this.clusterService.resolveCluster(params['cluster'] ?? null);
 
       // Compared against what was last *loaded*, not against searchTerm:
       // searchTerm is bound to the input via ngModel and already holds the
       // new value while the user types, so comparing it would make this
       // guard swallow the very reload the typing asked for.
-      if (tag === this.loadedTag && search === this.loadedSearch && origin === this.loadedOrigin) {
+      if (
+        tag === this.loadedTag &&
+        search === this.loadedSearch &&
+        origin === this.loadedOrigin &&
+        cluster === this.loadedCluster
+      ) {
         return;
       }
 
       this.activeTag = tag;
       this.searchTerm = search;
       this.activeOrigin = origin as Origin;
+      this.activeCluster = cluster;
       this.resetPaging();
       this.loadProjects(search);
+    });
+
+    this.clusterService.changes$.pipe(takeUntil(this.destroy$)).subscribe((cluster) => {
+      if (cluster === this.loadedCluster) {
+        return;
+      }
+      this.activeCluster = cluster;
+      this.resetPaging();
+      this.loadProjects(this.searchTerm);
     });
   }
 
   ngOnDestroy(): void {
+    this.listRequest?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -372,6 +406,11 @@ export class ProjectListComponent implements OnInit, OnDestroy {
     this.syncUrl(this.searchTerm, this.activeTag, this.activeOrigin === origin ? '' : (origin as Origin), false);
   }
 
+  clearCluster(): void {
+    this.clusterService.selectCluster('');
+    this.syncUrl(this.searchTerm, this.activeTag, this.activeOrigin, false, '');
+  }
+
   /**
    * Reflects the filter state in the URL.
    *
@@ -384,10 +423,10 @@ export class ProjectListComponent implements OnInit, OnDestroy {
    * character at a time. Choosing a grouping is a deliberate act and gets its
    * own entry, so back returns to the previous grouping.
    */
-  private syncUrl(search: string, tag: string, origin: string, replace: boolean): void {
+  private syncUrl(search: string, tag: string, origin: string, replace: boolean, cluster = this.activeCluster): void {
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { tag: tag || null, origin: origin || null, search: search || null },
+      queryParams: { tag: tag || null, origin: origin || null, search: search || null, cluster: cluster || null },
       queryParamsHandling: 'merge',
       replaceUrl: replace,
     });
@@ -427,21 +466,31 @@ export class ProjectListComponent implements OnInit, OnDestroy {
   }
 
   private loadProjects(search: string, append = false): void {
+    if (!append) {
+      this.listRequest?.unsubscribe();
+    }
     this.loading = true;
     this.loadedTag = this.activeTag;
     this.loadedSearch = search;
     this.loadedOrigin = this.activeOrigin;
+    this.loadedCluster = this.activeCluster;
     this.cdr.markForCheck();
 
-    this.api.getProjects(this.page, this.pageSize, search, this.activeTag, this.activeOrigin).subscribe((response) => {
-      if (append) {
-        this.projects = [...this.projects, ...response.data];
-      } else {
-        this.projects = response.data;
-      }
-      this.total = response.total;
-      this.loading = false;
-      this.cdr.markForCheck();
+    this.listRequest = this.api.getProjects(this.page, this.pageSize, search, this.activeTag, this.activeOrigin, this.activeCluster).subscribe({
+      next: (response) => {
+        if (append) {
+          this.projects = [...this.projects, ...response.data];
+        } else {
+          this.projects = response.data;
+        }
+        this.total = response.total;
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 

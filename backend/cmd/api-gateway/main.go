@@ -651,8 +651,14 @@ func main() {
 			return
 		}
 
+		cluster := strings.TrimSpace(r.URL.Query().Get("cluster"))
+		if len(cluster) > maxOwnerNameLen {
+			writeError(w, http.StatusBadRequest, "Invalid cluster filter")
+			return
+		}
+
 		if groupBy == "parent" {
-			resp, err := chClient.QueryProjectGroups(r.Context(), assignments, page, pageSize, search, tag, originVal)
+			resp, err := chClient.QueryProjectGroups(r.Context(), assignments, page, pageSize, search, tag, originVal, cluster)
 			if err != nil {
 				logRequestErrorf(r, "ERROR: list project groups: %v", err)
 				writeError(w, http.StatusInternalServerError, "Failed to fetch project groups")
@@ -662,7 +668,7 @@ func main() {
 			return
 		}
 
-		resp, err := chClient.QueryProjects(r.Context(), page, pageSize, search, tag, originVal)
+		resp, err := chClient.QueryProjects(r.Context(), page, pageSize, search, tag, originVal, cluster)
 		if err != nil {
 			logRequestErrorf(r, "ERROR: list projects: %v", err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch projects")

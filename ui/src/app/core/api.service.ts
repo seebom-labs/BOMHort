@@ -60,6 +60,27 @@ function ownerParams(owner: OwnerFilter): HttpParams {
   return params;
 }
 
+function projectListParams(page: number, pageSize: number, search: string, tag: string, origin: string, cluster: string): HttpParams {
+  let params = new HttpParams()
+    .set('page', page.toString())
+    .set('page_size', pageSize.toString());
+  if (search) {
+    params = params.set('search', search);
+  }
+  // A tag narrows which projects are listed; it never merges them, so the
+  // response shape is unchanged and paging still counts projects.
+  if (tag) {
+    params = params.set('tag', tag);
+  }
+  if (origin) {
+    params = params.set('origin', origin);
+  }
+  if (cluster) {
+    params = params.set('cluster', cluster);
+  }
+  return params;
+}
+
 export type { CryptoAssetScope } from '@bomhort/api-client';
 import type { CryptoAssetScope } from '@bomhort/api-client';
 
@@ -373,43 +394,20 @@ export class ApiService {
     return `${this.baseUrl}/sboms/${sbomId}/download`;
   }
 
-  getProjects(page = 1, pageSize = 50, search = '', tag = '', origin = ''): Observable<PaginatedResponse<ProjectListItem>> {
-    let params = new HttpParams()
-      .set('page', page.toString())
-      .set('page_size', pageSize.toString());
-    if (search) {
-      params = params.set('search', search);
-    }
-    // A tag narrows which projects are listed; it never merges them, so the
-    // response shape is unchanged and paging still counts projects.
-    if (tag) {
-      params = params.set('tag', tag);
-    }
-    if (origin) {
-      params = params.set('origin', origin);
-    }
-    return this.http.get<PaginatedResponse<ProjectListItem>>(`${this.baseUrl}/projects`, { params });
+  getProjects(page = 1, pageSize = 50, search = '', tag = '', origin = '', cluster = ''): Observable<PaginatedResponse<ProjectListItem>> {
+    return this.http.get<PaginatedResponse<ProjectListItem>>(`${this.baseUrl}/projects`, {
+      params: projectListParams(page, pageSize, search, tag, origin, cluster),
+    });
   }
 
   /**
    * Projects grouped by their resolved parent (product), paged by group.
-   * search matches the group or any member; tag restricts the members.
+   * search matches the group or any member; tag and cluster restrict the members.
    */
-  getProjectGroups(page = 1, pageSize = 50, search = '', tag = '', origin = ''): Observable<PaginatedResponse<ProjectGroupItem>> {
-    let params = new HttpParams()
-      .set('group_by', 'parent')
-      .set('page', page.toString())
-      .set('page_size', pageSize.toString());
-    if (search) {
-      params = params.set('search', search);
-    }
-    if (tag) {
-      params = params.set('tag', tag);
-    }
-    if (origin) {
-      params = params.set('origin', origin);
-    }
-    return this.http.get<PaginatedResponse<ProjectGroupItem>>(`${this.baseUrl}/projects`, { params });
+  getProjectGroups(page = 1, pageSize = 50, search = '', tag = '', origin = '', cluster = ''): Observable<PaginatedResponse<ProjectGroupItem>> {
+    return this.http.get<PaginatedResponse<ProjectGroupItem>>(`${this.baseUrl}/projects`, {
+      params: projectListParams(page, pageSize, search, tag, origin, cluster).set('group_by', 'parent'),
+    });
   }
   /**
    * Grouping labels in use on this instance.

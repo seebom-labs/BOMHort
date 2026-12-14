@@ -6,7 +6,7 @@ import {
 } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { SiteConfigService } from './core/site-config.service';
-import { ApiService } from './core/api.service';
+import { ClusterService } from './core/cluster.service';
 import { LoadingService } from './core/loading.service';
 import { GlobalSearchComponent } from './shared/global-search/global-search.component';
 import { LoadingBarComponent } from './shared/loading-bar/loading-bar.component';
@@ -46,6 +46,19 @@ export function shouldRetryChunkNavigation(error: unknown, url: string, storage:
         <a routerLink="/version-skew" routerLinkActive="active">Version Skew</a>
       </div>
       <app-global-search></app-global-search>
+      @if (clusterService.showPicker()) {
+        <select
+          class="cluster-select"
+          aria-label="Filter by cluster"
+          [value]="clusterService.selectedCluster()"
+          (change)="onClusterChange($any($event.target).value)"
+        >
+          <option value="" [selected]="clusterService.selectedCluster() === ''">All clusters</option>
+          @for (c of clusterService.clusters(); track c) {
+            <option [value]="c" [selected]="c === clusterService.selectedCluster()">{{ c }}</option>
+          }
+        </select>
+      }
       <button class="theme-toggle" (click)="toggleTheme()" [title]="dark ? 'Light mode' : 'Dark mode'">
         {{ dark ? '☀' : '☾' }}
       </button>
@@ -118,6 +131,21 @@ export function shouldRetryChunkNavigation(error: unknown, url: string, storage:
       flex-shrink: 0;
     }
     .theme-toggle:hover { background: var(--nav-link-hover-bg, rgba(255,255,255,0.1)); color: var(--nav-link-hover); }
+    .cluster-select {
+      background: var(--nav-bg);
+      color: var(--nav-link, #d0d0d0);
+      border: 1px solid var(--nav-control-border, rgba(255,255,255,0.15));
+      border-radius: 4px;
+      height: 32px;
+      padding: 0 8px;
+      font-size: 0.78rem;
+      font-family: inherit;
+      max-width: 160px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .cluster-select:hover { border-color: var(--nav-link-hover, #fff); color: var(--nav-link-hover, #fff); }
+    .cluster-select option { background: var(--surface); color: var(--text); }
     .content { flex: 1; overflow: auto; background: var(--bg); }
     .navigation-error { padding: 10px 20px; color: var(--text); background: var(--severity-critical-bg); font-size: 0.85rem; }
     .navigation-error a { color: var(--accent); font-weight: 600; }
@@ -144,17 +172,17 @@ export class App implements OnInit {
    * label is ingested. Defaults to hidden: showing it only once the data
    * justifies it is better than flashing a tab that then disappears.
    */
-  hasFleet = false;
+  get hasFleet(): boolean {
+    return this.clusterService.hasFleet();
+  }
 
   private readonly router = inject(Router);
   private readonly loading = inject(LoadingService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly cdr = inject(ChangeDetectorRef);
+  readonly clusterService = inject(ClusterService);
 
-  constructor(
-    readonly siteConfig: SiteConfigService,
-    private readonly api: ApiService,
-  ) {}
+  constructor(readonly siteConfig: SiteConfigService) {}
 
   ngOnInit(): void {
     this.trackNavigation();
@@ -166,17 +194,15 @@ export class App implements OnInit {
       document.documentElement.setAttribute('data-theme', 'dark');
     }
 
-    // A named cluster is what makes the fleet hierarchy meaningful; the
-    // unnamed '' bucket is where unassigned SBOMs land and does not count.
-    // An API error leaves the tab hidden rather than showing a link that
-    // cannot work.
-    this.api.getClusters().subscribe({
-      next: (clusters) => {
-        this.hasFleet = clusters.some((c) => c.name !== '');
-      },
-      error: () => {
-        this.hasFleet = false;
-      },
+    this.clusterService.load();
+  }
+
+  onClusterChange(cluster: string): void {
+    this.clusterService.selectCluster(cluster);
+    void this.router.navigate([], {
+      queryParams: { cluster: cluster || null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
     });
   }
 

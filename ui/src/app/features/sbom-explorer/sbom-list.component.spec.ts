@@ -1,23 +1,37 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { SbomListComponent } from './sbom-list.component';
 import { ProjectGroupItem } from '../../core/api.models';
+import { CLUSTER_STORAGE_KEY, ClusterService } from '../../core/cluster.service';
 
 describe('SbomListComponent', () => {
   let httpMock: HttpTestingController;
+  let queryParamMap$: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
 
   beforeEach(async () => {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
+    queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
     await TestBed.configureTestingModule({
       imports: [SbomListComponent],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
+        { provide: ActivatedRoute, useValue: { queryParamMap: queryParamMap$.asObservable(), snapshot: { queryParamMap: convertToParamMap({}) } } },
       ],
     }).compileComponents();
     httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
   });
 
   /**
@@ -217,6 +231,33 @@ describe('SbomListComponent', () => {
 
     expect(component.groups).toEqual([]);
     expect(component.sboms).toEqual([]);
+  });
+
+  it('filters flat and grouped views by cluster and reloads on navbar cluster changes', () => {
+    queryParamMap$.next(convertToParamMap({ cluster: 'prod-eu' }));
+    const fixture = TestBed.createComponent(SbomListComponent);
+    fixture.detectChanges();
+
+    const flatReq = httpMock.expectOne((r) => r.url.endsWith('/sboms'));
+    expect(flatReq.request.params.get('cluster')).toBe('prod-eu');
+    flatReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
+    expect(fixture.nativeElement.querySelector('.scope-banner')?.textContent).toContain('Cluster prod-eu');
+
+    queryParamMap$.next(convertToParamMap({ cluster: 'prod-eu', view: 'grouped' }));
+    const groupReq = httpMock.expectOne((r) => r.url.endsWith('/projects'));
+    expect(groupReq.request.params.get('group_by')).toBe('parent');
+    expect(groupReq.request.params.get('cluster')).toBe('prod-eu');
+    groupReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
+
+    TestBed.inject(ClusterService).selectCluster('prod-us');
+    const updatedReq = httpMock.expectOne((r) => r.url.endsWith('/projects'));
+    expect(updatedReq.request.params.get('cluster')).toBe('prod-us');
+    updatedReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
+
+    fixture.componentInstance.clearCluster();
+    const clearedReq = httpMock.expectOne((r) => r.url.endsWith('/projects'));
+    expect(clearedReq.request.params.get('cluster')).toBeNull();
+    clearedReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
   });
 });
 
