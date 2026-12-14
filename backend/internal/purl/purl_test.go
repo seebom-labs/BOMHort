@@ -105,12 +105,12 @@ func TestHasVersion(t *testing.T) {
 		"pkg:npm/%40angular/core@17.3.1":                                   true,
 		"pkg:deb/debian/openssl@3.0.11-1?distro=debian-12":                 true,
 		"pkg:golang/github.com/a/b@v0.0.0-20240101000000-abcdef123456#sub": true,
-		"pkg:npm/lodash":                                                   false,
-		"pkg:npm/lodash@":                                                  false, // empty version, e.g. mikebom output
-		"pkg:npm/@babel/core":                                              false, // scope '@', not a version
-		"pkg:npm/%40babel/core":                                            false,
-		"pkg:maven/org.keycloak/keycloak-core":                             false,
-		"pkg:pypi/jinja2?repository_url=https://x.example/@simple":         false,
+		"pkg:npm/lodash":                       false,
+		"pkg:npm/lodash@":                      false, // empty version, e.g. mikebom output
+		"pkg:npm/@babel/core":                  false, // scope '@', not a version
+		"pkg:npm/%40babel/core":                false,
+		"pkg:maven/org.keycloak/keycloak-core": false,
+		"pkg:pypi/jinja2?repository_url=https://x.example/@simple": false,
 		"":               false,
 		"not-a-purl@1.0": false,
 	}
