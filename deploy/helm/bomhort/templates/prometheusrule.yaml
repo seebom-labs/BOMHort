@@ -16,14 +16,14 @@ spec:
     - name: bomhort.rules
       rules:
         - alert: BOMHortHighParseFailureRate
-          expr: rate(bomhort_parse_failures_total[5m]) > 0.1
+          expr: sum(rate(bomhort_parse_failures_total[5m])) > 0.1
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: "BOMHort parsing-worker has elevated parse failures"
+            summary: "BOMHort parsing-worker fails to parse more than one document every 10s"
         - alert: BOMHortHighHTTPErrorRate
-          expr: rate(bomhort_http_requests_total{status=~"5.."}[5m]) > 0.05
+          expr: sum(rate(bomhort_http_requests_total{status=~"5.."}[5m])) > 0.05
           for: 5m
           labels:
             severity: warning

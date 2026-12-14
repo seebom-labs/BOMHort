@@ -1272,6 +1272,31 @@ Outside Helm (Docker Compose or bare metal), set the corresponding environment v
 
 ---
 
+## 7a. Metrics {#metrics}
+
+BOMHort exposes Prometheus metrics. Enable them in the chart:
+
+```yaml
+metrics:
+  enabled: true
+  port: 9090              # sets METRICS_PORT on api-gateway and parsing-worker
+  serviceMonitor:
+    enabled: true         # scrapes api-gateway via its Service
+  podMonitor:
+    enabled: true         # scrapes parsing-worker pods
+  prometheusRule:
+    enabled: true         # parse-failure, 5xx and queue-backlog alerts
+```
+
+| Binary | Where | Auth |
+|---|---|---|
+| `api-gateway` | `/metrics` on the API port | same as every route: public when `AUTH_ENABLED=false` |
+| `api-gateway` | `/metrics` on `METRICS_PORT` | none — keep the port cluster-internal |
+| `parsing-worker` | `/metrics` on `METRICS_PORT` | none |
+| `ingestion-watcher` | not scraped | a CronJob exits before Prometheus sees it |
+
+`METRICS_PORT` unset or `0` disables the separate listener. The `ServiceMonitor`/`PodMonitor`/`PrometheusRule` kinds need the Prometheus Operator CRDs.
+
 ## 8. GitHub Token (License Resolution)
 
 BOMHort resolves unknown package licenses (`NOASSERTION`) by querying the GitHub API. Without a token, you are limited to **60 requests per hour**. With a token, the limit increases to **5,000 req/h**.

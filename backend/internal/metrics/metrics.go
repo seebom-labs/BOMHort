@@ -55,7 +55,7 @@ func New() *Metrics {
 		UploadsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "bomhort_uploads_total",
 			Help: "Total number of SBOM uploads.",
-		}, []string{"origin", "cluster", "result"}),
+		}, []string{"origin", "result"}),
 
 		UploadBytesTotal: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "bomhort_upload_bytes_total",
@@ -77,12 +77,12 @@ func New() *Metrics {
 			Name:    "bomhort_parse_duration_seconds",
 			Help:    "SBOM parse duration in seconds.",
 			Buckets: prometheus.DefBuckets,
-		}, []string{"format"}),
+		}, []string{}),
 
 		ParseFailuresTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "bomhort_parse_failures_total",
 			Help: "Total number of SBOM parse failures.",
-		}, []string{"format", "reason"}),
+		}, []string{"reason"}),
 
 		OSVRequestsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "bomhort_osv_requests_total",
@@ -113,7 +113,7 @@ func New() *Metrics {
 			Name:    "bomhort_s3_poll_duration_seconds",
 			Help:    "S3 poll duration in seconds.",
 			Buckets: prometheus.DefBuckets,
-		}, []string{"bucket"}),
+		}, []string{}),
 	}
 
 	reg.MustRegister(

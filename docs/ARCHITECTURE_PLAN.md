@@ -681,6 +681,10 @@ The HTTP transport is remote tool execution, so both guards are mandatory rather
 - Local: `make cve-refresh`
 - K8s: Automatic as CronJob (`cveRefresher.enabled: true` in values.yaml)
 
+## 9b. Prometheus Metrics (#460)
+
+`internal/metrics` owns one registry per process (`prometheus/client_golang`, direct dependency #8, approved for this). `api-gateway` serves `/metrics` on the API port behind the normal auth chain and, when `METRICS_PORT` is set, on a separate unauthenticated port for in-cluster scraping; `parsing-worker` serves it on `METRICS_PORT`. The ingestion watcher is a CronJob and is not scraped. Labels are bounded by design: routes are mux patterns, upload metrics carry `origin`/`result` only (no request-supplied cluster), and the queue-depth gauge is refreshed every 30s rather than per claim because it scans the whole queue. Helm ships opt-in `ServiceMonitor`, `PodMonitor` and `PrometheusRule` under `metrics.*`.
+
 ## 10. License Governance
 
 **License Policy** (`license-policy.json`): Defines which SPDX IDs are permissive/copyleft. Read by API Gateway and workers. A declared license not listed = `unapproved` (violation); no license information (`NOASSERTION`/`NONE`) = `unknown`.
