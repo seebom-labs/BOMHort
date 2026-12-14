@@ -138,7 +138,7 @@ In-repo: [DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) · [RELEASE.md](docs/RE
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Go 1.26, `net/http` (stdlib), seven direct dependencies |
+| Backend | Go 1.26, `net/http` (stdlib), eight direct dependencies |
 | Database | ClickHouse (MergeTree family), managed by the ClickHouse Operator in Kubernetes |
 | Frontend | Angular, standalone components, CDK virtual scrolling |
 | Vulnerabilities | OSV.dev API |
@@ -156,7 +156,7 @@ See all repositories: <https://github.com/seebom-labs>
 
 ## Observability
 
-`api-gateway` exposes Prometheus metrics at `/metrics` on the API port (protected by auth when `AUTH_ENABLED=true`) and unauthenticated on `METRICS_PORT` for internal cluster scraping. `parsing-worker` and `ingestion-watcher` expose `/metrics` when `METRICS_PORT` is set.
+`api-gateway` exposes Prometheus metrics at `/metrics` on the API port, behind the same auth as every other route (so public when `AUTH_ENABLED=false`), and unauthenticated on `METRICS_PORT` for in-cluster scraping. `parsing-worker` exposes `/metrics` when `METRICS_PORT` is set. `ingestion-watcher` runs as a short-lived CronJob and is not scraped; see the [deployment guide](docs/content/docs/deployment/_index.md#metrics).
 
 The Helm chart includes optional `ServiceMonitor`, `PodMonitor`, and `PrometheusRule` resources under `metrics.*` in `deploy/helm/bomhort/values.yaml`.
 

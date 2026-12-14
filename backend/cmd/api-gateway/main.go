@@ -2361,7 +2361,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				return
 			}
 			if exists && !(cfg.DedupByImageDigest && imageDigest != "") {
-				recordUploadMetric(deps.metrics, uploadOrigin, queryOverride(r, "cluster", ""), "duplicate", r.ContentLength)
+				recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
 				writeJSON(w, http.StatusOK, map[string]string{
 					"status":      "duplicate",
 					"sha256_hash": hash,
@@ -2553,7 +2553,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					return
 				}
 				if matchingOwner != nil {
-					recordUploadMetric(deps.metrics, uploadOrigin, cluster, "duplicate", r.ContentLength)
+					recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
 					writeJSON(w, http.StatusOK, map[string]any{
 						"status":       "duplicate",
 						"duplicate":    true,
@@ -2602,7 +2602,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing image SBOM")
 						return
 					}
-					recordUploadMetric(deps.metrics, uploadOrigin, cluster, "reused", r.ContentLength)
+					recordUploadMetric(deps.metrics, uploadOrigin, "reused", r.ContentLength)
 					writeJSON(w, http.StatusOK, map[string]any{
 						"status":       "reused",
 						"duplicate":    false,
@@ -2700,7 +2700,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				return
 			}
 
-			recordUploadMetric(deps.metrics, uploadOrigin, cluster, "accepted", r.ContentLength)
+			recordUploadMetric(deps.metrics, uploadOrigin, "accepted", r.ContentLength)
 			log.Printf("Upload accepted: %s (job=%s, type=%s, cluster=%s, namespace=%s, project=%s, source=%s)",
 				sanitizeLogParam(filename), job.JobID, fileType,
 				sanitizeLogParam(cluster), sanitizeLogParam(namespace), sanitizeLogParam(project),
@@ -2971,17 +2971,15 @@ func evidenceHandler(cfg *config.Config, store evidenceStore) http.HandlerFunc {
 	}
 }
 
-func recordUploadMetric(m *metrics.Metrics, origin, cluster, result string, contentLen int64) {
+// No cluster label: it comes from the request and would make cardinality client-controlled.
+func recordUploadMetric(m *metrics.Metrics, origin, result string, contentLen int64) {
 	if m == nil {
 		return
 	}
 	if origin == "" {
 		origin = "api"
 	}
-	if cluster == "" {
-		cluster = "default"
-	}
-	m.UploadsTotal.WithLabelValues(origin, cluster, result).Inc()
+	m.UploadsTotal.WithLabelValues(origin, result).Inc()
 	if contentLen > 0 {
 		m.UploadBytesTotal.Add(float64(contentLen))
 	}

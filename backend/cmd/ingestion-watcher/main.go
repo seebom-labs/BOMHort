@@ -314,7 +314,7 @@ func ingestS3Buckets(ctx context.Context, cfg *config.Config, chClient *clickhou
 	objCh := s3c.ListObjects(ctx)
 	defer func() {
 		if m != nil {
-			m.S3PollDuration.WithLabelValues("all").Observe(time.Since(pollStart).Seconds())
+			m.S3PollDuration.WithLabelValues().Observe(time.Since(pollStart).Seconds())
 		}
 	}()
 	for result := range objCh {

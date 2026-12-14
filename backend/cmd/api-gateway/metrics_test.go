@@ -48,8 +48,7 @@ func TestMetricsMiddlewareRecordsAuth401AndSupportsFlusher(t *testing.T) {
 		t.Fatalf("expected 200 for authenticated /metrics, got %d", rec3.Code)
 	}
 	body := rec3.Body.String()
-	if !strings.Contains(body, `bomhort_http_requests_total{method="GET",route="unmatched",status="401"}`) &&
-		!strings.Contains(body, `status="401"`) {
+	if !strings.Contains(body, `status="401"`) {
 		t.Errorf("expected 401 metric in /metrics output, got:\n%s", body)
 	}
 }

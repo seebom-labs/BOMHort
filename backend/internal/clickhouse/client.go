@@ -91,6 +91,13 @@ func (mc *metricsConn) Exec(ctx context.Context, query string, args ...any) erro
 	return err
 }
 
+func (mc *metricsConn) PrepareBatch(ctx context.Context, query string, opts ...driver.PrepareBatchOption) (driver.Batch, error) {
+	start := time.Now()
+	b, err := mc.Conn.PrepareBatch(ctx, query, opts...)
+	mc.m.ClickHouseDuration.WithLabelValues("prepare_batch").Observe(time.Since(start).Seconds())
+	return b, err
+}
+
 func (mc *metricsConn) Select(ctx context.Context, dest any, query string, args ...any) error {
 	start := time.Now()
 	err := mc.Conn.Select(ctx, dest, query, args...)
