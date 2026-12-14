@@ -180,6 +180,9 @@ it off, and which test pins it.
   coordinates the generator failed to expand.
 - **Why:** The project's own license is not a third-party compliance question,
   and nobody can look it up in a registry.
+- **Lookups:** First-party PURLs are never sent to GitHub or a registry
+  resolver, like private ones (#530): the lookup cannot succeed and would leak
+  internal package names.
 - **Test:** `cmd/parsing-worker/first_party_test.go`, golden rows `golden-app`,
   `@golden/web`, `golden-core`.
 
