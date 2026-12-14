@@ -177,30 +177,60 @@ func TestSyncCISA_RefusesSuddenShrink(t *testing.T) {
 		t.Errorf("LastError = %q, want entry counts mentioned", got.LastError)
 	}
 
-	// A modest shrink (<50% drop, e.g. 100 -> 80) is still accepted.
-	storeSmall := &memStore{
-		meta: SnapshotMeta{
-			CatalogVersion: "2026.12.01",
-			DateReleased:   "2026-12-01T12:00:00Z",
-			EntryCount:     60,
-			LastSuccessAt:  prevTime,
-		},
-	}
-	var b strings.Builder
-	b.WriteString(`{"catalogVersion":"2026.12.02","dateReleased":"2026-12-02T12:00:00Z","vulnerabilities":[`)
-	for i := 0; i < 40; i++ {
-		if i > 0 {
-			b.WriteByte(',')
+	// Guard boundaries:
+	// - 100 -> 50 (exact half): accepted
+	// - 100 -> 49 (>50% shrink from populated catalogue): refused
+	// - 49 -> 1 (below MinPopulatedEntries): accepted
+	makeFeed := func(n int) string {
+		var b strings.Builder
+		b.WriteString(`{"catalogVersion":"2026.12.02","dateReleased":"2026-12-02T12:00:00Z","vulnerabilities":[`)
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `{"cveID":"CVE-2026-%04d","dateAdded":"2026-12-01","dueDate":"2026-12-21"}`, i+1)
 		}
-		fmt.Fprintf(&b, `{"cveID":"CVE-2026-%04d","dateAdded":"2026-12-01","dueDate":"2026-12-21"}`, i+1)
+		b.WriteString(`]}`)
+		return b.String()
 	}
-	b.WriteString(`]}`)
-	res, err := SyncCISA(context.Background(), storeSmall, staticFetcher(b.String()), DefaultFeedURL, now)
-	if err != nil {
-		t.Fatalf("expected modest shrink (60 -> 40) to succeed, got %v", err)
+
+	boundaryCases := []struct {
+		name      string
+		prevCount uint64
+		newCount  int
+		wantErr   bool
+	}{
+		{"exact half accepted (100->50)", 100, 50, false},
+		{"just under half refused (100->49)", 100, 49, true},
+		{"below MinPopulatedEntries accepted (49->1)", 49, 1, false},
 	}
-	if res.Entries != 40 || storeSmall.inserts != 1 {
-		t.Errorf("res = %+v (inserts=%d), want 40 entries inserted", res, storeSmall.inserts)
+	for _, tc := range boundaryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &memStore{
+				meta: SnapshotMeta{
+					CatalogVersion: "2026.12.01",
+					DateReleased:   "2026-12-01T12:00:00Z",
+					EntryCount:     tc.prevCount,
+					LastSuccessAt:  prevTime,
+				},
+			}
+			res, err := SyncCISA(context.Background(), st, staticFetcher(makeFeed(tc.newCount)), DefaultFeedURL, now)
+			if tc.wantErr {
+				if !errors.Is(err, ErrUnexpectedShrink) {
+					t.Fatalf("expected ErrUnexpectedShrink, got %v", err)
+				}
+				if st.inserts != 0 {
+					t.Errorf("expected 0 inserts on refusal, got %d", st.inserts)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.Entries != tc.newCount || st.inserts != 1 {
+				t.Errorf("res = %+v (inserts=%d), want %d entries inserted", res, st.inserts, tc.newCount)
+			}
+		})
 	}
 }
 

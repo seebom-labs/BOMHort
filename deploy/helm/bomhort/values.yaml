@@ -754,12 +754,10 @@ cveRefresher:
     # a mounted volume in air-gapped installs. Empty = CISA's official
     # cisagov/kev-data GitHub mirror (develop branch).
     feedUrl: ""
-    # Optional read-only volume mounted into the cve-refresher CronJob for
-    # air-gapped file:// mirrors. Set either existingConfigMap or existingClaim
-    # (mutually exclusive; a PVC is recommended when the feed exceeds etcd's
-    # 1 MiB ConfigMap limit). When set and feedUrl is empty, KEV_FEED_URL
-    # defaults to file://<mountPath>/<fileName>.
-    existingConfigMap: ""
+    # Optional read-only PersistentVolumeClaim mounted into the cve-refresher
+    # CronJob for air-gapped file:// mirrors (the real CISA KEV JSON is ~1.9 MB,
+    # above Kubernetes' 1 MiB ConfigMap limit). When set and feedUrl is empty,
+    # KEV_FEED_URL defaults to file://<mountPath>/<fileName>.
     existingClaim: ""
     mountPath: "/data/kev"
     fileName: "known_exploited_vulnerabilities.json"
