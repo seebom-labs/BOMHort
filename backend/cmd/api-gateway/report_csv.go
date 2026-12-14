@@ -53,6 +53,7 @@ var vulnerabilityCSVHeader = []string{
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
 	"sla_status", "due_date", "days_remaining",
+	"epss_score", "epss_percentile", "epss_date", "epss_model_version",
 	"kev_listed", "kev_date_added", "kev_due_date", "kev_ransomware", "kev_sources",
 }
 
@@ -69,6 +70,11 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	if v.DaysRemaining != nil {
 		daysRemaining = strconv.Itoa(*v.DaysRemaining)
 	}
+	epssScore, epssPercentile := "", ""
+	if v.EPSSScore != nil && v.EPSSPercentile != nil {
+		epssScore = strconv.FormatFloat(float64(*v.EPSSScore), 'f', -1, 32)
+		epssPercentile = strconv.FormatFloat(float64(*v.EPSSPercentile), 'f', -1, 32)
+	}
 	rec := []string{
 		v.CVEID, v.VulnID, strings.Join(v.Aliases, ";"), v.Severity, v.PURL, v.Summary,
 		v.FixedVersion, v.SourceFile, v.DiscoveredAt,
@@ -78,6 +84,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
 		v.SLAStatus, v.DueDate, daysRemaining,
+		epssScore, epssPercentile, v.EPSSDate, v.EPSSModelVersion,
 		strconv.FormatBool(v.KEVListed), v.KEVDateAdded, v.KEVDueDate,
 		strconv.FormatBool(v.KEVRansomware), strings.Join(v.KEVSources, ";"),
 	}

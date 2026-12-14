@@ -864,6 +864,9 @@ func main() {
 		writeJSON(w, http.StatusOK, projects)
 	})
 
+	// EPSS load state (#64): tells "not loaded" from "no score".
+	mux.HandleFunc("GET /api/v1/epss/status", epssStatusHandler(chClient))
+
 	// Dependency usage statistics across all projects.
 	mux.HandleFunc("GET /api/v1/stats/dependencies", func(w http.ResponseWriter, r *http.Request) {
 		limit := clampPageSize(parseUint64(r.URL.Query().Get("limit"), 50))
