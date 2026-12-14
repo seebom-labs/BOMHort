@@ -68,8 +68,9 @@ func TestDistroRelease(t *testing.T) {
 	}
 }
 
-// TestUbuntuCodenamesComplete fails when a codename in the table does not
-// resolve, so a release added to one place is not forgotten in the other.
+// TestUbuntuCodenamesComplete checks that every codename in the table resolves,
+// bare and with the "ubuntu-" prefix. It cannot catch a codename missing from
+// the table; the explicit cases in TestDistroRelease pin those.
 func TestUbuntuCodenamesComplete(t *testing.T) {
 	for code, rel := range ubuntuCodenames {
 		if got := DistroRelease(code); got != rel {
