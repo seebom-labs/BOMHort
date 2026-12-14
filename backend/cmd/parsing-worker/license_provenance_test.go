@@ -35,15 +35,15 @@ func TestPurlType(t *testing.T) {
 }
 
 func TestUnresolvedReasonPrecedence(t *testing.T) {
-	depsdev := registryResolver{name: "depsdev", resolver: &fakeRegistry{prefixes: []string{"pkg:pypi/", "pkg:cargo/"}, known: map[string]outcome{
+	depsdev := registryResolver{"depsdev", &fakeRegistry{prefixes: []string{"pkg:pypi/", "pkg:cargo/"}, known: map[string]outcome{
 		"pkg:pypi/a@1": {reason: license.ReasonNoLicenseUpstream},
 		"pkg:pypi/b@1": {reason: license.ReasonNoLicenseUpstream},
-	}}}
-	pypi := registryResolver{name: "pypi", resolver: &fakeRegistry{prefixes: []string{"pkg:pypi/"}, known: map[string]outcome{
+	}}, nil}
+	pypi := registryResolver{"pypi", &fakeRegistry{prefixes: []string{"pkg:pypi/"}, known: map[string]outcome{
 		"pkg:pypi/a@1": {reason: license.ReasonNotPublished},
 		"pkg:pypi/b@1": {}, // handled, but no reason: must not erase depsdev's
-	}}}
-	resolvers := []registryResolver{depsdev, {name: "plain", resolver: plainResolver{}}, pypi}
+	}}, nil}
+	resolvers := []registryResolver{depsdev, {"plain", plainResolver{}, nil}, pypi}
 
 	tests := []struct {
 		name   string
@@ -93,9 +93,9 @@ func TestResolvePackageLicenses(t *testing.T) {
 		}
 		return "", nil
 	}
-	npm := registryResolver{name: "npm", resolver: &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
+	npm := registryResolver{"npm", &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
 		"pkg:npm/from-npm@1.0.0": {license: "ISC", latest: true},
-	}}}
+	}}, nil}
 
 	sources, counts, err := resolvePackageLicenses(context.Background(), github, []registryResolver{npm}, purls, licenses, nil, nil)
 	if err != nil {
@@ -139,7 +139,7 @@ func TestResolvePackageLicenses_SkipsPrivatePrefixesBeforeExternalResolvers(t *t
 	npm := &fakeResolver{prefix: "pkg:npm/", known: map[string]string{purl: "ISC"}}
 	licenses := []string{"NOASSERTION"}
 
-	_, _, err := resolvePackageLicenses(context.Background(), github, []registryResolver{{name: "npm", resolver: npm}},
+	_, _, err := resolvePackageLicenses(context.Background(), github, []registryResolver{{"npm", npm, nil}},
 		[]string{purl}, licenses, nil, []string{"pkg:npm/%40acme-private/"})
 	if err != nil {
 		t.Fatal(err)
@@ -167,9 +167,9 @@ func TestResolvePackageLicenses_GitHubRateLimitAborts(t *testing.T) {
 		return "", gh.ErrRateLimited
 	}
 	registryCalls := 0
-	npm := registryResolver{name: "npm", resolver: &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
+	npm := registryResolver{"npm", &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
 		"pkg:npm/from-npm@1.0.0": {license: "ISC"},
-	}, onLookup: func() { registryCalls++ }}}
+	}, onLookup: func() { registryCalls++ }}, nil}
 
 	sources, counts, err := resolvePackageLicenses(context.Background(), github, []registryResolver{npm}, purls, licenses, nil, nil)
 	if !errors.Is(err, gh.ErrRateLimited) {

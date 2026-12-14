@@ -92,7 +92,7 @@ func TestApplyRegistryResolvers(t *testing.T) {
 	nuget := &fakeResolver{prefix: "pkg:nuget/", known: map[string]string{
 		"pkg:nuget/C@1": "Apache-2.0",
 	}}
-	resolvers := []registryResolver{{name: "npm", resolver: npm}, {name: "nuget", resolver: nuget}}
+	resolvers := []registryResolver{{"npm", npm, nil}, {"nuget", nuget, nil}}
 
 	purls := []string{"pkg:npm/a@1", "pkg:npm/b@1", "pkg:nuget/C@1", "pkg:golang/x@1", "", "pkg:nuget/D@1"}
 	licenses := []string{"NOASSERTION", "", "NONE", "NOASSERTION", "NOASSERTION", "BSD-3-Clause"}
@@ -127,7 +127,7 @@ func TestApplyRegistryResolvers_BatchResolverRunsAfterNPMForStillUnknownLicenses
 		"pkg:maven/g/a@1":  "Apache-2.0",
 		"pkg:cargo/skip@1": "BSD-3-Clause",
 	}}
-	resolvers := []registryResolver{{name: "npm", resolver: npm}, {name: "depsdev", resolver: depsdev}}
+	resolvers := []registryResolver{{"npm", npm, nil}, {"depsdev", depsdev, nil}}
 
 	purls := []string{"pkg:npm/a@1", "pkg:npm/b@1", "pkg:maven/g/a@1", "pkg:cargo/skip@1"}
 	licenses := []string{"NOASSERTION", "", "NONE", "MIT"}
@@ -151,7 +151,7 @@ func TestApplyRegistryResolvers_LicensesShorterThanPURLs(t *testing.T) {
 	r := &fakeResolver{prefix: "pkg:npm/", known: map[string]string{"pkg:npm/a@1": "MIT"}}
 	purls := []string{"pkg:npm/a@1", "pkg:npm/b@1"}
 	licenses := []string{"NOASSERTION"}
-	applyRegistryResolvers(context.Background(), []registryResolver{{name: "npm", resolver: r}}, purls, licenses, []string{""}, nil)
+	applyRegistryResolvers(context.Background(), []registryResolver{{"npm", r, nil}}, purls, licenses, []string{""}, nil)
 	if licenses[0] != "MIT" || len(licenses) != 1 {
 		t.Errorf("got %v", licenses)
 	}
@@ -211,7 +211,7 @@ func TestApplyRegistryResolvers_NegativeCacheNotTreatedAsLicense(t *testing.T) {
 			"npm/npmjs/-/unharvested/1.0.0": "!not-harvested",
 		},
 	}
-	resolvers := []registryResolver{{name: "clearlydefined", resolver: cd}}
+	resolvers := []registryResolver{{"clearlydefined", cd, nil}}
 
 	purls := []string{"pkg:npm/unharvested@1.0.0"}
 	licenses := []string{"NOASSERTION"}
@@ -255,7 +255,7 @@ func TestDetectLicenseDiscrepancies_ExcludesPrivatePackages(t *testing.T) {
 	cd := &fakePrivateFilterResolver{
 		privatePrefixes: []string{"pkg:npm/%40acme-private/", "pkg:maven/com.acme.private/"},
 	}
-	resolvers := []registryResolver{{name: "clearlydefined", resolver: cd}}
+	resolvers := []registryResolver{{"clearlydefined", cd, nil}}
 
 	purls := []string{
 		"pkg:npm/%40acme-private/billing@1.0.0",

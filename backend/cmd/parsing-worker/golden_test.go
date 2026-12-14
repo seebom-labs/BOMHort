@@ -83,13 +83,13 @@ func TestLicensePipelineGolden(t *testing.T) {
 		return "", nil
 	}
 	resolvers := []registryResolver{
-		{name: "npm", resolver: &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
+		{"npm", &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
 			"pkg:npm/npm-pkg@2.0.0":     {license: "ISC"},
 			"pkg:npm/npm-versionless":   {license: "MIT", latest: true},
 			"pkg:npm/fsevents@2.3.3":    {license: "MIT"},
 			"pkg:npm/internal-ui@1.0.0": {reason: license.ReasonNotPublished},
-		}}},
-		{name: "depsdev", resolver: &fakeRegistry{prefixes: []string{"pkg:maven/", "pkg:pypi/", "pkg:cargo/", "pkg:golang/"}, known: map[string]outcome{
+		}}, nil},
+		{"depsdev", &fakeRegistry{prefixes: []string{"pkg:maven/", "pkg:pypi/", "pkg:cargo/", "pkg:golang/"}, known: map[string]outcome{
 			"pkg:maven/org.apache.commons/commons-lang3@3.14.0": {license: "Apache-2.0"},
 			// deps.dev returns the raw POM text; step 2c normalises it.
 			"pkg:maven/jakarta.xml.bind/jakarta.xml.bind-api@4.0.2": {license: "Eclipse Distribution License - v 1.0"},
@@ -97,17 +97,17 @@ func TestLicensePipelineGolden(t *testing.T) {
 			"pkg:pypi/legacy-tool@0.1":                              {reason: license.ReasonNoLicenseUpstream},
 			// A transport error leaves no reason.
 			"pkg:cargo/flaky-crate@1.0.0": {},
-		}}},
-		{name: "packagist", resolver: &fakeRegistry{prefixes: []string{"pkg:composer/"}, known: map[string]outcome{
+		}}, nil},
+		{"packagist", &fakeRegistry{prefixes: []string{"pkg:composer/"}, known: map[string]outcome{
 			"pkg:composer/monolog/monolog@dev-main": {license: "MIT", latest: true},
-		}}},
-		{name: "pypi", resolver: &fakeRegistry{prefixes: []string{"pkg:pypi/"}, known: map[string]outcome{
+		}}, nil},
+		{"pypi", &fakeRegistry{prefixes: []string{"pkg:pypi/"}, known: map[string]outcome{
 			"pkg:pypi/typing-extensions@4.0.0": {license: "PSF-2.0"},
 			"pkg:pypi/legacy-tool@0.1":         {reason: license.ReasonNoLicenseUpstream},
-		}}},
-		{name: "clearlydefined", resolver: &fakeRegistry{prefixes: []string{"pkg:npm/clearlydefined-pkg"}, known: map[string]outcome{
+		}}, nil},
+		{"clearlydefined", &fakeRegistry{prefixes: []string{"pkg:npm/clearlydefined-pkg"}, known: map[string]outcome{
 			"pkg:npm/clearlydefined-pkg@1.0.0": {license: "MIT"},
-		}}},
+		}}, nil},
 	}
 
 	sources, _, err := resolvePackageLicenses(context.Background(), github, resolvers,
