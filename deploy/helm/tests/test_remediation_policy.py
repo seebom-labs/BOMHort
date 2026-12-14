@@ -51,6 +51,16 @@ class RemediationPolicyTest(unittest.TestCase):
         rendered = self.render({"remediationPolicy": {"custom": custom}})
         self.assertIn('"critical": 7', rendered)
 
+    def test_max_sla_and_grace_days_accepted(self):
+        custom = json.dumps({
+            "sla_days": {"critical": 3650, "high": 3650, "medium": 3650, "low": 3650},
+            "under_investigation_grace_days": 3650,
+            "clock_starts_at": "discovered_at",
+        })
+        rendered = self.render({"remediationPolicy": {"custom": custom}})
+        self.assertIn('"low": 3650', rendered)
+        self.assertIn('"under_investigation_grace_days": 3650', rendered)
+
     def test_invalid_custom_policy_fails_render(self):
         cases = [
             ("zero sla_days", {"sla_days": {"critical": 0, "high": 14, "medium": 60, "low": 120}}, "sla_days.critical"),

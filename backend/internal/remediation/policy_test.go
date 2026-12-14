@@ -55,6 +55,19 @@ func TestParsePolicy_ValidationErrors(t *testing.T) {
 	}
 }
 
+func TestParsePolicy_AcceptsMaxSLADays(t *testing.T) {
+	raw := `{"sla_days":{"critical":3650,"high":3650,"medium":3650,"low":3650},"under_investigation_grace_days":3650}`
+	p, err := ParsePolicy([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParsePolicy(max=3650) returned error: %v", err)
+	}
+	if p.SLADays.Critical != MaxSLADays || p.SLADays.High != MaxSLADays ||
+		p.SLADays.Medium != MaxSLADays || p.SLADays.Low != MaxSLADays ||
+		p.UnderInvestigationGraceDays != MaxSLADays {
+		t.Errorf("unexpected parsed max policy: %+v", p)
+	}
+}
+
 func TestParsePolicy_MissingKeysFallbackToDefaults(t *testing.T) {
 	// Only sla_days and clock_starts_at specified: paused_by_vex_status and
 	// under_investigation_grace_days must inherit DefaultPolicy() values.
