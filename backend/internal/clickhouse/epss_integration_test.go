@@ -45,12 +45,50 @@ func TestEPSSScoresSeeded(t *testing.T) {
 		direct, f.sbomID, f.goID); err != nil {
 		t.Fatal(err)
 	}
+
+	// Two LOW findings, after the others in the default order. multi names
+	// two scored CVEs and sorts by the higher one, between the alias finding
+	// and the CRITICAL one. stale is stored twice: an older row, not merged
+	// away yet, names the day's top CVE, and the current row names none. Only
+	// the current row counts, so stale is unscored and sorts last.
+	suffix := f.cveID[len("CVE-2099-"):]
+	multi, stale := "GHSA-fxm"+suffix+"-test", "GHSA-fxs"+suffix+"-test"
+	multiHigh, multiLow, staleOld := "CVE-2097-"+suffix, "CVE-2096-"+suffix, "CVE-2095-"+suffix
+	// A merge would fold stale's two rows into one before the listings run.
+	if err := c.Conn.Exec(ctx, "SYSTEM STOP MERGES vulnerabilities"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Conn.Exec(ctx, "SYSTEM START MERGES vulnerabilities") })
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, row := range []struct {
+		id      string
+		at      time.Time
+		aliases []string
+	}{
+		{multi, now, []string{multiHigh, multiLow}},
+		{stale, now.Add(-time.Hour), []string{staleOld}},
+		{stale, now.Add(-time.Minute), []string{}},
+	} {
+		if err := c.Conn.Exec(ctx, `
+			INSERT INTO vulnerabilities (discovered_at, sbom_id, source_file, purl, vuln_id,
+				severity, summary, affected_versions, fixed_version, osv_json, aliases,
+				cluster, namespace, project)
+			SELECT ?, sbom_id, source_file, purl, ?, 'LOW', 'epss fixture',
+				[], '', '{}', ?, '', '', ''
+			FROM vulnerabilities FINAL WHERE toString(sbom_id) = ? AND vuln_id = ?`,
+			row.at, row.id, row.aliases, f.sbomID, f.goID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	old := &epss.Snapshot{ModelVersion: "fx-old", Date: base.AddDate(0, 0, -35),
 		Scores: []epss.Score{{CVEID: f.cveID, Score: 0.9, Percentile: 0.99}}}
 	newest := &epss.Snapshot{ModelVersion: "fx-new", Date: base,
 		Scores: []epss.Score{
 			{CVEID: f.cveID, Score: 0.25, Percentile: 0.75},
 			{CVEID: direct, Score: 0.05, Percentile: 0.4},
+			{CVEID: multiHigh, Score: 0.15, Percentile: 0.6},
+			{CVEID: multiLow, Score: 0.01, Percentile: 0.1},
+			{CVEID: staleOld, Score: 0.95, Percentile: 0.999},
 		}}
 	for _, s := range []*epss.Snapshot{old, newest} {
 		if err := c.InsertEPSSScores(ctx, s); err != nil {
@@ -67,13 +105,14 @@ func TestEPSSScoresSeeded(t *testing.T) {
 	}
 
 	// check wants the findings in order: first the vuln ids, then their
-	// scores and percentiles from the newest day.
+	// scores and percentiles from the newest day, or no score.
 	type want struct {
 		id         string
 		score, pct float32
+		unscored   bool
 	}
-	byEPSS := []want{{f.goID, 0.25, 0.75}, {direct, 0.05, 0.4}}
-	byDefault := []want{byEPSS[1], byEPSS[0]}
+	byEPSS := []want{{f.goID, 0.25, 0.75, false}, {multi, 0.15, 0.6, false}, {direct, 0.05, 0.4, false}, {id: stale, unscored: true}}
+	byDefault := []want{byEPSS[2], byEPSS[0], byEPSS[1], byEPSS[3]}
 	check := func(where string, items []dto.VulnerabilityListItem, wants []want) {
 		t.Helper()
 		if len(items) != len(wants) {
@@ -83,6 +122,12 @@ func TestEPSSScoresSeeded(t *testing.T) {
 			it := items[i]
 			if it.VulnID != w.id {
 				t.Errorf("%s: finding %d is %s, want %s", where, i, it.VulnID, w.id)
+				continue
+			}
+			if w.unscored {
+				if it.EPSSScore != nil {
+					t.Errorf("%s: %s has EPSS score %v, want none", where, w.id, *it.EPSSScore)
+				}
 				continue
 			}
 			if it.EPSSScore == nil || it.EPSSPercentile == nil {
@@ -101,8 +146,8 @@ func TestEPSSScoresSeeded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Total != 2 {
-			t.Errorf("listing sorted by %q: total %d, want 2", sort, p.Total)
+		if p.Total != uint64(len(byEPSS)) {
+			t.Errorf("listing sorted by %q: total %d, want %d", sort, p.Total, len(byEPSS))
 		}
 		return p.Data
 	}
@@ -141,10 +186,47 @@ func TestEPSSScoresSeeded(t *testing.T) {
 		},
 		"instance listing": page,
 		"export stream":    stream,
+		// More scored CVEs than the export preloads: it looks them up per batch.
+		"export stream, per-batch lookup": func(sort string) []dto.VulnerabilityListItem {
+			t.Helper()
+			defer func(max int) { epssPreloadMax = max }(epssPreloadMax)
+			epssPreloadMax = 0
+			if s, err := c.preloadEPSSScores(ctx); err != nil || s != nil {
+				t.Fatalf("preload over the cap = %d scores, %v; want nil", len(s), err)
+			}
+			return stream(sort)
+		},
 	}
 	for where, list := range listings {
 		check(where+" (default order)", list(""), byDefault)
 		check(where+" (sorted by epss)", list("epss_score"), byEPSS)
+	}
+
+	// With a status filter the paged listing counts its rows with the sorted
+	// query, so the count needs the sort table as well. Every finding has
+	// exactly one status, and within one the EPSS order holds.
+	rank := map[string]int{}
+	for i, w := range byEPSS {
+		rank[w.id] = i
+	}
+	var counted uint64
+	for _, status := range []string{"open", "in_progress", "mitigated", "fixed", "not_affected", "overdue"} {
+		p, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{Projects: []string{f.project}, Status: status, Sort: "epss_score"})
+		if err != nil {
+			t.Fatalf("status %s sorted by epss: %v", status, err)
+		}
+		if p.Total != uint64(len(p.Data)) {
+			t.Errorf("status %s sorted by epss: total %d, %d rows", status, p.Total, len(p.Data))
+		}
+		for i := 1; i < len(p.Data); i++ {
+			if rank[p.Data[i-1].VulnID] > rank[p.Data[i].VulnID] {
+				t.Errorf("status %s sorted by epss: %s before %s", status, p.Data[i-1].VulnID, p.Data[i].VulnID)
+			}
+		}
+		counted += p.Total
+	}
+	if counted != uint64(len(byEPSS)) {
+		t.Errorf("status filters sorted by epss: %d findings in all, want %d", counted, len(byEPSS))
 	}
 
 	// 30 days kept counted from the newest day: the 35-day-old one goes.
