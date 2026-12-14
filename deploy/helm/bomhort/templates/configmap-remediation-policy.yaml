@@ -31,8 +31,8 @@
 {{- if not (or (kindIs "float64" $days) (kindIs "int" $days) (kindIs "int64" $days)) }}
 {{- fail (printf "remediationPolicy.custom sla_days.%s must be an integer > 0" $sev) }}
 {{- end }}
-{{- if or (ne (float64 (int $days)) (float64 $days)) (le (int $days) 0) }}
-{{- fail (printf "remediationPolicy.custom sla_days.%s must be an integer > 0" $sev) }}
+{{- if or (gt (float64 $days) 3650.0) (ne (float64 (int $days)) (float64 $days)) (le (int $days) 0) }}
+{{- fail (printf "remediationPolicy.custom sla_days.%s must be an integer between 1 and 3650" $sev) }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -60,8 +60,8 @@
 {{- if not (or (kindIs "float64" $grace) (kindIs "int" $grace) (kindIs "int64" $grace)) }}
 {{- fail "remediationPolicy.custom under_investigation_grace_days must be an integer >= 0" }}
 {{- end }}
-{{- if or (ne (float64 (int $grace)) (float64 $grace)) (lt (int $grace) 0) }}
-{{- fail "remediationPolicy.custom under_investigation_grace_days must be an integer >= 0" }}
+{{- if or (gt (float64 $grace) 3650.0) (ne (float64 (int $grace)) (float64 $grace)) (lt (int $grace) 0) }}
+{{- fail "remediationPolicy.custom under_investigation_grace_days must be an integer between 0 and 3650" }}
 {{- end }}
 {{- end }}
 {{- if hasKey $parsed "kev_overrides_sla" }}

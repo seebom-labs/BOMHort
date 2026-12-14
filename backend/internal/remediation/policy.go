@@ -122,25 +122,29 @@ func normalizePolicy(p Policy) Policy {
 	return p
 }
 
+// MaxSLADays caps sla_days and under_investigation_grace_days at 10 years so
+// ClickHouse DateTime due-date arithmetic cannot overflow past year 2106.
+const MaxSLADays = 3650
+
 // Validate checks that every SLA window and option in the policy is valid.
 func (p Policy) Validate() error {
-	if p.SLADays.Critical <= 0 {
-		return fmt.Errorf("sla_days.critical must be > 0, got %d", p.SLADays.Critical)
+	if p.SLADays.Critical <= 0 || p.SLADays.Critical > MaxSLADays {
+		return fmt.Errorf("sla_days.critical must be between 1 and %d, got %d", MaxSLADays, p.SLADays.Critical)
 	}
-	if p.SLADays.High <= 0 {
-		return fmt.Errorf("sla_days.high must be > 0, got %d", p.SLADays.High)
+	if p.SLADays.High <= 0 || p.SLADays.High > MaxSLADays {
+		return fmt.Errorf("sla_days.high must be between 1 and %d, got %d", MaxSLADays, p.SLADays.High)
 	}
-	if p.SLADays.Medium <= 0 {
-		return fmt.Errorf("sla_days.medium must be > 0, got %d", p.SLADays.Medium)
+	if p.SLADays.Medium <= 0 || p.SLADays.Medium > MaxSLADays {
+		return fmt.Errorf("sla_days.medium must be between 1 and %d, got %d", MaxSLADays, p.SLADays.Medium)
 	}
-	if p.SLADays.Low <= 0 {
-		return fmt.Errorf("sla_days.low must be > 0, got %d", p.SLADays.Low)
+	if p.SLADays.Low <= 0 || p.SLADays.Low > MaxSLADays {
+		return fmt.Errorf("sla_days.low must be between 1 and %d, got %d", MaxSLADays, p.SLADays.Low)
 	}
 	if p.ClockStartsAt != "discovered_at" {
 		return fmt.Errorf("unsupported clock_starts_at %q (expected \"discovered_at\")", p.ClockStartsAt)
 	}
-	if p.UnderInvestigationGraceDays < 0 {
-		return fmt.Errorf("under_investigation_grace_days must be >= 0, got %d", p.UnderInvestigationGraceDays)
+	if p.UnderInvestigationGraceDays < 0 || p.UnderInvestigationGraceDays > MaxSLADays {
+		return fmt.Errorf("under_investigation_grace_days must be between 0 and %d, got %d", MaxSLADays, p.UnderInvestigationGraceDays)
 	}
 	for _, s := range p.PausedByVEXStatus {
 		switch s {
