@@ -291,11 +291,11 @@ func TestRemediationSLASeeded(t *testing.T) {
 	}
 }
 
-// TestRemediationSLAStatusBranchesAndDashboardFilter verifies every branch of
+// TestRemediationSLAStatusBranchesSeeded verifies every branch of
 // remediationStatusSQL (grace days, affected with/without action statement,
 // under_investigation, paused_by_vex_status) and that QueryDashboardStats
 // honours project filters. Skipped unless CLICKHOUSE_HOST is set.
-func TestRemediationSLAStatusBranchesAndDashboardFilter(t *testing.T) {
+func TestRemediationSLAStatusBranchesSeeded(t *testing.T) {
 	c := testClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
