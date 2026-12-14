@@ -27,12 +27,14 @@ const currentEPSSScores = `(
 
 // findingCVEIDs is every id a finding names, grouped per vuln_id: one row
 // per (vuln_id, id). Grouping first keeps it to the distinct vuln_ids, a few
-// thousand rows, however many SBOMs repeat them.
+// thousand rows, however many SBOMs repeat them. FINAL: the refresher
+// rewrites a finding when its aliases change, and an older row that is not
+// merged away yet must not lend the finding an alias it no longer has.
 const findingCVEIDs = `(
 	SELECT vuln_id, arrayJoin(ids) AS match_id
 	FROM (
 		SELECT vuln_id, groupUniqArrayArray(arrayConcat([vuln_id], aliases)) AS ids
-		FROM vulnerabilities
+		FROM vulnerabilities FINAL
 		GROUP BY vuln_id
 	)
 )`
