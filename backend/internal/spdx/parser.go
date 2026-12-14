@@ -662,40 +662,9 @@ func rankedRoots(doc *SPDXDocument) []*SPDXPackage {
 		}
 	}
 	slices.SortStableFunc(roots, func(a, b *SPDXPackage) int {
-		return compareRootVersions(b.VersionInfo, a.VersionInfo)
+		return compareDocumentVersions(b.VersionInfo, a.VersionInfo)
 	})
 	return roots
-}
-
-// compareRootVersions orders two root versions by their numeric runs before
-// the first "-" or "+", then a release above its pre-release. A version
-// without a number ("stable", "NOASSERTION") sorts below every numbered one.
-func compareRootVersions(a, b string) int {
-	if c := slices.Compare(rootVersionNumbers(a), rootVersionNumbers(b)); c != 0 {
-		return c
-	}
-	aRelease, bRelease := !strings.Contains(a, "-"), !strings.Contains(b, "-")
-	switch {
-	case aRelease == bRelease:
-		return 0
-	case aRelease:
-		return 1
-	}
-	return -1
-}
-
-var rootVersionRe = regexp.MustCompile(`\d+`)
-
-func rootVersionNumbers(v string) []uint64 {
-	if i := strings.IndexAny(v, "-+"); i >= 0 {
-		v = v[:i]
-	}
-	runs := rootVersionRe.FindAllString(v, -1)
-	out := make([]uint64, len(runs))
-	for i, r := range runs {
-		out[i], _ = strconv.ParseUint(r, 10, 64)
-	}
-	return out
 }
 
 // spdxActorName reduces an SPDX actor ("Organization: ACME Corp",
