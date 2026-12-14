@@ -144,4 +144,80 @@ test.describe('Vulnerabilities', () => {
     await expect(page.getByLabel('CISA KEV filter')).toHaveValue('true');
     await expect(page.locator('.export-btn')).toHaveAttribute('href', /[?&]kev=true/);
   });
+
+  test('/vulnerabilities Remediation SLA filter updates export link, renders SLA badges, and hides fixed overdue badges', async ({
+    page,
+  }) => {
+    const policy = await api<{
+      sla_days: { critical: number; high: number; medium: number; low: number };
+    }>(page, '/remediation-policy');
+    expect(policy.sla_days.critical).toBeGreaterThan(0);
+    expect(policy.sla_days.low).toBeGreaterThan(0);
+
+    await page.route('**/api/v1/vulnerabilities**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('/export')) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const body = await response.json();
+      if (Array.isArray(body.data) && body.data.length >= 3) {
+        body.data[0] = {
+          ...body.data[0],
+          sla_status: 'overdue',
+          due_date: '2026-09-15',
+          days_remaining: -5,
+        };
+        body.data[1] = {
+          ...body.data[1],
+          sla_status: 'open',
+          due_date: '2026-12-20',
+          days_remaining: 4,
+        };
+        body.data[2] = {
+          ...body.data[2],
+          sla_status: 'fixed',
+          due_date: '2026-07-01',
+          days_remaining: -164,
+        };
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.goto('/vulnerabilities');
+    const rows = page.locator('.vuln-row');
+    await expect(rows.first()).toBeVisible();
+
+    const overdueBadge = rows.nth(0).locator('.sla-badge.sla-overdue');
+    await expect(overdueBadge).toBeVisible();
+    await expect(overdueBadge).toHaveText('5 days overdue');
+    await expect(overdueBadge).toHaveAttribute('title', 'Target due date: 2026-09-15');
+
+    const soonBadge = rows.nth(1).locator('.sla-badge.sla-soon');
+    await expect(soonBadge).toBeVisible();
+    await expect(soonBadge).toHaveText('in 4 days');
+
+    // Fixed findings must not display an overdue SLA badge even with negative days_remaining.
+    await expect(rows.nth(2).locator('.sla-badge')).toHaveCount(0);
+
+    // Selecting "Overdue" updates the CSV export link and serves a valid CSV response.
+    const statusSelect = page.getByLabel('Remediation SLA status filter');
+    await statusSelect.selectOption('overdue');
+    await expect(page.locator('.export-btn')).toHaveAttribute('href', /[?&]status=overdue/);
+    await expect(page.locator('.viewport')).not.toHaveClass(/stale/);
+
+    const exportHref = await page.locator('.export-btn').getAttribute('href');
+    expect((await page.request.get(exportHref!)).ok()).toBeTruthy();
+
+    // Resetting clears status= from the export link.
+    await statusSelect.selectOption('');
+    await expect(page.locator('.export-btn')).not.toHaveAttribute('href', /[?&]status=/);
+
+    // Deep-linking /vulnerabilities?status=overdue pre-selects the SLA filter.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto('/vulnerabilities?status=overdue');
+    await expect(page.getByLabel('Remediation SLA status filter')).toHaveValue('overdue');
+    await expect(page.locator('.export-btn')).toHaveAttribute('href', /[?&]status=overdue/);
+  });
 });
