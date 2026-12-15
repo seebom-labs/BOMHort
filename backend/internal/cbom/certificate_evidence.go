@@ -130,15 +130,15 @@ func (e *CertificateEvidence) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	*e = CertificateEvidence{}
-	var value string
-	if json.Unmarshal(fields.SerialNumber, &value) == nil && validSerial(value) {
-		e.SerialNumber = value
+	var serial, fp, schemaSerial string
+	if json.Unmarshal(fields.SerialNumber, &serial) == nil && validSerial(serial) {
+		e.SerialNumber = serial
 	}
-	if json.Unmarshal(fields.SHA256Fingerprint, &value) == nil && validFingerprint(value) {
-		e.SHA256Fingerprint = value
+	if json.Unmarshal(fields.SHA256Fingerprint, &fp) == nil && validFingerprint(fp) {
+		e.SHA256Fingerprint = fp
 	}
-	if stdjson.Unmarshal(uniqueField(raw, "schema_serial_number"), &value) == nil && validSerial(value) {
-		e.SchemaSerialNumber = value
+	if stdjson.Unmarshal(uniqueField(raw, "schema_serial_number"), &schemaSerial) == nil && validSerial(schemaSerial) {
+		e.SchemaSerialNumber = schemaSerial
 	}
 	e.SchemaFingerprint = schemaFingerprint(uniqueField(raw, "schema_fingerprint"))
 	return nil

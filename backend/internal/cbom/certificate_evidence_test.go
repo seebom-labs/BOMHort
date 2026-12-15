@@ -118,3 +118,38 @@ func TestStoredSchemaEvidenceValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredCertificateEvidenceNullDoesNotReusePriorField(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	tests := []struct {
+		name, raw string
+		want      CertificateEvidence
+	}{
+		{
+			name: "null schema_serial_number after serial_number",
+			raw:  `{"serial_number":"AB12","schema_serial_number":null}`,
+			want: CertificateEvidence{SerialNumber: "AB12"},
+		},
+		{
+			name: "null schema_serial_number after invalid short fingerprint",
+			raw:  `{"sha256_fingerprint":"DEADBEEF","schema_serial_number":null}`,
+			want: CertificateEvidence{},
+		},
+		{
+			name: "null serial_number preserves valid sha256_fingerprint",
+			raw:  `{"serial_number":null,"sha256_fingerprint":"` + hash + `","schema_serial_number":null}`,
+			want: CertificateEvidence{SHA256Fingerprint: hash},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got CertificateEvidence
+			if err := json.Unmarshal([]byte(tt.raw), &got); err != nil {
+				t.Fatalf("unmarshal %s: %v", tt.name, err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("%s: got %+v, want %+v", tt.name, got, tt.want)
+			}
+		})
+	}
+}
