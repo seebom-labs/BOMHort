@@ -688,3 +688,65 @@ func TestMatch_BinaryUpstreamRedHatAndEpoch(t *testing.T) {
 		t.Errorf("Match(%q) = %v, want empty (epoch=1 fixed)", rpmEpochFixed, got)
 	}
 }
+
+func TestMatch_ExactVersionsWithEpoch(t *testing.T) {
+	raw := `[
+		{
+			"id": "CORP-VER-EPOCH",
+			"affected": [{
+				"package": {"ecosystem": "Debian:12", "name": "libcap2"},
+				"versions": ["1:2.66-1"]
+			}]
+		},
+		{
+			"id": "CORP-VER-RAW",
+			"affected": [{
+				"package": {"ecosystem": "Debian:12", "name": "libcap2"},
+				"versions": ["2.66-1"]
+			}]
+		}
+	]`
+	idx, err := Parse([]byte(raw), "private.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	got := map[string]bool{}
+	for _, f := range idx.Match([]string{"pkg:deb/debian/libcap2@2.66-1?distro=debian-12&epoch=1"}) {
+		got[f.Entry.ID] = true
+	}
+	if !got["CORP-VER-EPOCH"] || !got["CORP-VER-RAW"] || len(got) != 2 {
+		t.Fatalf("Match exact versions with epoch = %v, want both CORP-VER-EPOCH and CORP-VER-RAW", got)
+	}
+}
+
+func TestMatch_BinaryAndSourceInSameAdvisoryPrecedenceAndDedup(t *testing.T) {
+	raw := `[
+		{
+			"id": "CORP-BIN-AND-SRC",
+			"affected": [
+				{
+					"package": {"purl": "pkg:deb/debian/libssl3", "ecosystem": "Debian:12"},
+					"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.0.11-1~deb12u2"}]}]
+				},
+				{
+					"package": {"ecosystem": "Debian:12", "name": "openssl"},
+					"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.0.11-1~deb12u9"}]}]
+				}
+			]
+		}
+	]`
+	idx, err := Parse([]byte(raw), "private.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	p := "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12.7&upstream=openssl"
+	got := idx.Match([]string{p})
+	if len(got) != 1 {
+		t.Fatalf("Match(%q) returned %d findings (%+v), want 1 deduplicated finding", p, len(got), got)
+	}
+	if got[0].Entry.ID != "CORP-BIN-AND-SRC" || got[0].FixedVersion != "3.0.11-1~deb12u2" {
+		t.Fatalf("got finding = %+v, want CORP-BIN-AND-SRC with binary fixed version 3.0.11-1~deb12u2", got[0])
+	}
+}
