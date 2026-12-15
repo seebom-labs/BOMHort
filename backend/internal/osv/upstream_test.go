@@ -1,6 +1,10 @@
 package osv
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -30,5 +34,26 @@ func TestVulnEntryAlwaysWritesUpstream(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), `"upstream":`) {
 		t.Fatalf("marshalled record has no upstream key: %s", raw)
+	}
+}
+
+// The upstream alias backfill counts an id osv.dev has no record for as
+// answered, so a 404 is told apart from a failed request (#882).
+func TestGetVulnerability_NotFoundIsErrNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/vulns/GONE-1" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	client := &Client{baseURL: server.URL, httpClient: server.Client(), limiter: getGlobalLimiter(), vulnCache: make(map[string]*VulnEntry)}
+
+	if _, err := client.GetVulnerability(context.Background(), "GONE-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("404: err = %v, want ErrNotFound", err)
+	}
+	if _, err := client.GetVulnerability(context.Background(), "BAD-1"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("400: err = %v, want another error", err)
 	}
 }

@@ -1,10 +1,12 @@
 package advisory
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
+	"github.com/seebom-labs/bomhort/backend/internal/osvutil"
 )
 
 // Status vocabulary of a feed finding (advisory_status). The open states
@@ -328,11 +330,15 @@ func fixedIn(a osv.Affected) string {
 	return ""
 }
 
-// identity is every id a record is known under: its id, aliases and related
-// ids. Two records describe the same flaw when their identities intersect.
+// identity is every id a record is known under: its id, aliases, related
+// ids and, when upstream names one CVE, its upstream ids (#882). Two records
+// describe the same flaw when their identities intersect. It reads upstream
+// like mergeAliases, so a finding the parsing worker stores carries the ids
+// Reconcile later matches feed verdicts against.
 func identity(e osv.VulnEntry) map[string]struct{} {
-	ids := make(map[string]struct{}, 1+len(e.Aliases)+len(e.Related))
-	for _, id := range append(append([]string{e.ID}, e.Aliases...), e.Related...) {
+	upstream := osvutil.UpstreamAliases(e)
+	ids := make(map[string]struct{}, 1+len(e.Aliases)+len(e.Related)+len(upstream))
+	for _, id := range slices.Concat([]string{e.ID}, e.Aliases, e.Related, upstream) {
 		if id = strings.TrimSpace(id); id != "" {
 			ids[strings.ToUpper(id)] = struct{}{}
 		}

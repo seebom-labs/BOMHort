@@ -141,8 +141,9 @@ Two records describe the same flaw when their ids, aliases or `related` ids
 overlap. Feeds such as Wolfi's mint their own ids and list the CVE under
 `related`; it is folded into the finding's aliases, so VEX statements and the
 CVE column see it. osv.dev's own distribution records (`DEBIAN-CVE-…`,
-`DSA-…`, `RHSA-…`) list the CVE under `upstream`, which is folded in the same
-way (#882).
+`DSA-…`, `RHSA-…`) list the CVE under `upstream`, which counts the same way
+when it names exactly one CVE (#882); an advisory fixing several CVEs is not
+matched to a record about one of them.
 
 | Situation | Result |
 |-----------|--------|
