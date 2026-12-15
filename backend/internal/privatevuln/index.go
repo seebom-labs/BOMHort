@@ -254,41 +254,42 @@ func (idx *Index) Match(purls []string) []advisory.Finding {
 		if !ok {
 			continue
 		}
-		targets, ok := idx.byKey[p.Key()]
-		if !ok {
-			continue
+		candidates := []advisory.PURL{p}
+		if src := p.SourcePackage(); src.Key() != p.Key() {
+			candidates = append(candidates, src)
 		}
-
-		for _, target := range targets {
-			if !advisory.ReleaseMatches(p, target.release) {
-				continue
-			}
-			hit, evaluated := matchAffected(target.affected, p)
-			if !evaluated {
-				warnKey := target.entry.ID + "\x00" + purlStr
-				if _, alreadyWarned := idx.warned.LoadOrStore(warnKey, struct{}{}); !alreadyWarned {
-					log.Printf("WARNING: private vulnerability %s could not evaluate package %q", target.entry.ID, purlStr)
+		for _, cand := range candidates {
+			for _, target := range idx.byKey[cand.Key()] {
+				if !advisory.ReleaseMatches(cand, target.release) {
+					continue
 				}
-				continue
-			}
-			if !hit {
-				continue
-			}
+				hit, evaluated := matchAffected(target.affected, cand)
+				if !evaluated {
+					warnKey := target.entry.ID + "\x00" + purlStr
+					if _, alreadyWarned := idx.warned.LoadOrStore(warnKey, struct{}{}); !alreadyWarned {
+						log.Printf("WARNING: private vulnerability %s could not evaluate package %q", target.entry.ID, purlStr)
+					}
+					continue
+				}
+				if !hit {
+					continue
+				}
 
-			key := target.entry.ID + "\x00" + purlStr
-			if _, dup := seen[key]; dup {
-				continue
-			}
-			seen[key] = struct{}{}
+				key := target.entry.ID + "\x00" + purlStr
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
 
-			findings = append(findings, advisory.Finding{
-				PURL:         purlStr,
-				Entry:        target.entry.VulnEntry,
-				Source:       "private",
-				Status:       advisory.StatusAffected,
-				FixedVersion: advisory.FixedIn(target.affected),
-				FeedOnly:     true,
-			})
+				findings = append(findings, advisory.Finding{
+					PURL:         purlStr,
+					Entry:        target.entry.VulnEntry,
+					Source:       "private",
+					Status:       advisory.StatusAffected,
+					FixedVersion: advisory.FixedIn(target.affected),
+					FeedOnly:     true,
+				})
+			}
 		}
 	}
 	return findings
@@ -305,10 +306,11 @@ func comparatorForType(purlType string) advisory.CompareFunc {
 // lenient SemVer for SEMVER and non-distro ECOSYSTEM ranges, and unbounded
 // matches for versionless PURLs when events only contain {"introduced":"0"}.
 func matchAffected(a osv.Affected, p advisory.PURL) (hit, evaluated bool) {
-	ver := p.Version()
+	ver := p.VersionWithEpoch()
 	if ver != "" {
+		rawVer := p.Version()
 		for _, v := range a.Versions {
-			if v == ver {
+			if v == ver || v == rawVer {
 				return true, true
 			}
 		}
