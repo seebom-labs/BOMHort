@@ -387,6 +387,20 @@ func TestPURLToQuery(t *testing.T) {
 			wantVersion:   "1:3.0.7-16.el9_2",
 		},
 		{
+			name:          "Debian with bare distro debian queries ecosystem Debian",
+			purl:          "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=debian",
+			wantEcosystem: "Debian",
+			wantName:      "openssl",
+			wantVersion:   "3.0.11-1~deb12u1",
+		},
+		{
+			name:          "Debian binary with bare distro uses the source name",
+			purl:          "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?arch=amd64&distro=debian&upstream=openssl",
+			wantEcosystem: "Debian",
+			wantName:      "openssl",
+			wantVersion:   "3.0.11-1~deb12u1",
+		},
+		{
 			name:     "Debian without a usable release keeps the PURL",
 			purl:     "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=sid",
 			wantPURL: "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=sid",
