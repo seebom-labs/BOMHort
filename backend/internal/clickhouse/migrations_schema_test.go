@@ -200,6 +200,17 @@ func TestMigrationsParseIntoASchema(t *testing.T) {
 	}
 }
 
+func TestProducerIdentifiersMigrationCanBeReapplied(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(migrationsDir(t), "045_add_producer_identifiers.up.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := stripSQLComments(string(raw))
+	if !regexp.MustCompile(`(?i)\bADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+producer_identifiers\b`).MatchString(sql) {
+		t.Fatal("producer_identifiers migration must be safe to run more than once")
+	}
+}
+
 // Every table that carries per-SBOM data must carry all three ownership
 // dimensions. A new table added without them would silently be invisible to
 // cluster/namespace/project filtering — and back-filling it is only possible
