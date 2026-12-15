@@ -140,7 +140,9 @@ skipped and osv.dev decides — a version is never guessed.
 Two records describe the same flaw when their ids, aliases or `related` ids
 overlap. Feeds such as Wolfi's mint their own ids and list the CVE under
 `related`; it is folded into the finding's aliases, so VEX statements and the
-CVE column see it.
+CVE column see it. osv.dev's own distribution records (`DEBIAN-CVE-…`,
+`DSA-…`, `RHSA-…`) list the CVE under `upstream`, which is folded in the same
+way (#882).
 
 | Situation | Result |
 |-----------|--------|

@@ -446,8 +446,9 @@ func hasOtherDistroReleases(e osv.VulnEntry, p purl) bool {
 }
 
 // mergeAliases returns base's aliases plus every id the feed record is known
-// under, without base's own id. Feed records list the CVE under related, so
-// it is folded in here: VEX matching and the CVE column read aliases only.
+// under, without base's own id. Feed records list the CVE under related, and
+// osv.dev's distribution records under upstream (#882), so both are folded
+// in here: VEX matching and the CVE column read aliases only.
 func mergeAliases(base, feed osv.VulnEntry) []string {
 	set := map[string]struct{}{}
 	var out []string
@@ -469,12 +470,18 @@ func mergeAliases(base, feed osv.VulnEntry) []string {
 	for _, id := range base.Related {
 		add(id)
 	}
+	for _, id := range base.Upstream {
+		add(id)
+	}
 	if feed.ID != "" {
 		add(feed.ID)
 		for _, id := range feed.Aliases {
 			add(id)
 		}
 		for _, id := range feed.Related {
+			add(id)
+		}
+		for _, id := range feed.Upstream {
 			add(id)
 		}
 	}
