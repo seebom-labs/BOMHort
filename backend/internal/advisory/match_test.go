@@ -834,6 +834,8 @@ func TestReleaseMatches(t *testing.T) {
 		{"pkg:deb/debian/openssl@3.0.11?distro=debian", "12", true},
 		{"pkg:apk/alpine/zlib@1.2.13-r0?distro=alpine", "3.19.1", true},
 		{"pkg:rpm/rocky-linux/openssl@3.0.7?distro=rocky-linux", "9.2", true},
+		{"pkg:rpm/opensuse-leap/openssl@3.0.7?distro=opensuse-leap", "15.5", true},
+		{"pkg:rpm/opensuse-leap/openssl@3.0.7?distro=opensuse-leap", "15.6", true},
 		// An Ubuntu codename resolves to its release number (#848).
 		{"pkg:deb/ubuntu/openssl@3.0.13?distro=ubuntu-questing", "25.10", true},
 		{"pkg:deb/ubuntu/openssl@3.0.13?distro=ubuntu-questing", "24.04", false},
