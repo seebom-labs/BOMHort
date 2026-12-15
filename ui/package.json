@@ -30,7 +30,7 @@
     "@angular/build": "^22.2.7",
     "@angular/cli": "^22.2.7",
     "@angular/compiler-cli": "^22.2.6",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "jsdom": "^31.2.0",
     "prettier": "^3.10.2",
     "typescript": "~6.0.3",
