@@ -11,18 +11,38 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
+// UpstreamAliases returns the upstream ids of entry that name the same flaw:
+// all of them when upstream names exactly one CVE, otherwise none. osv.dev's
+// distribution records list their CVE only under upstream (#882).
+// DEBIAN-CVE-…, ALPINE-CVE-… and UBUNTU-CVE-… name their one CVE, and so
+// does a DSA-… or RHSA-… fixing one flaw; such an advisory fixing several
+// CVEs is not another name of any one of them, so a VEX statement or KEV
+// listing for one CVE must not decide the whole advisory.
+func UpstreamAliases(entry osv.VulnEntry) []string {
+	cves := 0
+	for _, id := range entry.Upstream {
+		if IsCVE(strings.ToUpper(strings.TrimSpace(id))) {
+			cves++
+		}
+	}
+	if cves != 1 {
+		return nil
+	}
+	return entry.Upstream
+}
+
 // Aliases returns the ids a finding is stored under besides its own: OSV's
-// aliases, then the upstream records it is derived from. osv.dev's
-// distribution records list their CVE only under upstream, and cve_id, KEV,
-// EPSS and VEX matching all read the stored aliases (#882). Without upstream
-// ids the aliases are returned unchanged.
+// aliases, then the upstream ids UpstreamAliases accepts. cve_id, KEV, EPSS
+// and VEX matching all read the stored aliases. Without such upstream ids the
+// aliases are returned unchanged.
 func Aliases(entry osv.VulnEntry) []string {
-	if len(entry.Upstream) == 0 {
+	upstream := UpstreamAliases(entry)
+	if len(upstream) == 0 {
 		return entry.Aliases
 	}
 	seen := map[string]struct{}{strings.ToUpper(strings.TrimSpace(entry.ID)): {}}
-	out := make([]string, 0, len(entry.Aliases)+len(entry.Upstream))
-	for _, ids := range [][]string{entry.Aliases, entry.Upstream} {
+	out := make([]string, 0, len(entry.Aliases)+len(upstream))
+	for _, ids := range [][]string{entry.Aliases, upstream} {
 		for _, id := range ids {
 			id = strings.TrimSpace(id)
 			k := strings.ToUpper(id)

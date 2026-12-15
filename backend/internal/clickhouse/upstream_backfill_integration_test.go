@@ -46,7 +46,7 @@ func TestUpstreamBackfillKeysAndRewriteSeeded(t *testing.T) {
 		row(dsa, "osv"),
 		row(fmt.Sprintf("GHSA-%d", n), "osv", fmt.Sprintf("CVE-2098-%d", n)), // has its CVE
 		row(fmt.Sprintf("CVE-2097-%d", n), "osv"),                            // is a CVE
-		row(fmt.Sprintf("FEED-%d", n), "debian-feed"),                        // not an osv.dev finding
+		row(fmt.Sprintf("FEED-%d", n), "debian-feed"),                        // a feed's finding is a candidate too
 	}); err != nil {
 		t.Fatalf("InsertVulnerabilities: %v", err)
 	}
@@ -65,7 +65,8 @@ func TestUpstreamBackfillKeysAndRewriteSeeded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryUpstreamBackfillKeysPage: %v", err)
 	}
-	if got, want := ours(keys), []string{debian, dsa}; !slices.Equal(got, want) {
+	feed := fmt.Sprintf("FEED-%d", n)
+	if got, want := ours(keys), []string{debian, dsa, feed}; !slices.Equal(got, want) {
 		t.Fatalf("candidates = %v, want %v", got, want)
 	}
 
@@ -106,7 +107,7 @@ func TestUpstreamBackfillKeysAndRewriteSeeded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryUpstreamBackfillKeysPage after rewrite: %v", err)
 	}
-	if got := ours(keys); len(got) != 0 {
-		t.Fatalf("candidates after rewrite = %v, want none", got)
+	if got, want := ours(keys), []string{feed}; !slices.Equal(got, want) {
+		t.Fatalf("candidates after rewrite = %v, want %v", got, want)
 	}
 }
