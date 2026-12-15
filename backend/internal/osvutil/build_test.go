@@ -58,8 +58,9 @@ func TestAliases(t *testing.T) {
 		{"aliases first, duplicates and own id dropped", osv.VulnEntry{ID: "UBUNTU-CVE-2023-4911",
 			Aliases: []string{"CVE-2023-4911"}, Upstream: []string{"cve-2023-4911", " ", "ubuntu-cve-2023-4911", "USN-6409-1"}},
 			[]string{"CVE-2023-4911", "USN-6409-1"}},
-		{"several upstream CVEs", osv.VulnEntry{ID: "RHSA-2023:5455", Upstream: []string{"CVE-2023-4527", "CVE-2023-4806", "CVE-2023-4813", "CVE-2023-4911"}},
-			[]string{"CVE-2023-4527", "CVE-2023-4806", "CVE-2023-4813", "CVE-2023-4911"}},
+		{"a bundle of several CVEs adds nothing", osv.VulnEntry{ID: "RHSA-2023:5455", Aliases: []string{"X-1"},
+			Upstream: []string{"CVE-2023-4527", "CVE-2023-4806", "CVE-2023-4813", "CVE-2023-4911"}}, []string{"X-1"}},
+		{"upstream without a CVE adds nothing", osv.VulnEntry{ID: "DLA-1-1", Upstream: []string{"DEBIAN-X-1"}}, nil},
 	}
 	for _, c := range cases {
 		if got := Aliases(c.entry); !slices.Equal(got, c.want) {
