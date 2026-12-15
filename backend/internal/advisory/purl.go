@@ -28,6 +28,15 @@ func (p PURL) Key() string { return p.key }
 // Version returns the package version string.
 func (p PURL) Version() string { return p.version }
 
+// SourcePackage returns the normalized source-package PURL used by OSV
+// distribution records (Debian/Alpine ?upstream= source package, and
+// Red Hat rhel/centos -> redhat).
+func (p PURL) SourcePackage() PURL { return sourcePackage(p) }
+
+// VersionWithEpoch returns the package version with any ?epoch= qualifier
+// folded in for Debian and RPM packages.
+func (p PURL) VersionWithEpoch() string { return purlVersion(p) }
+
 // ParsePURL reads pkg:type/namespace/name@version?qualifiers#subpath. It
 // returns false for anything that is not a PURL.
 func ParsePURL(s string) (PURL, bool) {
