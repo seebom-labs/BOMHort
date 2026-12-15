@@ -11,7 +11,12 @@ COPY . .
 RUN npx ng build --configuration=production
 
 # ---- Serve stage ----
-FROM nginx:1.31-alpine@sha256:62ff2089abf5a9ed33bd232895bef5e22f7bb4b200675cec49a5ebc48e3d4ac8
+# nginx-unprivileged runs as uid 101 and listens on 8080, so the pod can satisfy the
+# Kubernetes "restricted" Pod Security Standard (runAsNonRoot).
+FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+
+# The file changes below need root; the final USER switches back to uid 101.
+USER root
 
 # Remove default nginx config.
 RUN rm /etc/nginx/conf.d/default.conf
@@ -36,6 +41,9 @@ COPY --from=builder /app/dist/ui/browser /usr/share/nginx/html
 # Create an empty custom-theme.css fallback (overridable via volume mount).
 RUN touch /usr/share/nginx/html/custom-theme.css
 
-EXPOSE 80
+RUN chown 101:101 /usr/share/nginx/html/custom-theme.css
+
+USER 101
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
 

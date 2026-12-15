@@ -273,7 +273,7 @@ services:
       context: ./ui
       dockerfile: Dockerfile
     ports:
-      - "8090:80"
+      - "8090:8080"
     environment:
       # When AUTH_ENABLED=true on the api-gateway, nginx injects this token
       # as the Authorization header on proxied /api/ calls. Empty = no header.
