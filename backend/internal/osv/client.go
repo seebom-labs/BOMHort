@@ -3,6 +3,7 @@ package osv
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -523,6 +524,10 @@ func (c *Client) postBatch(ctx context.Context, queries []BatchQuery) (*BatchRes
 	return nil, fmt.Errorf("OSV API failed after %d retries: %w", maxRetries, lastErr)
 }
 
+// ErrNotFound is returned by GetVulnerability when osv.dev has no record
+// under the id: an answer, unlike a failed request.
+var ErrNotFound = errors.New("OSV has no record with this id")
+
 // GetVulnerability fetches full vulnerability details from OSV by ID.
 // Unlike QueryBatch, this returns complete data including severity and affected.
 func (c *Client) GetVulnerability(ctx context.Context, id string) (*VulnEntry, error) {
@@ -575,6 +580,10 @@ func (c *Client) GetVulnerability(ctx context.Context, id string) (*VulnEntry, e
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			lastErr = fmt.Errorf("OSV API returned status %d: %s", resp.StatusCode, string(respBody))
 			continue
+		}
+
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, id)
 		}
 
 		return nil, fmt.Errorf("OSV API returned status %d: %s", resp.StatusCode, string(respBody))
