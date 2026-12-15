@@ -178,6 +178,12 @@ type VulnEntry struct {
 	// rather than in Aliases, so matching a feed record against an osv.dev
 	// finding has to read both.
 	Related []string `json:"related,omitempty"`
+	// Upstream lists the records this one is derived from. osv.dev's
+	// distribution records (DEBIAN-CVE-…, DSA-…, UBUNTU-CVE-…,
+	// ALPINE-CVE-…, RHSA-…, RLSA-…) name their CVE here and leave Aliases
+	// empty (#882). Not omitempty: a stored record without the key was
+	// stored before this field was read, so its upstream ids are missing.
+	Upstream []string `json:"upstream"`
 	// Modified and Withdrawn are RFC 3339 timestamps; a withdrawn record
 	// must never produce a finding.
 	Modified         string                 `json:"modified,omitempty"`
