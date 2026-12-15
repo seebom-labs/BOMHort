@@ -135,7 +135,7 @@ For Go, npm, PyPI and most other ecosystems OSV's primary id is `GHSA-…`, `GO-
 |-------|-------------|
 | `vuln_id` | The id OSV stores the finding under. Stable; use it to re-query OSV. |
 | `cve_id` | The CVE of the same flaw: `vuln_id` itself when that is a CVE, else the CVE among `aliases` (the smallest one in the rare case of several). Omitted when the flaw has no CVE. |
-| `aliases` | Every other OSV id of the flaw, sorted. Omitted when OSV lists none. |
+| `aliases` | Every other OSV id of the flaw, sorted. Omitted when OSV lists none. osv.dev's distribution records (`DEBIAN-CVE-…`, `DSA-…`, `UBUNTU-CVE-…`, `ALPINE-CVE-…`, `RHSA-…`, `RLSA-…`) name their CVE only under OSV's `upstream`, so the upstream ids are included too (#882); a record such as an `RHSA-…` that covers several CVEs lists all of them. Findings stored before this get them on the next `cve-refresher` run. |
 
 They appear on `/api/v1/vulnerabilities`, `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities`, the vulnerability facet of `/api/v1/search`, and on VEX statements (where `vuln_id` stays the id the VEX author wrote and `aliases` come from the findings it matches). Lookups accept **any** of the names: `/api/v1/vulnerabilities/CVE-2024-45338/affected-projects` finds the findings stored as `GO-2024-3333`, and search matches aliases. Older API versions returned `vuln_id` only; clients that ignore the new fields are unaffected.
 

@@ -213,6 +213,58 @@ func (c *Client) QueryCVSSBackfillKeysPage(ctx context.Context, after *CVSSBackf
 	return out, nil
 }
 
+// QueryUpstreamBackfillKeysPage returns up to limit primary keys of osv.dev
+// findings with no CVE among their id and aliases: the rows of a
+// distribution record whose upstream CVE ids were not stored (#882). Paged
+// like QueryCVSSBackfillKeysPage and, like it, without reading osv_json.
+func (c *Client) QueryUpstreamBackfillKeysPage(ctx context.Context, after *CVSSBackfillKey, limit int) ([]CVSSBackfillKey, error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+	const candidates = `advisory_source = 'osv'
+			AND NOT startsWith(vuln_id, 'CVE-')
+			AND NOT arrayExists(a -> startsWith(a, 'CVE-'), aliases)`
+	var (
+		rows driver.Rows
+		err  error
+	)
+	if after == nil {
+		rows, err = c.Conn.Query(ctx, `
+			SELECT sbom_id, vuln_id, purl
+			FROM vulnerabilities FINAL
+			WHERE `+candidates+`
+			ORDER BY sbom_id, vuln_id, purl
+			LIMIT ?
+		`, limit)
+	} else {
+		rows, err = c.Conn.Query(ctx, `
+			SELECT sbom_id, vuln_id, purl
+			FROM vulnerabilities FINAL
+			WHERE `+candidates+`
+				AND (sbom_id, vuln_id, purl) > (?, ?, ?)
+			ORDER BY sbom_id, vuln_id, purl
+			LIMIT ?
+		`, after.SBOMID, after.VulnID, after.PURL, limit)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to query upstream alias backfill keys: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]CVSSBackfillKey, 0, limit)
+	for rows.Next() {
+		var k CVSSBackfillKey
+		if err := rows.Scan(&k.SBOMID, &k.VulnID, &k.PURL); err != nil {
+			return nil, fmt.Errorf("failed to scan upstream alias backfill key: %w", err)
+		}
+		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error during upstream alias backfill keys query: %w", err)
+	}
+	return out, nil
+}
+
 // maxCVSSKeyBatchSQLBytes caps the interpolated `(sbom_id, vuln_id, purl) IN (...)`
 // tuple list well below ClickHouse's default 256 KiB max_query_size. Normal
 // 1,000-key pages (~100 KiB) execute as a single query; pages with unusually
