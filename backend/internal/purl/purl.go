@@ -101,9 +101,9 @@ var ubuntuCodenames = map[string]string{
 var bareDistroNames = map[string]struct{}{
 	"almalinux": {}, "alpine": {}, "amazonlinux": {}, "azurelinux": {},
 	"centos": {}, "chainguard": {}, "debian": {}, "fedora": {}, "mageia": {},
-	"openeuler": {}, "opensuse": {}, "oraclelinux": {}, "redhat": {},
-	"rhel": {}, "rocky": {}, "rocky-linux": {}, "sles": {}, "suse": {},
-	"ubuntu": {}, "wolfi": {},
+	"openeuler": {}, "opensuse": {}, "opensuse-leap": {}, "oraclelinux": {},
+	"redhat": {}, "rhel": {}, "rocky": {}, "rocky-linux": {}, "sles": {},
+	"suse": {}, "ubuntu": {}, "wolfi": {},
 }
 
 // HasVersion reports whether s carries a non-empty version: an '@' after the

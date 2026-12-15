@@ -50,11 +50,14 @@ func TestDistroRelease(t *testing.T) {
 		"":              "",
 		// A qualifier that names a distribution but no release carries no
 		// release to match against, so it must not invent one.
-		"ubuntu":      "",
-		"Debian":      "",
-		"alpine":      "",
-		"rocky-linux": "",
-		"rhel":        "",
+		"ubuntu":        "",
+		"Debian":        "",
+		"alpine":        "",
+		"rocky-linux":   "",
+		"rhel":          "",
+		"opensuse-leap": "",
+		// A release after a hyphenated bare name is still read as a release.
+		"opensuse-leap-15.5": "15.5",
 		// The current Ubuntu release must not fall through to its codename.
 		"ubuntu-questing": "25.10",
 		"questing":        "25.10",
