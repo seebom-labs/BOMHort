@@ -1,11 +1,11 @@
-import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { VersionSkewResponse, VersionSkewItem } from '../../core/api.models';
-import { Subject } from 'rxjs';
-import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
+import { Subject, Subscription } from 'rxjs';
+import { debounceTime, distinctUntilChanged, takeUntil } from 'rxjs/operators';
 
 type SortField = 'projects' | 'name' | 'versions';
 
@@ -166,7 +166,7 @@ type SortField = 'projects' | 'name' | 'versions';
     .loading { color: var(--text-muted); }
   `],
 })
-export class VersionSkewComponent implements OnInit {
+export class VersionSkewComponent implements OnInit, OnDestroy {
   data: VersionSkewResponse | null = null;
   sortedItems: VersionSkewItem[] = [];
   sortField: SortField = 'projects';
@@ -177,6 +177,8 @@ export class VersionSkewComponent implements OnInit {
   searchTerm = '';
 
   private readonly searchSubject = new Subject<string>();
+  private readonly destroy$ = new Subject<void>();
+  private pageRequest?: Subscription;
 
   get totalPages(): number {
     return this.data ? Math.ceil(this.data.total_skewed_packages / this.pageSize) : 0;
@@ -191,6 +193,7 @@ export class VersionSkewComponent implements OnInit {
     this.searchSubject.pipe(
       debounceTime(300),
       distinctUntilChanged(),
+      takeUntil(this.destroy$),
     ).subscribe((term) => {
       this.searchTerm = term;
       this.page = 1;
@@ -199,12 +202,19 @@ export class VersionSkewComponent implements OnInit {
     this.loadPage();
   }
 
+  ngOnDestroy(): void {
+    this.pageRequest?.unsubscribe();
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   onSearch(term: string): void {
     this.searchSubject.next(term);
   }
 
   loadPage(): void {
-    this.api.getVersionSkew(this.page, this.pageSize, this.searchTerm).subscribe((data) => {
+    this.pageRequest?.unsubscribe();
+    this.pageRequest = this.api.getVersionSkew(this.page, this.pageSize, this.searchTerm).subscribe((data) => {
       this.data = data;
       this.applySort();
       this.cdr.markForCheck();
