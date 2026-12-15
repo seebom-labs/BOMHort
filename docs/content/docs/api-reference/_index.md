@@ -1069,13 +1069,14 @@ curl -X PATCH http://localhost:8080/api/v1/sboms/a1b2c3d4-e5f6-7890-abcd-ef12345
 
 ### `GET /api/v1/sboms/{id}/download`
 
-Download the original SBOM JSON file. Streams the file from S3 or local filesystem depending on ingestion source.
+Download the SBOM file. Streams the file from S3 or local filesystem depending on ingestion source. When the original is in the document store and BOMHort resolved licenses for packages the SBOM left without one, those are filled in (SPDX 2.x `licenseConcluded` plus an annotation, CycloneDX `licenses` plus a `bomhort:license:source` property) and the response carries `X-BOMHort-Original: false`. A license the SBOM states is never changed.
 
-**Path Parameters:**
+**Parameters:**
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `id` | UUID | SBOM identifier |
+| `original` | query, `true` | Return the byte-exact original without enrichment |
 
 **Response:** `200 OK` — Binary stream with `Content-Disposition: attachment`
 
