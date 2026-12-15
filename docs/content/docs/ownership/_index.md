@@ -295,7 +295,10 @@ precedence order — **the first match wins**:
 Explicit configuration always outranks derivation. An operator who names a
 dimension means it; silently overriding that from directory structure or
 document metadata would be impossible to debug (conflicts between explicit
-values and document-extracted identifiers are logged as warnings).
+values and document-extracted identifiers are logged as warnings). The
+allowlisted document identifiers are retained in `sboms.producer_identifiers`,
+including values that lost a conflict, so operators can inspect the producer's
+original claims in ClickHouse.
 
 A scanner running inside each cluster uses mechanism 1: it knows the namespace
 and workload of every image it finds. What it should send is specified in

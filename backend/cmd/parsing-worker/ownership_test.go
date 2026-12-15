@@ -246,6 +246,7 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 		"k8s_cluster":       "doc-cluster",
 		"k8s_namespace":     "payments",
 		"k8s_workload_name": "checkout-api",
+		"image":             "registry.example/checkout-api:1.2",
 	})
 
 	if own.cluster != "explicit-cluster" {
@@ -259,6 +260,13 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "conflicts with explicit cluster") {
 		t.Errorf("expected conflict warning in log, got %q", buf.String())
+	}
+	var sbom models.SBOM
+	own.applySBOM(&sbom)
+	if sbom.ProducerIdentifiers["k8s_cluster"] != "doc-cluster" ||
+		sbom.ProducerIdentifiers["k8s_namespace"] != "payments" ||
+		sbom.ProducerIdentifiers["image"] != "registry.example/checkout-api:1.2" {
+		t.Errorf("producer identifiers did not preserve the document values: %#v", sbom.ProducerIdentifiers)
 	}
 
 	// Explicit cluster with control chars still wins, and conflict warning is sanitized.
@@ -324,5 +332,11 @@ func TestWithProducerIdentifiers_WaybillFixtureEndToEnd(t *testing.T) {
 	}
 	if sbom.WorkloadKind != "Deployment" || sbom.WorkloadName != "checkout-api" || sbom.WorkloadUID != "11111111-2222-3333-4444-555555555555" {
 		t.Errorf("workload identity = (%q, %q, %q)", sbom.WorkloadKind, sbom.WorkloadName, sbom.WorkloadUID)
+	}
+	if got := sbom.ProducerIdentifiers; got["k8s_cluster"] != "prod-eu-1" ||
+		got["k8s_namespace"] != "payments" || got["k8s_workload_kind"] != "Deployment" ||
+		got["k8s_workload_name"] != "checkout-api" ||
+		got["k8s_workload_uid"] != "11111111-2222-3333-4444-555555555555" {
+		t.Errorf("producer identifiers = %#v", got)
 	}
 }

@@ -32,6 +32,9 @@ type SBOM struct {
 	WorkloadKind string `json:"workload_kind,omitempty"`
 	WorkloadName string `json:"workload_name,omitempty"`
 	WorkloadUID  string `json:"workload_uid,omitempty"`
+	// ProducerIdentifiers preserves document-extracted identifiers, including
+	// values that conflict with explicit ownership and therefore do not win.
+	ProducerIdentifiers map[string]string `json:"producer_identifiers,omitempty"`
 	// SourceRepo/SourceRef (#332) name where the product's source lives:
 	// a normalised https repository URL and the commit/tag/branch the SBOM
 	// was generated from. Extracted from the document at parse time
