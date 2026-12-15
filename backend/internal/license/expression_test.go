@@ -98,6 +98,8 @@ func TestCategorize_Expressions(t *testing.T) {
 		// WITH: the exception does not change the base license's class.
 		{"GPL-2.0-only WITH Classpath-exception-2.0", CategoryCopyleft, CategoryCopyleft, CategoryUnapproved},
 		{"Apache-2.0 WITH LLVM-exception", CategoryPermissive, CategoryPermissive, CategoryUnapproved},
+		{"EPL-1.0+ WITH Classpath-exception-2.0", CategoryCopyleft, CategoryCopyleft, CategoryUnapproved},
+		{"BSD-3-Clause+ WITH LLVM-exception", CategoryPermissive, CategoryPermissive, CategoryUnapproved},
 
 		// Precedence and grouping: AND binds tighter than OR.
 		{"MIT OR (GPL-3.0-only AND SomeWeirdLicense)", CategoryPermissive, CategoryPermissive, CategoryUnapproved},
@@ -358,5 +360,26 @@ func TestParenthesizeCompound_PrecedencePreservation(t *testing.T) {
 	}
 	if cat := Categorize(parenthesized); cat != CategoryCopyleft {
 		t.Errorf("Categorize(%q) = %v, want Copyleft", parenthesized, cat)
+	}
+}
+
+func TestResolveLeaf_WithBaseFallbacks(t *testing.T) {
+	policyMu.RLock()
+	p := activePolicy
+	policyMu.RUnlock()
+
+	tests := []struct {
+		id   string
+		want Category
+	}{
+		{"EPL-1.0+ WITH Classpath-exception-2.0", CategoryCopyleft},
+		{"BSD-3-Clause+ WITH LLVM-exception", CategoryPermissive},
+		{"GPL-2.0 WITH Classpath-exception-2.0", CategoryCopyleft},
+		{"GPL-2.0-with-classpath-exception WITH Autoconf-exception-2.0", CategoryCopyleft},
+	}
+	for _, tt := range tests {
+		if got := resolveLeaf(tt.id, p.categorizeSingle); got != tt.want {
+			t.Errorf("resolveLeaf(%q) = %q, want %q", tt.id, got, tt.want)
+		}
 	}
 }

@@ -390,7 +390,7 @@ func resolveLeaf(id string, lookup func(string) Category) Category {
 		return cat
 	}
 	if base, _, ok := strings.Cut(id, " WITH "); ok {
-		return lookup(base)
+		return resolveLeaf(base, lookup)
 	}
 	// "GPL-2.0+" is the deprecated spelling of "GPL-2.0-or-later".
 	if strings.HasSuffix(id, "+") {
