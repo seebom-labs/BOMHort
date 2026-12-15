@@ -1,6 +1,8 @@
 package osvutil
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -39,5 +41,40 @@ func TestBuildVulnerability(t *testing.T) {
 	// CWE ids survive into the row (#409), not just into the raw osv_json blob.
 	if len(v.CWEIDs) != 1 || v.CWEIDs[0] != "CWE-79" {
 		t.Fatalf("cwe_ids not carried over: %+v", v.CWEIDs)
+	}
+}
+
+// osv.dev's distribution records name their CVE under upstream only (#882).
+func TestAliases(t *testing.T) {
+	cases := []struct {
+		name  string
+		entry osv.VulnEntry
+		want  []string
+	}{
+		{"no upstream keeps aliases", osv.VulnEntry{ID: "GHSA-1", Aliases: []string{"CVE-2024-1"}}, []string{"CVE-2024-1"}},
+		{"debian record", osv.VulnEntry{ID: "DEBIAN-CVE-2023-4911", Upstream: []string{"CVE-2023-4911"}}, []string{"CVE-2023-4911"}},
+		{"dsa names the debian record too", osv.VulnEntry{ID: "DSA-5514-1", Upstream: []string{"CVE-2023-4911", "DEBIAN-CVE-2023-4911"}},
+			[]string{"CVE-2023-4911", "DEBIAN-CVE-2023-4911"}},
+		{"aliases first, duplicates and own id dropped", osv.VulnEntry{ID: "UBUNTU-CVE-2023-4911",
+			Aliases: []string{"CVE-2023-4911"}, Upstream: []string{"cve-2023-4911", " ", "ubuntu-cve-2023-4911", "USN-6409-1"}},
+			[]string{"CVE-2023-4911", "USN-6409-1"}},
+		{"several upstream CVEs", osv.VulnEntry{ID: "RHSA-2023:5455", Upstream: []string{"CVE-2023-4527", "CVE-2023-4806", "CVE-2023-4813", "CVE-2023-4911"}},
+			[]string{"CVE-2023-4527", "CVE-2023-4806", "CVE-2023-4813", "CVE-2023-4911"}},
+	}
+	for _, c := range cases {
+		if got := Aliases(c.entry); !slices.Equal(got, c.want) {
+			t.Errorf("%s: Aliases = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestBuildVulnerability_DistributionRecordGetsItsCVE(t *testing.T) {
+	entry := osv.VulnEntry{ID: "DEBIAN-CVE-2023-4911", Upstream: []string{"CVE-2023-4911"}}
+	v := BuildVulnerability(entry, uuid.New(), "debian.cdx.json", "pkg:deb/debian/libc6@2.36-9+deb12u1?distro=debian-12", 1)
+	if !slices.Equal(v.Aliases, []string{"CVE-2023-4911"}) || CVEID(v.VulnID, v.Aliases) != "CVE-2023-4911" {
+		t.Fatalf("aliases = %v, cve_id = %q; want CVE-2023-4911", v.Aliases, CVEID(v.VulnID, v.Aliases))
+	}
+	if !strings.Contains(v.OSVJSON, `"upstream":["CVE-2023-4911"]`) {
+		t.Fatalf("osv_json lost upstream: %s", v.OSVJSON)
 	}
 }
