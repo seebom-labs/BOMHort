@@ -246,6 +246,7 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 		"k8s_cluster":       "doc-cluster",
 		"k8s_namespace":     "payments",
 		"k8s_workload_name": "checkout-api",
+		"image":             "registry.example/checkout-api:1.2",
 	})
 
 	if own.cluster != "explicit-cluster" {
@@ -259,6 +260,13 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "conflicts with explicit cluster") {
 		t.Errorf("expected conflict warning in log, got %q", buf.String())
+	}
+	var sbom models.SBOM
+	own.applySBOM(&sbom)
+	if sbom.ProducerIdentifiers["k8s_cluster"] != "doc-cluster" ||
+		sbom.ProducerIdentifiers["k8s_namespace"] != "payments" ||
+		sbom.ProducerIdentifiers["image"] != "registry.example/checkout-api:1.2" {
+		t.Errorf("producer identifiers did not preserve the document values: %#v", sbom.ProducerIdentifiers)
 	}
 
 	// Explicit cluster with control chars still wins, and conflict warning is sanitized.
@@ -278,10 +286,11 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 	// invalid workload_uid is rejected.
 	badOwn := ownershipOf(models.IngestionJob{}).withProducerIdentifiers(map[string]string{
 		"k8s_cluster":       strings.Repeat("é", 101), // 101 runes, 202 bytes
-		"k8s_namespace":     "bad\nnamespace",
+		"k8s_namespace":     "bad\x1b\nnamespace",
 		"k8s_workload_kind": "deployment",
 		"k8s_workload_name": "ok-service",
 		"k8s_workload_uid":  "not-a-uuid",
+		"image":             strings.Repeat("x", 2000017),
 	})
 	if badOwn.cluster != "" {
 		t.Errorf("expected >200-byte k8s_cluster to be ignored, got %q", badOwn.cluster)
@@ -297,6 +306,62 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 	}
 	if badOwn.project != "ok-service" || badOwn.workloadName != "ok-service" {
 		t.Errorf("expected ok-service, got project=%q workloadName=%q", badOwn.project, badOwn.workloadName)
+	}
+	for _, key := range []string{"k8s_cluster", "k8s_namespace", "image"} {
+		if _, ok := badOwn.producerIdentifiers[key]; ok {
+			t.Errorf("invalid producer identifier %s was retained", key)
+		}
+	}
+	if badOwn.producerIdentifiers["k8s_workload_uid"] != "not-a-uuid" {
+		t.Error("valid-length producer claim must be retained even if not a valid workload UID")
+	}
+	if strings.Contains(buf.String(), "bad\x1b") || strings.Contains(buf.String(), strings.Repeat("x", 201)) {
+		t.Error("invalid producer identifier value leaked into log")
+	}
+}
+
+func TestProducerIdentifierLengthLimit(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{
+		{strings.Repeat("a", 200), true},
+		{strings.Repeat("a", 201), false},
+		{strings.Repeat("é", 100), true},
+		{strings.Repeat("é", 101), false},
+		{"control\x1b", false},
+		{"", false},
+	} {
+		if got := validProducerIdentifier(tc.value); got != tc.valid {
+			t.Errorf("validProducerIdentifier(%q) = %v, want %v", tc.value, got, tc.valid)
+		}
+	}
+}
+
+func TestProducerImageIdentifierLengthLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		valid bool
+	}{
+		{"long reference", "registry.example/" + strings.Repeat("a", 300), true},
+		{"maximum bytes", strings.Repeat("a", 1024), true},
+		{"over maximum bytes", strings.Repeat("a", 1025), false},
+		{"maximum multibyte", strings.Repeat("é", 512), true},
+		{"over maximum multibyte", strings.Repeat("é", 513), false},
+		{"control character", "registry.example/image\x1b", false},
+		{"newline", "registry.example/image\n", false},
+		{"space", "registry.example/image tag", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			own := ownershipOf(models.IngestionJob{}).withProducerIdentifiers(map[string]string{
+				"image": tc.value,
+			})
+			value, retained := own.producerIdentifiers["image"]
+			if retained != tc.valid || retained && value != tc.value {
+				t.Errorf("image retained = %v, want %v; value changed = %v", retained, tc.valid, value != tc.value)
+			}
+		})
 	}
 }
 
@@ -324,5 +389,11 @@ func TestWithProducerIdentifiers_WaybillFixtureEndToEnd(t *testing.T) {
 	}
 	if sbom.WorkloadKind != "Deployment" || sbom.WorkloadName != "checkout-api" || sbom.WorkloadUID != "11111111-2222-3333-4444-555555555555" {
 		t.Errorf("workload identity = (%q, %q, %q)", sbom.WorkloadKind, sbom.WorkloadName, sbom.WorkloadUID)
+	}
+	if got := sbom.ProducerIdentifiers; got["k8s_cluster"] != "prod-eu-1" ||
+		got["k8s_namespace"] != "payments" || got["k8s_workload_kind"] != "Deployment" ||
+		got["k8s_workload_name"] != "checkout-api" ||
+		got["k8s_workload_uid"] != "11111111-2222-3333-4444-555555555555" {
+		t.Errorf("producer identifiers = %#v", got)
 	}
 }

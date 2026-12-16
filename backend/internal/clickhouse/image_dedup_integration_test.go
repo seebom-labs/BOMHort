@@ -37,7 +37,8 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 		IngestedAt: now, SBOMID: sourceID, SourceFile: "test-source.json",
 		SPDXVersion: "SPDX-2.3", DocumentName: "clone-test", SHA256Hash: strings.Repeat("a", 64),
 		CreationDate: now, CreatorTools: []string{}, Tags: []string{}, QualityFlags: []string{},
-		Cluster: "source-cluster", ImageRef: "registry.example/source",
+		ProducerIdentifiers: map[string]string{"k8s_cluster": "producer-cluster", "image": "registry.example/source"},
+		Cluster:             "source-cluster", ImageRef: "registry.example/source",
 		ImageDigest: digest,
 	}
 	if err := c.InsertSBOM(ctx, &source); err != nil {
@@ -125,11 +126,15 @@ func TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent(t *testing.T) {
 		}
 	}
 	var imageRef, cluster, origin string
-	if err := c.Conn.QueryRow(ctx, "SELECT image_ref, cluster, origin FROM sboms FINAL WHERE sbom_id = ?", targetID).Scan(&imageRef, &cluster, &origin); err != nil {
+	var producerIdentifiers map[string]string
+	if err := c.Conn.QueryRow(ctx, "SELECT image_ref, cluster, origin, producer_identifiers FROM sboms FINAL WHERE sbom_id = ?", targetID).Scan(&imageRef, &cluster, &origin, &producerIdentifiers); err != nil {
 		t.Fatal(err)
 	}
 	if imageRef != "registry.example/target" || cluster != "target-cluster" || origin != "ci" {
 		t.Errorf("clone identity = %q / %q / %q", imageRef, cluster, origin)
+	}
+	if producerIdentifiers["k8s_cluster"] != "producer-cluster" || producerIdentifiers["image"] != "registry.example/source" {
+		t.Errorf("cloned producer identifiers = %#v", producerIdentifiers)
 	}
 	detail, err := c.QueryImage(ctx, digest, 1, 10)
 	if err != nil {
