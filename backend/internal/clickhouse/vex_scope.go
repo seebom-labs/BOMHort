@@ -29,6 +29,8 @@ type SBOMScopeTarget struct {
 //     repo-scoped producers emit the repo URL as the product IRI.
 //  3. document_namespace / document_name — SPDX document identity, for
 //     producers that reference the SBOM document itself.
+//  4. root_purl — the purl of the component the SBOM describes, the form
+//     OpenVEX documents most often use for a product @id.
 //
 // Once that newest match is found, only SBOMs with the same sha256_hash are
 // added so older versions or separate builds sharing a repository are left untouched.
@@ -47,9 +49,10 @@ func (c *Client) ResolveSBOMsByProductRef(ctx context.Context, ref string) ([]SB
 		   OR (source_repo != '' AND source_repo = ?)
 		   OR (document_namespace != '' AND document_namespace = ?)
 		   OR (document_name != '' AND document_name = ?)
+		   OR (root_purl != '' AND root_purl = ?)
 		ORDER BY ingested_at DESC
 		LIMIT 1
-	`, ref, ref, ref, ref).Scan(&primary.SBOMID, &primary.Cluster, &primary.Namespace, &primary.Project, &sha256Hash)
+	`, ref, ref, ref, ref, ref).Scan(&primary.SBOMID, &primary.Cluster, &primary.Namespace, &primary.Project, &sha256Hash)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, nil
