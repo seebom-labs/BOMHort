@@ -29,8 +29,8 @@ func (p PURL) Key() string { return p.key }
 func (p PURL) Version() string { return p.version }
 
 // SourcePackage returns the normalized source-package PURL used by OSV
-// distribution records (Debian/Alpine ?upstream= source package, and
-// Red Hat rhel/centos -> redhat).
+// distribution records (Debian/Alpine ?upstream= source package,
+// Red Hat rhel/centos -> redhat, and Rocky Linux rocky -> rocky-linux).
 func (p PURL) SourcePackage() PURL { return sourcePackage(p) }
 
 // VersionWithEpoch returns the package version with any ?epoch= qualifier
@@ -61,14 +61,24 @@ func parsePURL(s string) (purl, bool) {
 }
 
 // sourcePackage normalizes p to match OSV's record keying: Debian and Alpine
-// records name the source package (kept in Syft's upstream qualifier), and
-// Red Hat records cover rhel and centos packages under the redhat namespace.
+// records name the source package (kept in Syft's upstream qualifier), Red Hat
+// records cover rhel and centos packages under the redhat namespace, and
+// Rocky Linux records use the rocky-linux namespace for rocky PURLs.
 func sourcePackage(p purl) purl {
-	if p.typ == "rpm" && (p.ns == "rhel" || p.ns == "centos") {
-		src := p
-		src.ns = "redhat"
-		src.key = (pkgpurl.PURL{Type: p.typ, Namespace: src.ns, Name: p.name}).Key()
-		return src
+	if p.typ == "rpm" {
+		var ns string
+		switch p.ns {
+		case "rhel", "centos":
+			ns = "redhat"
+		case "rocky":
+			ns = "rocky-linux"
+		}
+		if ns != "" {
+			src := p
+			src.ns = ns
+			src.key = (pkgpurl.PURL{Type: p.typ, Namespace: src.ns, Name: p.name}).Key()
+			return src
+		}
 	}
 	if p.typ != "deb" && p.typ != "apk" {
 		return p

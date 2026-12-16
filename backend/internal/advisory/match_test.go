@@ -897,6 +897,8 @@ func TestPackageKey_NormalizesSourcePackage(t *testing.T) {
 		{"pkg:apk/alpine/libcrypto3@3.1.4-r2?distro=alpine-3.19&upstream=openssl%403.1.4-r2", "apk/alpine/openssl"},
 		{"pkg:rpm/rhel/expat@2.5.0-2.el9_4?distro=rhel-9.2", "rpm/redhat/expat"},
 		{"pkg:rpm/centos/sudo@1.8.29-8.el8_7?distro=centos-8", "rpm/redhat/sudo"},
+		{"pkg:rpm/rocky/glibc@2.34-100.el9_4?distro=rocky-9.4", "rpm/rocky-linux/glibc"},
+		{"pkg:rpm/rocky-linux/glibc@2.34-100.el9_4?distro=rocky-9.4", "rpm/rocky-linux/glibc"},
 		{"pkg:apk/wolfi/openssl@3.1.4-r2", "apk/wolfi/openssl"},
 		{"not-a-purl", ""},
 	}
@@ -1018,5 +1020,82 @@ func TestMatcher_BinaryUpstreamAndRedHatSourceNormalization(t *testing.T) {
 		if wantClosures[c.VulnID] != c.Status {
 			t.Errorf("closure %s = %q, want %q", c.VulnID, c.Status, wantClosures[c.VulnID])
 		}
+	}
+}
+
+func TestFilterOSVHit_RockyNormalizesToRockyLinux(t *testing.T) {
+	rlsa9 := osv.VulnEntry{
+		ID: "RLSA-2024:0001",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Rocky Linux:9", Name: "glibc"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.34-100.el9_4"}}}},
+		}},
+	}
+	rlsa8 := osv.VulnEntry{
+		ID: "RLSA-2023:0002",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Rocky Linux:8", Name: "glibc"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.28-236.el8"}}}},
+		}},
+	}
+
+	openPURL := "pkg:rpm/rocky/glibc@2.34-83.el9?distro=rocky-9.4"
+	if f, ok := FilterOSVHit(openPURL, rlsa9); !ok || f.FixedVersion != "2.34-100.el9_4" {
+		t.Fatalf("FilterOSVHit(%q, rlsa9) = (%+v, %v), want kept with FixedVersion 2.34-100.el9_4", openPURL, f, ok)
+	}
+	if _, ok := FilterOSVHit(openPURL, rlsa8); ok {
+		t.Error("Rocky Linux 8 advisory must be filtered out for rocky-9.4 package")
+	}
+
+	fixedPURL := "pkg:rpm/rocky/glibc@2.34-100.el9_4?distro=rocky-9.4"
+	if _, ok := FilterOSVHit(fixedPURL, rlsa9); ok {
+		t.Error("already-fixed Rocky Linux 9 advisory must be filtered out for patched pkg:rpm/rocky")
+	}
+}
+
+func TestMatcher_RockyNamespaceNormalization(t *testing.T) {
+	rockyFeed := Source{Name: "rocky", Index: "https://feed.example/rocky/all.json", Prefixes: []string{"pkg:rpm/rocky"}}
+	rlsaFixed := osv.VulnEntry{
+		ID:      "RLSA-2024:0001",
+		Related: []string{"CVE-2024-0001"},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Rocky Linux:9", Name: "glibc"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.34-100.el9_4"}}}},
+		}},
+	}
+	exactRockyRec := osv.VulnEntry{
+		ID:      "ROCKY-EXACT-1",
+		Related: []string{"CVE-2024-0002"},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{PURL: "pkg:rpm/rocky/glibc", Ecosystem: "Rocky Linux:9"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "2.34-200.el9_4"}}}},
+		}},
+	}
+	store := &memStore{recs: []StoredRecord{
+		{Source: "rocky", Record: rlsaFixed},
+		{Source: "rocky", Record: exactRockyRec},
+	}}
+	m := NewMatcher([]Source{rockyFeed}, store)
+
+	patched := "pkg:rpm/rocky/glibc@2.34-100.el9_4?distro=rocky-9.4"
+	got, err := m.Match(context.Background(), []string{patched}, map[string][]osv.VulnEntry{
+		patched: {upstreamHit("GHSA-up-rocky", "CVE-2024-0001")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// RLSA-2024:0001 drops GHSA-up-rocky; exact pkg:rpm/rocky/glibc record remains open.
+	if len(got) != 1 || got[0].Entry.ID != "ROCKY-EXACT-1" || got[0].Source != "rocky" {
+		t.Fatalf("Match(%q) = %+v, want only open ROCKY-EXACT-1", patched, got)
+	}
+
+	closures, err := m.Reconcile(context.Background(), []StoredFinding{
+		{PURL: patched, VulnID: "GHSA-up-rocky", Aliases: []string{"CVE-2024-0001"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(closures) != 1 || closures[0].VulnID != "GHSA-up-rocky" || closures[0].Status != StatusFixed {
+		t.Fatalf("Reconcile = %+v, want 1 fixed closure for GHSA-up-rocky", closures)
 	}
 }

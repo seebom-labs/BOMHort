@@ -750,3 +750,54 @@ func TestMatch_BinaryAndSourceInSameAdvisoryPrecedenceAndDedup(t *testing.T) {
 		t.Fatalf("got finding = %+v, want CORP-BIN-AND-SRC with binary fixed version 3.0.11-1~deb12u2", got[0])
 	}
 }
+
+func TestMatch_RockyNamespaceNormalization(t *testing.T) {
+	raw := `[
+		{
+			"id": "CORP-ROCKY-9",
+			"affected": [{
+				"package": {"ecosystem": "Rocky Linux:9", "name": "glibc"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.34-100.el9_4"}]}]
+			}]
+		},
+		{
+			"id": "CORP-ROCKY-BOTH",
+			"affected": [
+				{
+					"package": {"purl": "pkg:rpm/rocky/glibc", "ecosystem": "Rocky Linux:9"},
+					"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.34-105.el9_4"}]}]
+				},
+				{
+					"package": {"ecosystem": "Rocky Linux:9", "name": "glibc"},
+					"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.34-199.el9_4"}]}]
+				}
+			]
+		}
+	]`
+	idx, err := Parse([]byte(raw), "private.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	openPURL := "pkg:rpm/rocky/glibc@2.34-83.el9?distro=rocky-9.4"
+	got := idx.Match([]string{openPURL})
+	byID := map[string]string{}
+	for _, f := range got {
+		byID[f.Entry.ID] = f.FixedVersion
+	}
+	if len(got) != 2 || byID["CORP-ROCKY-9"] != "2.34-100.el9_4" || byID["CORP-ROCKY-BOTH"] != "2.34-105.el9_4" {
+		t.Fatalf("Match(%q) = %+v, want CORP-ROCKY-9 (2.34-100.el9_4) and deduplicated CORP-ROCKY-BOTH (2.34-105.el9_4)", openPURL, got)
+	}
+
+	fixedPURL := "pkg:rpm/rocky/glibc@2.34-100.el9_4?distro=rocky-9.4"
+	for _, f := range idx.Match([]string{fixedPURL}) {
+		if f.Entry.ID == "CORP-ROCKY-9" {
+			t.Errorf("Match(%q) should not report fixed CORP-ROCKY-9", fixedPURL)
+		}
+	}
+
+	wrongRel := "pkg:rpm/rocky/glibc@2.34-83.el8?distro=rocky-8"
+	if got := idx.Match([]string{wrongRel}); len(got) != 0 {
+		t.Errorf("Match(%q) = %+v, want empty (Rocky Linux:9 advisory must not hit rocky-8)", wrongRel, got)
+	}
+}

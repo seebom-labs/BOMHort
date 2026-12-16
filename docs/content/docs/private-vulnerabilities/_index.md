@@ -158,7 +158,8 @@ matching rules as [advisory feeds](/docs/advisory-feeds/#how-findings-are-decide
   with the binary package name when binary and source names differ. When a single
   advisory lists both a binary entry and a source entry for the same package, the
   exact binary match takes precedence. `pkg:rpm/rhel` and `pkg:rpm/centos` PURLs
-  also match `Red Hat` (`rpm/redhat`) advisories.
+  also match `Red Hat` (`rpm/redhat`) advisories, and `pkg:rpm/rocky` PURLs also
+  match `Rocky Linux` (`rpm/rocky-linux`) advisories.
 - **Epochs:** For `deb` and `rpm` packages, any `epoch` qualifier on the PURL
   is folded into the version (`<epoch>:<version>`) before evaluating `ECOSYSTEM`
   ranges under dpkg or rpm ordering. Advisory `ranges` events and `versions`
