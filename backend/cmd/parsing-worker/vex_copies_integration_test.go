@@ -41,7 +41,16 @@ func TestVEXExplicitCopiesAndRetrySeeded(t *testing.T) {
 	})
 	doc := `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"` + docID + `","timestamp":"2026-12-01T00:00:00Z","statements":[{"vulnerability":{"name":"CVE-2024-0001"},"products":[{"@id":"https://example.com/app"}],"status":"not_affected","justification":"vulnerable_code_not_present"}]}`
 	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(doc)), nil }
-	for _, target := range []string{a, b, b} {
+	for _, target := range []string{a} {
+		job := models.IngestionJob{SourceFile: "app.openvex.json", TargetSBOMID: target}
+		if err := processVEXJob(ctx, cfg, c, open, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.CloneUploadedScopedVEX(ctx, uuid.MustParse(a), uuid.MustParse(b), "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{b, b} {
 		job := models.IngestionJob{SourceFile: "app.openvex.json", TargetSBOMID: target}
 		if err := processVEXJob(ctx, cfg, c, open, job); err != nil {
 			t.Fatal(err)

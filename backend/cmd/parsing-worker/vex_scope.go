@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
@@ -22,6 +23,42 @@ func deriveScopedVEXID(baseID uuid.UUID, sbomID string) uuid.UUID {
 		return uuid.NewSHA1(sbomUUID, baseID[:])
 	}
 	return uuid.NewSHA1(uuid.NameSpaceURL, append([]byte(sbomID+":"), baseID[:]...))
+}
+
+// Clones and explicit uploads derive different IDs for the same statement.
+func vexStatementContent(s models.VEXStatement) models.VEXStatement {
+	s.IngestedAt = time.Time{}
+	s.VEXID = uuid.Nil
+	s.SourceFile = ""
+	s.Cluster = ""
+	s.Namespace = ""
+	s.Project = ""
+	s.Origin = ""
+	s.ProductWide = false
+	if s.ActionStatementTimestamp.IsZero() {
+		s.ActionStatementTimestamp = time.Unix(0, 0)
+	}
+	if s.VEXTimestamp.IsZero() {
+		s.VEXTimestamp = time.Unix(0, 0)
+	}
+	s.ActionStatementTimestamp = s.ActionStatementTimestamp.UTC().Truncate(time.Millisecond)
+	s.VEXTimestamp = s.VEXTimestamp.UTC().Truncate(time.Millisecond)
+	return s
+}
+
+func withoutExistingVEXStatements(statements, existing []models.VEXStatement) []models.VEXStatement {
+	seen := make(map[models.VEXStatement]struct{}, len(existing))
+	for _, s := range existing {
+		seen[vexStatementContent(s)] = struct{}{}
+	}
+
+	out := make([]models.VEXStatement, 0, len(statements))
+	for _, s := range statements {
+		if _, ok := seen[vexStatementContent(s)]; !ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // scopeVEXStatements assigns each parsed VEX statement to the SBOM whose

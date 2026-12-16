@@ -57,6 +57,33 @@ func TestScopeVEXStatements_ExplicitCopiesHaveDistinctStableIDs(t *testing.T) {
 	}
 }
 
+func TestWithoutExistingVEXStatements(t *testing.T) {
+	existing := models.VEXStatement{
+		DocumentID: "doc", SBOMID: "target", ProductRef: "app", ProductPURL: "*",
+		VulnID: "CVE-2024-0001", Status: "not_affected", Justification: "component_not_present",
+		VEXTimestamp: time.UnixMilli(1234), ActionStatementTimestamp: time.Unix(0, 0),
+	}
+	cloned := existing
+	cloned.VEXID = uuid.New()
+	cloned.IngestedAt = time.Now()
+	cloned.SourceFile = "clone.openvex.json"
+	cloned.Cluster = "cluster"
+
+	duplicate := existing
+	duplicate.VEXID = uuid.New()
+	duplicate.ActionStatementTimestamp = time.Time{}
+	changed := duplicate
+	changed.Status = "affected"
+	changed.VEXTimestamp = existing.VEXTimestamp.Add(time.Second)
+	other := duplicate
+	other.VulnID = "CVE-2024-0002"
+
+	got := withoutExistingVEXStatements([]models.VEXStatement{duplicate, changed, other}, []models.VEXStatement{cloned})
+	if len(got) != 2 || got[0].Status != "affected" || got[1].VulnID != "CVE-2024-0002" {
+		t.Fatalf("remaining statements = %+v, want changed and unrelated statements only", got)
+	}
+}
+
 func TestScopeVEXStatements_AutoResolve(t *testing.T) {
 	stmts := []models.VEXStatement{
 		{VEXID: uuid.New(), ProductRef: "https://github.com/example-org/example-app"},

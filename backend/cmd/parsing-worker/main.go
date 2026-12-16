@@ -491,6 +491,13 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 	// describes (#350, #637): explicit ?sbom_id= mapping first, then
 	// product-@id resolution across all copies, global fallback with a warning.
 	result.Statements = scopeVEXStatements(ctx, chClient, job, result.Statements)
+	if exists && job.TargetSBOMID != "" && len(result.Statements) > 0 {
+		existing, err := chClient.QueryVEXDocumentStatementsForTarget(ctx, result.DocumentID, job.TargetSBOMID)
+		if err != nil {
+			return err
+		}
+		result.Statements = withoutExistingVEXStatements(result.Statements, existing)
+	}
 
 	// Replace before insert: vex_ids are deterministic, but product_purl is
 	// part of the ORDER BY key and changes when a product-wide statement
