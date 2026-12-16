@@ -66,6 +66,18 @@ func TestParseURI(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			uri:     "s3://bucket-only/",
+			wantErr: true,
+		},
+		{
+			uri:     "s3:///key-only",
+			wantErr: true,
+		},
+		{
+			uri:     "s3:///",
+			wantErr: true,
+		},
+		{
 			uri:     "/local/path/file.spdx.json",
 			wantErr: true,
 		},

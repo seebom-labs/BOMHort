@@ -393,5 +393,12 @@ func ParseURI(uri string) (bucket, key string, err error) {
 	if idx < 0 {
 		return "", "", fmt.Errorf("invalid S3 URI (no key): %q", uri)
 	}
-	return rest[:idx], rest[idx+1:], nil
+	bucket, key = rest[:idx], rest[idx+1:]
+	if bucket == "" {
+		return "", "", fmt.Errorf("invalid S3 URI (empty bucket): %q", uri)
+	}
+	if key == "" {
+		return "", "", fmt.Errorf("invalid S3 URI (empty key): %q", uri)
+	}
+	return bucket, key, nil
 }
