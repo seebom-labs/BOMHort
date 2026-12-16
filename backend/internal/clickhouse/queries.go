@@ -579,9 +579,9 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 	}
 	return `
 		SELECT
-			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
+			v.vuln_id AS vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
-			v.dependency_depth, v.aliases, v.cwe_ids,
+			v.dependency_depth, v.aliases AS aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
 			ifNull(vx.vex_status, '') AS vex_status,
 			ifNull(vx.vex_justification, '') AS vex_justification,
@@ -678,7 +678,6 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	if !evidenceAt.IsZero() && evidenceAt.Unix() > 0 {
 		item.EvidenceAt = evidenceAt.Format(time.RFC3339)
 	}
-	remediation.ApplyToItem(remediation.GetPolicy(), &item, time.Now().UTC())
 	return item, nil
 }
 
@@ -715,8 +714,9 @@ func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f Vuln
 	where, args := vulnWhere(scope, f)
 	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
 	if f.Status != "" {
-		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
-		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
+		policy := remediation.GetPolicy()
+		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement", "filtered.vuln_id", "filtered.aliases")
+		listSQL = "SELECT filtered.* FROM (" + listSQL + ") AS filtered " + kevMapJoinSQL(policy) + " WHERE " + statusExpr + " = ?"
 		args = append(args, statusArgs...)
 		args = append(args, f.Status)
 	}
@@ -772,6 +772,7 @@ func (cur *VulnerabilityCursor) fill() bool {
 			return false
 		}
 		attachKEV(cur.buf, cur.kevEntries)
+		remediation.ApplyToList(remediation.GetPolicy(), cur.buf, time.Now().UTC())
 	}
 	return true
 }
@@ -830,8 +831,9 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 			return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
 		}
 	} else {
-		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
-		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
+		policy := remediation.GetPolicy()
+		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement", "filtered.vuln_id", "filtered.aliases")
+		listSQL = "SELECT filtered.* FROM (" + listSQL + ") AS filtered " + kevMapJoinSQL(policy) + " WHERE " + statusExpr + " = ?"
 		listArgs = make([]any, 0, len(args)+len(statusArgs)+1)
 		listArgs = append(listArgs, args...)
 		listArgs = append(listArgs, statusArgs...)
@@ -866,6 +868,7 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	if err := c.enrichKEV(ctx, items); err != nil {
 		return nil, err
 	}
+	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
 
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}

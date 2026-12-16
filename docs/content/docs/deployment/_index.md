@@ -943,7 +943,7 @@ including the restart after a content change.
 
 BOMHort derives target remediation due dates and overdue counts at query time from `remediation-policy.json` (mounted at `/data/config/remediation-policy.json` via `REMEDIATION_POLICY_FILE`). Because dates are derived from the policy rather than stored per finding, updating the policy takes effect after restarting `api-gateway` without re-ingesting SBOMs.
 
-The computed `due_date` is a policy-derived target based on `discovered_at`, severity, and effective VEX status, not a manual remediation date entered per finding. Configure custom thresholds in Helm via `remediationPolicy.custom` or `remediationPolicy.existingConfigMap`. Both `sla_days` (`1`–`3650`) and `under_investigation_grace_days` (`0`–`3650`) are capped at 3,650 days (10 years).
+The computed `due_date` is a policy-derived target based on `discovered_at`, severity, effective VEX status, and, when `kev_overrides_sla` is enabled, the earlier valid KEV deadline. `due_date_source` identifies the winning clock (`sla` or `kev`). KEV dates remain due through 23:59:59 UTC. Configure custom thresholds in Helm via `remediationPolicy.custom` or `remediationPolicy.existingConfigMap`. Both `sla_days` (`1`–`3650`) and `under_investigation_grace_days` (`0`–`3650`) are capped at 3,650 days (10 years).
 
 ### Compound SPDX expressions
 

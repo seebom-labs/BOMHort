@@ -65,3 +65,8 @@ export function dueBadgeClass(v: VulnerabilityListItem): string {
   return 'sla-ok';
 }
 
+export function dueBadgeTitle(v: VulnerabilityListItem): string {
+  const source = v.due_date_source === 'kev' ? ' (KEV deadline, earlier than SLA target)' : '';
+  return `Target due date: ${v.due_date}${source}`;
+}
+

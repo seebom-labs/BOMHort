@@ -426,6 +426,7 @@ export interface VulnerabilityListItem {
   /** Remediation SLA fields derived at query time (#411). */
   sla_status?: RemediationStatus;
   due_date?: string;
+  due_date_source?: 'sla' | 'kev';
   days_remaining?: number;
 }
 
