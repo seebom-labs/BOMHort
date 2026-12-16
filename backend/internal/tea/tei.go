@@ -198,7 +198,8 @@ func UnversionedPURL(rawPURL string) string {
 	colonIdx := strings.Index(base, ":")
 	if colonIdx != -1 {
 		remainder := base[colonIdx+1:]
-		if atIdx := strings.LastIndex(remainder, "@"); atIdx != -1 {
+		lastSlash := strings.LastIndex(remainder, "/")
+		if atIdx := strings.LastIndex(remainder, "@"); lastSlash >= 0 && atIdx > lastSlash {
 			base = base[:colonIdx+1+atIdx]
 		}
 	}
