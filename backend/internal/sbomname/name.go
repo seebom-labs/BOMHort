@@ -16,15 +16,16 @@ import (
 
 var tempName = regexp.MustCompile(`^tmp(?:\.[a-zA-Z0-9]{6,})?$`)
 
-// NeedsFallback recognizes empty names and conservative temporary-directory
-// patterns, including absolute Unix/Windows paths ending in tmp.XXXXXX.
+// NeedsFallback recognizes empty names, bare directory references such as
+// "." (what "syft ." writes), and conservative temporary-directory patterns,
+// including absolute Unix/Windows paths ending in tmp.XXXXXX.
 // It deliberately leaves ordinary names such as tmp-utils and org/tmp.tool alone.
 func NeedsFallback(name string) bool {
 	name = strings.TrimSpace(name)
-	if name == "" {
+	normalized := strings.ReplaceAll(name, `\`, "/")
+	if strings.Trim(normalized, "./") == "" {
 		return true
 	}
-	normalized := strings.ReplaceAll(name, `\`, "/")
 	if strings.HasPrefix(normalized, "/") || (len(normalized) > 2 && normalized[1:3] == ":/") {
 		name = path.Base(normalized)
 	}
@@ -185,7 +186,7 @@ func sourceName(source string) string {
 			break
 		}
 	}
-	if label == "." || label == "/" || NeedsFallback(label) {
+	if NeedsFallback(label) {
 		return ""
 	}
 	return label
