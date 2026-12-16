@@ -45,6 +45,7 @@ import type {
   EPSSStatusResponse,
   RemediationPolicy,
   SBOMDetail,
+  SBOMDiffResponse,
   SBOMLicenseBreakdownItem,
   SBOMListItem,
   TagListItem,
@@ -278,6 +279,10 @@ export class BomhortApiClient {
 
   getSbomDetail(sbomId: string, signal?: AbortSignal): Promise<SBOMDetail> {
     return this.get(`/sboms/${sbomId}/detail`, signal);
+  }
+
+  compareSBOMs(a: string, b: string, signal?: AbortSignal): Promise<SBOMDiffResponse> {
+    return this.get(`/sboms/compare${query({ a, b })}`, signal);
   }
 
   getSbomDependencies(sbomId: string, signal?: AbortSignal): Promise<DependencyNode[]> {
