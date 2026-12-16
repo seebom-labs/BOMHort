@@ -700,3 +700,50 @@ func TestQueryBatch_StopsAfterMaxPages(t *testing.T) {
 		t.Errorf("got %v, want [A]", got)
 	}
 }
+
+// A versionless PURL is not sent: osv.dev would answer it with every advisory
+// the package ever had. It gets an empty result at its own index.
+func TestQueryBatch_SkipsVersionlessPURLs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req BatchRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if len(req.Queries) != 1 || req.Queries[0].Package.PURL != "pkg:npm/lodash@4.17.20" {
+			t.Errorf("queries sent = %+v, want only pkg:npm/lodash@4.17.20", req.Queries)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[{"vulns":[{"id":"GHSA-35jh-r3h4-6jhm"}]}]}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:    server.URL,
+		httpClient: server.Client(),
+		limiter:    getGlobalLimiter(),
+		vulnCache:  make(map[string]*VulnEntry),
+	}
+	purls := []string{
+		"pkg:pypi/jinja2",
+		"pkg:npm/lodash@4.17.20",
+		"pkg:npm/next@",
+		"pkg:npm/@babel/core",
+	}
+	resp, err := client.QueryBatch(context.Background(), purls)
+	if err != nil {
+		t.Fatalf("QueryBatch() error = %v", err)
+	}
+	if len(resp.Results) != len(purls) {
+		t.Fatalf("got %d results, want %d", len(resp.Results), len(purls))
+	}
+	for i, r := range resp.Results {
+		want := 0
+		if i == 1 {
+			want = 1
+		}
+		if len(r.Vulns) != want {
+			t.Errorf("result %d (%s): %d vulns, want %d", i, purls[i], len(r.Vulns), want)
+		}
+	}
+}

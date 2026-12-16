@@ -144,6 +144,96 @@ func TestSyncCISA_ErrorsDoNotInsert(t *testing.T) {
 	}
 }
 
+func TestSyncCISA_RefusesSuddenShrink(t *testing.T) {
+	prevTime := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	store := &memStore{
+		meta: SnapshotMeta{
+			CatalogVersion: "2026.12.01",
+			DateReleased:   "2026-12-01T12:00:00Z",
+			EntryCount:     1826,
+			LastSuccessAt:  prevTime,
+		},
+	}
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
+	// A valid 1-entry feed with a newer catalogVersion must NOT replace a
+	// populated 1,826-entry catalogue.
+	oneEntryUpdate := strings.ReplaceAll(testFeedJSON, "2026.12.01", "2026.12.02")
+	_, err := SyncCISA(context.Background(), store, staticFetcher(oneEntryUpdate), DefaultFeedURL, now)
+	if !errors.Is(err, ErrUnexpectedShrink) {
+		t.Fatalf("expected ErrUnexpectedShrink, got %v", err)
+	}
+	if store.inserts != 0 {
+		t.Errorf("expected 0 inserts on sudden shrink, got %d", store.inserts)
+	}
+	if len(store.statuses) != 1 {
+		t.Fatalf("expected 1 recorded status, got %d", len(store.statuses))
+	}
+	got := store.statuses[0]
+	if got.Status != SyncResultFailed || got.CatalogVersion != "2026.12.01" || got.EntryCount != 1826 || !got.LastSuccessAt.Equal(prevTime) {
+		t.Errorf("status = %+v, want failed preserving previous snapshot", got)
+	}
+	if !strings.Contains(got.LastError, "1826") || !strings.Contains(got.LastError, "1") {
+		t.Errorf("LastError = %q, want entry counts mentioned", got.LastError)
+	}
+
+	// Guard boundaries:
+	// - 100 -> 50 (exact half): accepted
+	// - 100 -> 49 (>50% shrink from populated catalogue): refused
+	// - 49 -> 1 (below MinPopulatedEntries): accepted
+	makeFeed := func(n int) string {
+		var b strings.Builder
+		b.WriteString(`{"catalogVersion":"2026.12.02","dateReleased":"2026-12-02T12:00:00Z","vulnerabilities":[`)
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, `{"cveID":"CVE-2026-%04d","dateAdded":"2026-12-01","dueDate":"2026-12-21"}`, i+1)
+		}
+		b.WriteString(`]}`)
+		return b.String()
+	}
+
+	boundaryCases := []struct {
+		name      string
+		prevCount uint64
+		newCount  int
+		wantErr   bool
+	}{
+		{"exact half accepted (100->50)", 100, 50, false},
+		{"just under half refused (100->49)", 100, 49, true},
+		{"below MinPopulatedEntries accepted (49->1)", 49, 1, false},
+	}
+	for _, tc := range boundaryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &memStore{
+				meta: SnapshotMeta{
+					CatalogVersion: "2026.12.01",
+					DateReleased:   "2026-12-01T12:00:00Z",
+					EntryCount:     tc.prevCount,
+					LastSuccessAt:  prevTime,
+				},
+			}
+			res, err := SyncCISA(context.Background(), st, staticFetcher(makeFeed(tc.newCount)), DefaultFeedURL, now)
+			if tc.wantErr {
+				if !errors.Is(err, ErrUnexpectedShrink) {
+					t.Fatalf("expected ErrUnexpectedShrink, got %v", err)
+				}
+				if st.inserts != 0 {
+					t.Errorf("expected 0 inserts on refusal, got %d", st.inserts)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res.Entries != tc.newCount || st.inserts != 1 {
+				t.Errorf("res = %+v (inserts=%d), want %d entries inserted", res, st.inserts, tc.newCount)
+			}
+		})
+	}
+}
+
 func TestHTTPFetcher_FileAndHTTPSOnly(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kev.json")

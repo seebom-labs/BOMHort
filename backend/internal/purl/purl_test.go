@@ -48,10 +48,36 @@ func TestDistroRelease(t *testing.T) {
 		"ubuntu-22.04":  "22.04",
 		"v3.18":         "3.18",
 		"":              "",
+		// A qualifier that names a distribution but no release carries no
+		// release to match against, so it must not invent one.
+		"ubuntu":      "",
+		"Debian":      "",
+		"alpine":      "",
+		"rocky-linux": "",
+		"rhel":        "",
+		// The current Ubuntu release must not fall through to its codename.
+		"ubuntu-questing": "25.10",
+		"questing":        "25.10",
+		"ubuntu-xenial":   "16.04",
+		"kinetic":         "22.10",
 	}
 	for in, want := range cases {
 		if got := DistroRelease(in); got != want {
 			t.Errorf("DistroRelease(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestUbuntuCodenamesComplete checks that every codename in the table resolves,
+// bare and with the "ubuntu-" prefix. It cannot catch a codename missing from
+// the table; the explicit cases in TestDistroRelease pin those.
+func TestUbuntuCodenamesComplete(t *testing.T) {
+	for code, rel := range ubuntuCodenames {
+		if got := DistroRelease(code); got != rel {
+			t.Errorf("DistroRelease(%q) = %q, want %q", code, got, rel)
+		}
+		if got := DistroRelease("ubuntu-" + code); got != rel {
+			t.Errorf("DistroRelease(%q) = %q, want %q", "ubuntu-"+code, got, rel)
 		}
 	}
 }
@@ -69,6 +95,28 @@ func TestWithEpoch(t *testing.T) {
 	for _, tc := range cases {
 		if got := WithEpoch(tc.version, tc.epoch); got != tc.want {
 			t.Errorf("WithEpoch(%q, %q) = %q, want %q", tc.version, tc.epoch, got, tc.want)
+		}
+	}
+}
+
+func TestHasVersion(t *testing.T) {
+	cases := map[string]bool{
+		"pkg:npm/lodash@4.17.21":                                           true,
+		"pkg:npm/%40angular/core@17.3.1":                                   true,
+		"pkg:deb/debian/openssl@3.0.11-1?distro=debian-12":                 true,
+		"pkg:golang/github.com/a/b@v0.0.0-20240101000000-abcdef123456#sub": true,
+		"pkg:npm/lodash":                       false,
+		"pkg:npm/lodash@":                      false, // empty version, e.g. mikebom output
+		"pkg:npm/@babel/core":                  false, // scope '@', not a version
+		"pkg:npm/%40babel/core":                false,
+		"pkg:maven/org.keycloak/keycloak-core": false,
+		"pkg:pypi/jinja2?repository_url=https://x.example/@simple": false,
+		"":               false,
+		"not-a-purl@1.0": false,
+	}
+	for in, want := range cases {
+		if got := HasVersion(in); got != want {
+			t.Errorf("HasVersion(%q) = %v, want %v", in, got, want)
 		}
 	}
 }

@@ -943,7 +943,7 @@ including the restart after a content change.
 
 BOMHort derives target remediation due dates and overdue counts at query time from `remediation-policy.json` (mounted at `/data/config/remediation-policy.json` via `REMEDIATION_POLICY_FILE`). Because dates are derived from the policy rather than stored per finding, updating the policy takes effect after restarting `api-gateway` without re-ingesting SBOMs.
 
-The computed `due_date` is a policy-derived target based on `discovered_at`, severity, and effective VEX status, not a manual remediation date entered per finding. Configure custom thresholds in Helm via `remediationPolicy.custom` or `remediationPolicy.existingConfigMap`.
+The computed `due_date` is a policy-derived target based on `discovered_at`, severity, and effective VEX status, not a manual remediation date entered per finding. Configure custom thresholds in Helm via `remediationPolicy.custom` or `remediationPolicy.existingConfigMap`. Both `sla_days` (`1`–`3650`) and `under_investigation_grace_days` (`0`–`3650`) are capped at 3,650 days (10 years).
 
 ### Compound SPDX expressions
 
@@ -1272,6 +1272,31 @@ Outside Helm (Docker Compose or bare metal), set the corresponding environment v
 
 ---
 
+## 7a. Metrics {#metrics}
+
+BOMHort exposes Prometheus metrics. Enable them in the chart:
+
+```yaml
+metrics:
+  enabled: true
+  port: 9090              # sets METRICS_PORT on api-gateway and parsing-worker
+  serviceMonitor:
+    enabled: true         # scrapes api-gateway via its Service
+  podMonitor:
+    enabled: true         # scrapes parsing-worker pods
+  prometheusRule:
+    enabled: true         # parse-failure, 5xx and queue-backlog alerts
+```
+
+| Binary | Where | Auth |
+|---|---|---|
+| `api-gateway` | `/metrics` on the API port | same as every route: public when `AUTH_ENABLED=false` |
+| `api-gateway` | `/metrics` on `METRICS_PORT` | none — keep the port cluster-internal |
+| `parsing-worker` | `/metrics` on `METRICS_PORT` | none |
+| `ingestion-watcher` | not scraped | a CronJob exits before Prometheus sees it |
+
+`METRICS_PORT` unset or `0` disables the separate listener. The `ServiceMonitor`/`PodMonitor`/`PrometheusRule` kinds need the Prometheus Operator CRDs.
+
 ## 8. GitHub Token (License Resolution)
 
 BOMHort resolves unknown package licenses (`NOASSERTION`) by querying the GitHub API. Without a token, you are limited to **60 requests per hour**. With a token, the limit increases to **5,000 req/h**.
@@ -1348,9 +1373,10 @@ cveRefresher:
   kev:
     enabled: true    # false: skip the KEV sync (SKIP_KEV=true)
     feedUrl: ""      # empty = upstream CISA JSON feed
+    existingClaim: "" # optional read-only PVC for air-gapped file:// mirrors
 ```
 
-For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL or a `file:///path` on a mounted volume. Plain `http://` URLs and redirects away from `https://` are refused. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
+For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL, or set `cveRefresher.kev.existingClaim` to mount a read-only PVC (default `file:///data/kev/known_exploited_vulnerabilities.json`). Plain `http://` URLs and redirects away from `https://` are refused. When the stored catalogue has at least 50 entries, `cve-refresher` refuses any feed that drops the entry count by more than 50% (preserving the previous snapshot); if you intentionally switch to a much smaller custom mirror, clear `kev_catalog` first. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
 
 ## 8b. EPSS Scores {#epss-scores}
 

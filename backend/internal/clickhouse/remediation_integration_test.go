@@ -290,3 +290,228 @@ func TestRemediationSLASeeded(t *testing.T) {
 		t.Errorf("CVE-2026-99001 not found as overdue in QueryProjectVulnerabilities")
 	}
 }
+
+// TestRemediationSLAStatusBranchesSeeded verifies every branch of
+// remediationStatusSQL (grace days, affected with/without action statement,
+// under_investigation, paused_by_vex_status) and that QueryDashboardStats
+// honours project filters. Skipped unless CLICKHOUSE_HOST is set.
+func TestRemediationSLAStatusBranchesSeeded(t *testing.T) {
+	c := testClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	origPolicy := remediation.GetPolicy()
+	remediation.SetPolicy(remediation.DefaultPolicy())
+	t.Cleanup(func() { remediation.SetPolicy(origPolicy) })
+
+	sbomA := uuid.New()
+	sbomB := uuid.New()
+	projA := "sla-branch-a-" + sbomA.String()[:8]
+	projB := "sla-branch-b-" + sbomB.String()[:8]
+	now := time.Now().UTC().Truncate(time.Second)
+
+	t.Cleanup(func() {
+		for _, id := range []uuid.UUID{sbomA, sbomB} {
+			for _, table := range []string{"sboms", "vulnerabilities"} {
+				_ = c.Conn.Exec(context.Background(),
+					"ALTER TABLE "+table+" DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", id)
+			}
+			_ = c.Conn.Exec(context.Background(),
+				"ALTER TABLE vex_statements DELETE WHERE sbom_id = ? SETTINGS mutations_sync = 1", id.String())
+		}
+	})
+
+	for _, s := range []struct {
+		id   uuid.UUID
+		proj string
+	}{{sbomA, projA}, {sbomB, projB}} {
+		if err := c.InsertSBOM(ctx, &models.SBOM{
+			IngestedAt:   now,
+			SBOMID:       s.id,
+			SourceFile:   "integration-test/" + s.proj + ".spdx.json",
+			SPDXVersion:  "SPDX-2.3",
+			DocumentName: s.proj,
+			Project:      s.proj,
+			SHA256Hash:   uuid.NewString(),
+			CreationDate: now,
+		}); err != nil {
+			t.Fatalf("InsertSBOM(%s): %v", s.proj, err)
+		}
+	}
+
+	// Project A seeds:
+	// 1) under_investigation CRITICAL discovered 18d ago (base 14d + 7d grace = 21d -> in_progress, NOT overdue)
+	// 2) affected WITHOUT action_statement CRITICAL discovered 5d ago -> open (NOT in_progress)
+	// 3) affected WITH action_statement CRITICAL discovered 5d ago -> in_progress
+	// 4) fixed CRITICAL discovered 40d ago -> fixed (paused)
+	// Project B seeds:
+	// 5) overdue CRITICAL discovered 30d ago (must NOT leak into Project A dashboard counts)
+	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{
+		{
+			DiscoveredAt: now.AddDate(0, 0, -18),
+			SBOMID:       sbomA,
+			SourceFile:   "integration-test/" + projA + ".spdx.json",
+			Project:      projA,
+			VulnID:       "CVE-2026-98101",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/grace@v1.0.0",
+			Summary:      "under investigation within grace",
+		},
+		{
+			DiscoveredAt: now.AddDate(0, 0, -5),
+			SBOMID:       sbomA,
+			SourceFile:   "integration-test/" + projA + ".spdx.json",
+			Project:      projA,
+			VulnID:       "CVE-2026-98102",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/aff-no-action@v1.0.0",
+			Summary:      "affected without action statement",
+		},
+		{
+			DiscoveredAt: now.AddDate(0, 0, -5),
+			SBOMID:       sbomA,
+			SourceFile:   "integration-test/" + projA + ".spdx.json",
+			Project:      projA,
+			VulnID:       "CVE-2026-98103",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/aff-with-action@v1.0.0",
+			Summary:      "affected with action statement",
+		},
+		{
+			DiscoveredAt: now.AddDate(0, 0, -40),
+			SBOMID:       sbomA,
+			SourceFile:   "integration-test/" + projA + ".spdx.json",
+			Project:      projA,
+			VulnID:       "CVE-2026-98104",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/fixed@v1.0.0",
+			Summary:      "fixed finding",
+		},
+		{
+			DiscoveredAt: now.AddDate(0, 0, -30),
+			SBOMID:       sbomB,
+			SourceFile:   "integration-test/" + projB + ".spdx.json",
+			Project:      projB,
+			VulnID:       "CVE-2026-98199",
+			Severity:     "CRITICAL",
+			PURL:         "pkg:golang/example.com/other-project@v1.0.0",
+			Summary:      "overdue in project B",
+		},
+	}); err != nil {
+		t.Fatalf("InsertVulnerabilities: %v", err)
+	}
+
+	if err := c.InsertVEXStatements(ctx, []models.VEXStatement{
+		{
+			IngestedAt:   now,
+			VEXID:        uuid.New(),
+			DocumentID:   "doc-" + projA,
+			SourceFile:   "integration-test/" + projA + ".openvex.json",
+			SBOMID:       sbomA.String(),
+			Project:      projA,
+			ProductPURL:  "pkg:golang/example.com/grace@v1.0.0",
+			VulnID:       "CVE-2026-98101",
+			Status:       "under_investigation",
+			VEXTimestamp: now,
+		},
+		{
+			IngestedAt:      now,
+			VEXID:           uuid.New(),
+			DocumentID:      "doc-" + projA,
+			SourceFile:      "integration-test/" + projA + ".openvex.json",
+			SBOMID:          sbomA.String(),
+			Project:         projA,
+			ProductPURL:     "pkg:golang/example.com/aff-no-action@v1.0.0",
+			VulnID:          "CVE-2026-98102",
+			Status:          "affected",
+			ActionStatement: "",
+			VEXTimestamp:    now,
+		},
+		{
+			IngestedAt:      now,
+			VEXID:           uuid.New(),
+			DocumentID:      "doc-" + projA,
+			SourceFile:      "integration-test/" + projA + ".openvex.json",
+			SBOMID:          sbomA.String(),
+			Project:         projA,
+			ProductPURL:     "pkg:golang/example.com/aff-with-action@v1.0.0",
+			VulnID:          "CVE-2026-98103",
+			Status:          "affected",
+			ActionStatement: "Upgrade to v1.0.1 in next sprint",
+			VEXTimestamp:    now,
+		},
+		{
+			IngestedAt:   now,
+			VEXID:        uuid.New(),
+			DocumentID:   "doc-" + projA,
+			SourceFile:   "integration-test/" + projA + ".openvex.json",
+			SBOMID:       sbomA.String(),
+			Project:      projA,
+			ProductPURL:  "pkg:golang/example.com/fixed@v1.0.0",
+			VulnID:       "CVE-2026-98104",
+			Status:       "fixed",
+			VEXTimestamp: now,
+		},
+	}); err != nil {
+		t.Fatalf("InsertVEXStatements: %v", err)
+	}
+
+	assertStatus := func(status string, wantIDs ...string) {
+		t.Helper()
+		resp, err := c.QueryVulnerabilities(ctx, 1, 50, "", VulnFilter{
+			Projects: []string{projA},
+			Status:   status,
+		})
+		if err != nil {
+			t.Fatalf("QueryVulnerabilities(status=%s): %v", status, err)
+		}
+		got := make(map[string]bool, len(resp.Data))
+		for _, it := range resp.Data {
+			got[it.VulnID] = true
+		}
+		if len(got) != len(wantIDs) {
+			t.Errorf("status=%s returned %v (total=%d), want %v", status, got, resp.Total, wantIDs)
+			return
+		}
+		for _, id := range wantIDs {
+			if !got[id] {
+				t.Errorf("status=%s missing %s (got %v)", status, id, got)
+			}
+		}
+	}
+
+	// Default policy (7d grace): 98101 is in_progress (grace prevents overdue),
+	// 98102 is open (affected without action), 98103 is in_progress, 98104 is fixed.
+	assertStatus(remediation.StatusOverdue)
+	assertStatus(remediation.StatusOpen, "CVE-2026-98102")
+	assertStatus(remediation.StatusInProgress, "CVE-2026-98101", "CVE-2026-98103")
+	assertStatus(remediation.StatusFixed, "CVE-2026-98104")
+
+	// Dashboard counts must honour Projects filter: projA has 0 overdue (projB's overdue must not leak).
+	statsA, err := c.QueryDashboardStats(ctx, VulnFilter{Projects: []string{projA}})
+	if err != nil {
+		t.Fatalf("QueryDashboardStats(projA): %v", err)
+	}
+	if statsA.OverdueCount != 0 {
+		t.Errorf("projA OverdueCount = %d, want 0 (projB leaked?)", statsA.OverdueCount)
+	}
+	statsB, err := c.QueryDashboardStats(ctx, VulnFilter{Projects: []string{projB}})
+	if err != nil {
+		t.Fatalf("QueryDashboardStats(projB): %v", err)
+	}
+	if statsB.OverdueCount != 1 {
+		t.Errorf("projB OverdueCount = %d, want 1", statsB.OverdueCount)
+	}
+
+	// Dropping grace days to 0 turns 98101 (18d > 14d) into overdue unless paused_by_vex_status pauses under_investigation.
+	noGrace := remediation.DefaultPolicy()
+	noGrace.UnderInvestigationGraceDays = 0
+	remediation.SetPolicy(noGrace)
+	assertStatus(remediation.StatusOverdue, "CVE-2026-98101")
+
+	pauseUI := noGrace
+	pauseUI.PausedByVEXStatus = []string{"not_affected", "fixed", "under_investigation"}
+	remediation.SetPolicy(pauseUI)
+	assertStatus(remediation.StatusOverdue)
+	assertStatus(remediation.StatusInProgress, "CVE-2026-98101", "CVE-2026-98103")
+}
