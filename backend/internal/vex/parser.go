@@ -3,6 +3,7 @@ package vex
 import (
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"strings"
 	"time"
@@ -10,8 +11,14 @@ import (
 	json "github.com/goccy/go-json"
 	"github.com/google/uuid"
 
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
+
+// maxFutureVEXSkew is the clock-skew tolerance applied to OpenVEX statement
+// timestamps (#823). Timestamps beyond now + maxFutureVEXSkew are clamped to
+// now so a future-dated statement cannot permanently outrank later corrections.
+const maxFutureVEXSkew = 5 * time.Minute
 
 // OpenVEXDocument represents the top-level structure of an OpenVEX document.
 // Spec: https://github.com/openvex/spec
@@ -86,6 +93,10 @@ func ParseFile(path, sourceFile string) (*ParseResult, error) {
 // panic and surface it as a regular error so callers — including the
 // FuzzParse harness — observe deterministic, non-fatal failures.
 func Parse(r io.Reader, sourceFile string) (out *ParseResult, err error) {
+	return parse(r, sourceFile, time.Now())
+}
+
+func parse(r io.Reader, sourceFile string, now time.Time) (out *ParseResult, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			out = nil
@@ -105,7 +116,6 @@ func Parse(r io.Reader, sourceFile string) (out *ParseResult, err error) {
 		return nil, fmt.Errorf("not a valid OpenVEX document: missing @context and statements")
 	}
 
-	now := time.Now()
 	var result []models.VEXStatement
 
 	for _, stmt := range doc.Statements {
@@ -126,7 +136,8 @@ func Parse(r io.Reader, sourceFile string) (out *ParseResult, err error) {
 		// e.g. "https://github.com/advisories/GHSA-xxxx" → "GHSA-xxxx"
 		vulnID = normalizeVulnID(vulnID)
 
-		// Parse statement timestamp.
+		// Parse statement timestamp, clamping values past now + maxFutureVEXSkew
+		// so a future-dated statement cannot permanently win status selection (#823).
 		stmtTime := now
 		if stmt.Timestamp != "" {
 			if t, err := time.Parse(time.RFC3339, stmt.Timestamp); err == nil {
@@ -136,6 +147,16 @@ func Parse(r io.Reader, sourceFile string) (out *ParseResult, err error) {
 			if t, err := time.Parse(time.RFC3339, doc.Timestamp); err == nil {
 				stmtTime = t
 			}
+		}
+		if stmtTime.After(now.Add(maxFutureVEXSkew)) {
+			log.Printf("WARNING: VEX %s (doc %s, vuln %s): statement timestamp %s is in the future (skew > %s); clamping to %s",
+				sanitize.LogParam(sourceFile),
+				sanitize.LogParam(doc.ID),
+				sanitize.LogParam(vulnID),
+				stmtTime.UTC().Format(time.RFC3339),
+				maxFutureVEXSkew,
+				now.UTC().Format(time.RFC3339))
+			stmtTime = now
 		}
 
 		// Parse action statement timestamp (#413): when the action statement
