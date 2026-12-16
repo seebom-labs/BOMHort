@@ -53,6 +53,13 @@ spec:
         - name: parsing-worker
           image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}/parsing-worker:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- $m := .Values.metrics | default dict }}
+          {{- if $m.enabled }}
+          ports:
+            - name: metrics
+              containerPort: {{ $m.port | default 9090 }}
+              protocol: TCP
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-config
@@ -63,6 +70,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            {{- if $m.enabled }}
+            - name: METRICS_PORT
+              value: {{ $m.port | default 9090 | quote }}
+            {{- end }}
           {{- $exceptionsEnv := include "bomhort.licenseExceptions.env" . }}
           {{- $privateVulnsEnv := include "bomhort.privateVulnerabilities.env" . }}
           {{- if or .Values.s3.credentialsSecret.enabled $exceptionsEnv $privateVulnsEnv }}
@@ -103,6 +114,7 @@ spec:
             - name: originals
               mountPath: {{ .Values.originalStore.fs.mountPath }}
             {{- end }}
+            {{- with include "bomhort.clickhouseTLS.volumeMount" . }}{{ . | trim | nindent 12 }}{{ end }}
       volumes:
         {{- with include "bomhort.sbomSource.volume" . | trim }}{{ . | nindent 8 }}{{ end }}
         {{- if .Values.originalStore.fs.enabled }}
@@ -126,3 +138,4 @@ spec:
             {{- end }}
         {{- end }}
         {{- end }}
+        {{- with include "bomhort.clickhouseTLS.volume" . }}{{ . | trim | nindent 8 }}{{ end }}

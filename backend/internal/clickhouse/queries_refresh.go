@@ -309,16 +309,22 @@ func (c *Client) QueryVulnerabilitiesByKeys(ctx context.Context, keys []CVSSBack
 }
 
 // QueryLastRefreshTime returns the timestamp of the most recent CVE refresh
-// that ran to the end. An "incomplete" run (OSV_MODE=local, some PURLs could
-// not be evaluated, #547) finished and stored its findings, so it counts; the
-// gaps are reported by GET /api/v1/osv/status.
+// that ran to the end, or the zero time when there has been none. An
+// "incomplete" run (OSV_MODE=local, some PURLs could not be evaluated, #547)
+// finished and stored its findings, so it counts; the gaps are reported by
+// GET /api/v1/osv/status.
+//
+// cve_refresh_log is a plain MergeTree, so it is read without FINAL (#669).
 func (c *Client) QueryLastRefreshTime(ctx context.Context) (time.Time, error) {
 	var t time.Time
-	err := c.Conn.QueryRow(ctx, `
-		SELECT max(finished_at) FROM cve_refresh_log FINAL WHERE status IN ('completed', 'incomplete')
-	`).Scan(&t)
-	if err != nil {
-		return time.Time{}, nil // Not an error – just no refresh yet.
+	if err := c.Conn.QueryRow(ctx, `
+		SELECT max(finished_at) FROM cve_refresh_log WHERE status IN ('completed', 'incomplete')
+	`).Scan(&t); err != nil {
+		return time.Time{}, fmt.Errorf("query last refresh time: %w", err)
+	}
+	// max() over no rows is the DateTime default, 1970-01-01, not NULL.
+	if t.Unix() <= 0 {
+		return time.Time{}, nil
 	}
 	return t, nil
 }

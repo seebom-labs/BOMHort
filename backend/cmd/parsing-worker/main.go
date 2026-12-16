@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -22,8 +24,10 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/metrics"
 	"github.com/seebom-labs/bomhort/backend/internal/osvsnapshot"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
+	"github.com/seebom-labs/bomhort/backend/internal/provenance"
 	"github.com/seebom-labs/bomhort/backend/internal/rulesource"
 	s3client "github.com/seebom-labs/bomhort/backend/internal/s3"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
@@ -33,6 +37,22 @@ import (
 )
 
 func main() {
+	cryptoBackfill := flag.Bool("crypto-backfill", false, "backfill crypto assets in existing CycloneDX documents")
+	cryptoReinspect := flag.Bool("crypto-reinspect", false, "also reinspect completed CycloneDX documents during crypto backfill")
+	cryptoRepair := flag.Bool("crypto-repair", false, "repair historical crypto assets counted as software (offline only)")
+	cryptoRepairJournal := flag.String("crypto-repair-journal", "", "persistent directory for offline repair recovery")
+	cryptoRepairConfirm := flag.String("crypto-repair-confirm", "", "offline maintenance confirmation")
+	flag.Parse()
+	if *cryptoReinspect && !*cryptoBackfill {
+		log.Fatal("-crypto-reinspect requires -crypto-backfill")
+	}
+	if *cryptoRepair && (*cryptoBackfill || *cryptoReinspect || *cryptoRepairJournal == "" ||
+		*cryptoRepairConfirm != "BACKUP_VERIFIED_AND_SERVICES_STOPPED") {
+		log.Fatal("-crypto-repair requires a persistent -crypto-repair-journal directory, -crypto-repair-confirm=BACKUP_VERIFIED_AND_SERVICES_STOPPED, and cannot be combined with backfill")
+	}
+	if !*cryptoRepair && (*cryptoRepairJournal != "" || *cryptoRepairConfirm != "") {
+		log.Fatal("-crypto-repair-journal and -crypto-repair-confirm require -crypto-repair")
+	}
 	log.Println("BOMHort Parsing Worker starting...")
 
 	cfg, err := config.Load()
@@ -40,11 +60,23 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
+	m := metrics.New()
+	if cfg.MetricsPort > 0 {
+		metricsAddr := ":" + strconv.Itoa(cfg.MetricsPort)
+		log.Printf("Metrics server listening on %s", metricsAddr)
+		go func() {
+			if err := m.ListenAndServe(context.Background(), metricsAddr); err != nil {
+				log.Printf("Metrics server failed: %v", err)
+			}
+		}()
+	}
+
 	chClient, err := clickhouse.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("Failed to connect to ClickHouse: %v", err)
 	}
 	defer chClient.Close()
+	chClient.SetMetrics(m)
 
 	claimLocker, err := claimlock.New(cfg.WorkerID)
 	if err != nil {
@@ -145,6 +177,19 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	if *cryptoRepair {
+		if err := runCryptoRepair(ctx, chClient, cfg, s3c, originals, *cryptoRepairJournal); err != nil {
+			log.Fatalf("Crypto repair failed: %v", err)
+		}
+		return
+	}
+	if *cryptoBackfill {
+		if err := runCryptoBackfill(ctx, chClient, cfg, s3c, originals, *cryptoReinspect); err != nil {
+			log.Fatalf("Crypto backfill failed: %v", err)
+		}
+		return
+	}
+
 	// License exceptions: a mounted file (ConfigMap) by default, or a remote
 	// document (EXCEPTIONS_SOURCE). Kept current while the worker runs; a
 	// change queues a recheck of the stored results.
@@ -244,12 +289,26 @@ func main() {
 	}()
 
 	// Main polling loop.
+	var lastDepth time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			log.Println("Worker shutting down.")
 			return
 		default:
+		}
+
+		// Queue depth scans the whole queue; refresh it at scrape cadence, not per claim.
+		if m != nil && time.Since(lastDepth) >= 30*time.Second {
+			lastDepth = time.Now()
+			counts, err := chClient.QueryQueueDepth(ctx)
+			if err != nil {
+				log.Printf("WARN: queue depth for metrics: %v", err)
+			} else {
+				for _, st := range []string{"pending", "processing", "completed", "failed"} {
+					m.IngestionQueueDepth.WithLabelValues(st).Set(float64(counts[st]))
+				}
+			}
 		}
 
 		jobs, err := chClient.ClaimJobs(ctx, cfg.WorkerID, cfg.WorkerBatchSize, claimLocker)
@@ -271,7 +330,7 @@ func main() {
 		// by a cancelled write is never claimed again.
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
-			if err := processJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, job); err != nil {
+			if err := processJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, m, job); err != nil {
 				safeSource := sanitize.LogParamLimit(job.SourceFile, 0)
 				safeErr := sanitize.LogParamLimit(err.Error(), 0)
 				var deferErr *deferError
@@ -307,7 +366,7 @@ func main() {
 	}
 }
 
-func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, vulnSrc *vulnBackend, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, job models.IngestionJob) error {
+func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, vulnSrc *vulnBackend, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
 	// Determine how to open the file: S3 URI or local path.
 	openFile := func() (io.ReadCloser, error) {
 		if strings.HasPrefix(job.SourceFile, "s3://") {
@@ -331,7 +390,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 	// Branch on job type.
 	switch job.JobType {
 	case models.JobTypeVEX:
-		return processVEXJob(ctx, chClient, openFile, job)
+		return processVEXJob(ctx, cfg, chClient, openFile, job)
 	case models.JobTypeLicenseRecheck:
 		return runLicenseRecheckJob(ctx, chClient, job, rules.Current(), recheckPollInterval(cfg.ExceptionsRefreshInterval))
 	}
@@ -346,17 +405,48 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 		return pvtWatcher.Current().Value
 	}
 
-	return processSBOMJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, job)
+	return processSBOMJob(ctx, cfg, chClient, vulnSrc, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, m, job)
 }
 
-func processVEXJob(ctx context.Context, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
+// maxDocumentBytes returns the maximum byte limit for worker document processing.
+// Returns 0 if no limit is configured.
+func maxDocumentBytes(cfg *config.Config) int64 {
+	if cfg == nil || cfg.MaxDocumentSizeMB <= 0 {
+		return 0
+	}
+	return int64(cfg.MaxDocumentSizeMB) * 1024 * 1024
+}
+
+// readBounded reads from rc up to maxBytes. If maxBytes > 0 and the stream exceeds
+// maxBytes, it returns an error.
+func readBounded(rc io.Reader, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 {
+		return io.ReadAll(rc)
+	}
+	lr := io.LimitReader(rc, maxBytes+1)
+	data, err := io.ReadAll(lr)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("document exceeds maximum allowed size of %d MB", maxBytes/(1024*1024))
+	}
+	return data, nil
+}
+
+func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, openFile func() (io.ReadCloser, error), job models.IngestionJob) error {
 	rc, err := openFile()
 	if err != nil {
 		return fmt.Errorf("failed to open VEX source %s: %w", job.SourceFile, err)
 	}
 	defer rc.Close()
 
-	result, err := vex.Parse(rc, job.SourceFile)
+	raw, err := readBounded(rc, maxDocumentBytes(cfg))
+	if err != nil {
+		return fmt.Errorf("failed to read VEX source %s: %w", job.SourceFile, err)
+	}
+
+	result, err := vex.Parse(bytes.NewReader(raw), job.SourceFile)
 	if err != nil {
 		return err
 	}
@@ -449,7 +539,7 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 	return outNames, outLics
 }
 
-func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, vulnSrc *vulnBackend, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, job models.IngestionJob) error {
+func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, vulnSrc *vulnBackend, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
 
 	// 1. Read the whole document once. The bytes are needed twice — for the
 	// parser and for the Tier-2 original capture (#256) — and sbom.Parse reads
@@ -458,13 +548,22 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	if err != nil {
 		return fmt.Errorf("failed to open SBOM source %s: %w", job.SourceFile, err)
 	}
-	raw, err := io.ReadAll(rc)
+	raw, err := readBounded(rc, maxDocumentBytes(cfg))
 	rc.Close()
 	if err != nil {
 		return fmt.Errorf("failed to read SBOM source %s: %w", job.SourceFile, err)
 	}
 
+	parseStart := time.Now()
 	result, err := sbom.Parse(bytes.NewReader(raw), job.SourceFile, job.SHA256Hash)
+	if m != nil {
+		if err != nil {
+			m.ParseFailuresTotal.WithLabelValues("parse_error").Inc()
+		} else {
+			m.ParseDuration.WithLabelValues().Observe(time.Since(parseStart).Seconds())
+			m.LastSuccessfulParseTS.SetToCurrentTime()
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -492,11 +591,13 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		defer scan.close()
 	}
 
+	own := resolveSBOMOwnership(job, raw)
+
 	// 1c. Tier-2 fidelity capture (#256): persist the original bytes BEFORE any
 	// ClickHouse row is written. If the blob store is unavailable the job fails
 	// here; once the watcher re-enqueues the file the retry starts clean.
 	if originals != nil {
-		if err := captureOriginal(ctx, chClient, originals, job, raw, &result.SBOM); err != nil {
+		if err := captureOriginal(ctx, chClient, originals, job, own, raw, &result.SBOM); err != nil {
 			return err
 		}
 	}
@@ -560,7 +661,6 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// dies between the inserts is retried instead of being skipped by the
 	// SBOMExists guard (#482). The child tables are ReplacingMergeTree keyed
 	// by sbom_id, so the retry's rows supersede the partial ones.
-	own := ownershipOf(job)
 	own.applySBOM(&result.SBOM)
 	applySourceOverride(&result.SBOM, job)
 	if job.ImageDigest != "" {
@@ -572,6 +672,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	result.Packages.ImageDigest = result.SBOM.ImageDigest
 	if err := chClient.InsertSBOMPackages(ctx, &result.Packages); err != nil {
 		return err
+	}
+	if result.CryptoInspected {
+		if err := chClient.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets, result.CryptoEvidence); err != nil {
+			return err
+		}
 	}
 
 	// 5. Evaluate OSV (unless SKIP_OSV=true) and private vulnerability advisories.
@@ -592,6 +697,13 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		log.Printf("  SKIP_OSV=true, skipping OSV scan for %s (%d PURLs)", sanitize.LogParamLimit(job.SourceFile, 0), len(result.Packages.PackagePURLs))
 	}
 	findings, err := evaluateWorkerVulnerabilities(ctx, cfg.SkipOSV, src, matcher, privateVulns, purls, strict)
+	if m != nil && !cfg.SkipOSV && len(purls) > 0 {
+		if err != nil {
+			m.OSVRequestsTotal.WithLabelValues("error").Inc()
+		} else {
+			m.OSVRequestsTotal.WithLabelValues("success").Inc()
+		}
+	}
 	if err != nil {
 		if errors.Is(err, osvsnapshot.ErrUnavailable) {
 			return &deferError{until: time.Now().Add(snapshotRetry), cause: err}
@@ -685,7 +797,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 //
 // Blobs are gzip-compressed by the store; sha256/size describe the original
 // bytes, StoredSizeBytes what the object occupies on disk.
-func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store docstore.Store, job models.IngestionJob, raw []byte, meta *models.SBOM) error {
+func resolveSBOMOwnership(job models.IngestionJob, raw []byte) ownership {
+	return ownershipOf(job).withProducerIdentifiers(provenance.Extract(raw))
+}
+
+func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store docstore.Store, job models.IngestionJob, own ownership, raw []byte, meta *models.SBOM) error {
 	// Remember a previous capture (re-ingest of the same sbom_id) so its blob
 	// can be removed once the new one is safely written and recorded — the
 	// ReplacingMergeTree row is superseded, but the object would otherwise
@@ -714,7 +830,7 @@ func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store doc
 		ContentEncoding: res.Encoding,
 		StoredSizeBytes: res.StoredBytes,
 	}
-	ownershipOf(job).applyStoredDocument(doc)
+	own.applyStoredDocument(doc)
 
 	if err := chClient.InsertStoredDocument(ctx, doc); err != nil {
 		return fmt.Errorf("failed to record original for %s: %w", job.SourceFile, err)

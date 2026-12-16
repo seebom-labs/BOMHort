@@ -8,10 +8,13 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	json "github.com/goccy/go-json"
+
+	"github.com/seebom-labs/bomhort/backend/internal/purl"
 )
 
 const (
@@ -23,6 +26,15 @@ const (
 	maxRetries = 5
 	// baseBackoff is the initial backoff duration.
 	baseBackoff = 500 * time.Millisecond
+	// maxVulnsPerQuery bounds how many records QueryBatch keeps for one
+	// package. Every kept id is hydrated and held in memory, and kernel
+	// packages have tens of thousands (pkg:deb/ubuntu/linux@5.15.0-25.25:
+	// 12,379 records, about 324 KB each), enough to OOM the worker. OSV
+	// pages hold 1000 ids, so this follows at most one extra page.
+	maxVulnsPerQuery = 2000
+	// maxPages bounds how many next_page_token rounds QueryBatch follows,
+	// so a server that keeps returning tokens cannot loop it forever.
+	maxPages = 10
 )
 
 // rateLimiter is a simple token-bucket limiter shared across all workers
@@ -113,12 +125,25 @@ func NewClient() *Client {
 
 // BatchQuery represents a single query in a batch request.
 type BatchQuery struct {
-	Package PackageQuery `json:"package"`
+	Package   PackageQuery `json:"package"`
+	Version   string       `json:"version,omitempty"`
+	PageToken string       `json:"page_token,omitempty"`
 }
 
-// PackageQuery identifies a package by PURL.
+// label names the query in logs: its PURL, or ecosystem/name@version when
+// PURLToQuery translated it.
+func (q BatchQuery) label() string {
+	if q.Package.PURL != "" {
+		return q.Package.PURL
+	}
+	return q.Package.Ecosystem + "/" + q.Package.Name + "@" + q.Version
+}
+
+// PackageQuery identifies a package by PURL or by ecosystem and name.
 type PackageQuery struct {
-	PURL string `json:"purl"`
+	PURL      string `json:"purl,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Ecosystem string `json:"ecosystem,omitempty"`
 }
 
 // BatchRequest is the request body for /v1/querybatch.
@@ -134,6 +159,9 @@ type BatchResponse struct {
 // QueryResult contains the vulnerabilities for a single query.
 type QueryResult struct {
 	Vulns []VulnEntry `json:"vulns"`
+	// NextPageToken is set when OSV capped this query's results (at 1000);
+	// QueryBatch follows it, so callers see the full list.
+	NextPageToken string `json:"next_page_token,omitempty"`
 }
 
 // VulnEntry represents a single vulnerability from OSV.
@@ -198,6 +226,96 @@ type Event struct {
 	Limit        string `json:"limit,omitempty"`
 }
 
+// releaseParts returns the first n dot-separated parts of release when they
+// are all numbers: releaseParts("12.7", 1) is "12", releaseParts("3.19.1", 2)
+// is "3.19". It returns "" when the release is not numeric.
+func releaseParts(release string, n int) string {
+	parts := strings.Split(release, ".")
+	if len(parts) < n {
+		n = len(parts)
+	}
+	for _, p := range parts[:n] {
+		if !isAllDigits(p) {
+			return ""
+		}
+	}
+	return strings.Join(parts[:n], ".")
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// PURLToQuery converts a package URL into an OSV BatchQuery. Language
+// packages, and distributions whose PURL query works as it is, keep the PURL.
+// Debian, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by
+// ecosystem, release and name instead, because osv.dev returns nothing (or
+// every release) for their PURLs.
+//
+// Debian and Alpine records are keyed by source package, so a binary package
+// (libssl3) is queried under the source name from Syft's upstream qualifier
+// (openssl), with the source version when the qualifier carries one. Debian
+// and RPM versions include the epoch qualifier when present.
+func PURLToQuery(s string) BatchQuery {
+	s = strings.TrimSpace(s)
+	p, ok := purl.Parse(s)
+	if !ok {
+		return BatchQuery{Package: PackageQuery{PURL: s}}
+	}
+	ns := strings.ToLower(p.Namespace)
+	release := purl.DistroRelease(p.Qualifiers["distro"])
+	byName := func(ecosystem, name, version string) BatchQuery {
+		return BatchQuery{Package: PackageQuery{Name: name, Ecosystem: ecosystem}, Version: version}
+	}
+
+	switch p.Type {
+	case "deb", "apk":
+		name, version := p.Name, p.Version
+		if up, upVersion, _ := strings.Cut(strings.TrimSpace(p.Qualifiers["upstream"]), "@"); up != "" {
+			name = up
+			if upVersion != "" {
+				version = upVersion
+			}
+		}
+		if p.Type == "deb" {
+			version = purl.WithEpoch(version, p.Qualifiers["epoch"])
+		}
+		if p.Type == "deb" && ns == "debian" {
+			if rel := releaseParts(release, 1); rel != "" {
+				return byName("Debian:"+rel, name, version)
+			}
+		}
+		if p.Type == "apk" && ns == "alpine" {
+			if rel := releaseParts(release, 2); rel != "" {
+				return byName("Alpine:v"+rel, name, version)
+			}
+		}
+	case "rpm":
+		version := purl.WithEpoch(p.Version, p.Qualifiers["epoch"])
+		switch ns {
+		case "almalinux":
+			if rel := releaseParts(release, 1); rel != "" {
+				return byName("AlmaLinux:"+rel, p.Name, version)
+			}
+		case "rocky-linux", "rocky":
+			if rel := releaseParts(release, 1); rel != "" {
+				return byName("Rocky Linux:"+rel, p.Name, version)
+			}
+		case "redhat", "rhel", "centos":
+			return byName("Red Hat", p.Name, version)
+		}
+	}
+	return BatchQuery{Package: PackageQuery{PURL: s}}
+}
+
 // QueryBatch sends a batch of PURLs to the OSV API and returns the results.
 // PURLs are sent in chunks of maxBatchSize to respect API limits.
 // Includes rate limiting and exponential backoff retry for transient errors.
@@ -205,6 +323,11 @@ type Event struct {
 // The returned Results slice preserves 1:1 positional alignment with the input
 // purls slice, even if some input PURLs are empty strings.
 // Use HydrateVulns() to fetch full details (severity, affected, etc.).
+//
+// A PURL without a version is not sent and gets an empty result, like an
+// empty string: osv.dev answers a versionless query with every advisory the
+// package ever had, which would be stored as findings for a version nobody
+// knows.
 func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse, error) {
 	if len(purls) == 0 {
 		return &BatchResponse{}, nil
@@ -214,20 +337,116 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 	// the returned Results slice maintains 1:1 positional alignment with purls.
 	queries := make([]BatchQuery, 0, len(purls))
 	nonEmptyIndices := make([]int, 0, len(purls))
-	for idx, purl := range purls {
-		if purl == "" {
+	versionless := 0
+	for idx, s := range purls {
+		if s == "" {
+			continue
+		}
+		if !purl.HasVersion(s) {
+			versionless++
 			continue
 		}
 		nonEmptyIndices = append(nonEmptyIndices, idx)
-		queries = append(queries, BatchQuery{
-			Package: PackageQuery{PURL: purl},
-		})
+		queries = append(queries, PURLToQuery(s))
+	}
+	if versionless > 0 {
+		log.Printf("  OSV: %d of %d PURLs have no version and were not queried", versionless, len(purls))
 	}
 
 	if len(queries) == 0 {
 		return &BatchResponse{Results: make([]QueryResult, len(purls))}, nil
 	}
 
+	batchResp, err := c.postBatch(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
+	c.followPages(ctx, queries, batchResp.Results)
+
+	if len(nonEmptyIndices) == len(purls) {
+		return batchResp, nil
+	}
+
+	// Map query results back to original positional indices so that
+	// the returned Results slice maintains 1:1 positional alignment with purls.
+	results := make([]QueryResult, len(purls))
+	for i, qr := range batchResp.Results {
+		if i < len(nonEmptyIndices) {
+			results[nonEmptyIndices[i]] = qr
+		}
+	}
+	return &BatchResponse{Results: results}, nil
+}
+
+// followPages re-queries every result that came back with a next_page_token
+// and appends the extra vulns to it, until no token is left or the result
+// holds maxVulnsPerQuery records. OSV returns at most 1000 vulns per query,
+// so kernel packages and the like need this. It never fails: a page that
+// cannot be fetched leaves the results as they are, so the rest of the batch
+// is still used.
+func (c *Client) followPages(ctx context.Context, queries []BatchQuery, results []QueryResult) {
+	pages := map[int]int{} // query index -> pages fetched after the first
+	defer func() {
+		for i, n := range pages {
+			log.Printf("  OSV: paged %s: %d extra page(s), %d records kept", queries[i].label(), n, len(results[i].Vulns))
+		}
+	}()
+
+	for page := 1; ; page++ {
+		var next []BatchQuery
+		var idx []int
+		for i := range results {
+			if i < len(queries) && results[i].NextPageToken != "" {
+				q := queries[i] // keep Version for ecosystem/name queries
+				q.PageToken = results[i].NextPageToken
+				next = append(next, q)
+				idx = append(idx, i)
+			}
+		}
+		if len(next) == 0 {
+			return
+		}
+		if page > maxPages {
+			for _, i := range idx {
+				results[i].NextPageToken = ""
+				log.Printf("  WARNING: OSV: %s still had a next page after %d pages, kept %d records", queries[i].label(), maxPages, len(results[i].Vulns))
+			}
+			return
+		}
+
+		resp, err := c.postBatch(ctx, next)
+		if err != nil {
+			for _, i := range idx {
+				results[i].NextPageToken = ""
+				log.Printf("  WARNING: OSV: next page for %s failed, kept %d records: %v", queries[i].label(), len(results[i].Vulns), err)
+			}
+			return
+		}
+		for j, i := range idx {
+			pages[i]++
+			results[i].NextPageToken = ""
+			if j >= len(resp.Results) {
+				continue
+			}
+			r := &results[i]
+			r.Vulns = append(r.Vulns, resp.Results[j].Vulns...)
+			r.NextPageToken = resp.Results[j].NextPageToken
+			if len(r.Vulns) < maxVulnsPerQuery || (len(r.Vulns) == maxVulnsPerQuery && r.NextPageToken == "") {
+				continue
+			}
+			left := fmt.Sprintf("%d records", len(r.Vulns)-maxVulnsPerQuery)
+			if r.NextPageToken != "" {
+				left += " and every page after them"
+			}
+			log.Printf("  WARNING: OSV: %s has more than %d records, kept the first %d, left out %s", queries[i].label(), maxVulnsPerQuery, maxVulnsPerQuery, left)
+			r.Vulns = r.Vulns[:maxVulnsPerQuery]
+			r.NextPageToken = ""
+		}
+	}
+}
+
+// postBatch sends one /v1/querybatch request, with rate limiting and retries.
+func (c *Client) postBatch(ctx context.Context, queries []BatchQuery) (*BatchResponse, error) {
 	req := BatchRequest{Queries: queries}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -279,20 +498,7 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 				return nil, fmt.Errorf("failed to decode OSV response: %w", decErr)
 			}
 			resp.Body.Close()
-
-			if len(nonEmptyIndices) == len(purls) {
-				return &batchResp, nil
-			}
-
-			// Map query results back to original positional indices so that
-			// the returned Results slice maintains 1:1 positional alignment with purls.
-			results := make([]QueryResult, len(purls))
-			for i, qr := range batchResp.Results {
-				if i < len(nonEmptyIndices) {
-					results[nonEmptyIndices[i]] = qr
-				}
-			}
-			return &BatchResponse{Results: results}, nil
+			return &batchResp, nil
 		}
 
 		respBody, _ := io.ReadAll(resp.Body)

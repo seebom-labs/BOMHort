@@ -6,11 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
+	"github.com/seebom-labs/bomhort/backend/internal/config"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -51,6 +53,8 @@ func runReport(t *testing.T, url string, rows *fakeVulnRows, streamErr error) (*
 
 func depth(d uint16) *uint16 { return &d }
 
+func f32(v float32) *float32 { return &v }
+
 func TestVulnerabilityReportCSV(t *testing.T) {
 	rows := &fakeVulnRows{items: []dto.VulnerabilityListItem{
 		{
@@ -67,6 +71,11 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			Reachability:                "not_reachable", EvidenceSource: "govulncheck v1.1.3",
 			EvidenceRef: "job-42", EvidenceAt: "2026-05-15T01:00:00Z",
 			ExploitAvailable: true, ExploitSources: []string{"nuclei", "exploitdb"},
+			SLAStatus: "overdue", DueDate: "2026-05-29", DaysRemaining: intPtrCSV(-3),
+			KEVListed: true, KEVDateAdded: "2024-12-18", KEVDueDate: "2025-01-08",
+			KEVRansomware: true, KEVSources: []string{"cisa"},
+			EPSSScore: f32(0.00042), EPSSPercentile: f32(0.11), EPSSDate: "2026-12-09",
+			EPSSModelVersion: "v2026.06.15",
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
 		{
@@ -112,13 +121,21 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"true", "nuclei;exploitdb",
 		"Upgrade to v0.33.0; then re-scan the fleet.\nFull plan follows.", "2026-05-15T02:00:00Z",
 		"Example Org Security Team",
-		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1"}
+		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1",
+		"overdue", "2026-05-29", "-3",
+		"0.00042", "0.11", "2026-12-09", "v2026.06.15",
+		"true", "2024-12-18", "2025-01-08", "true", "cisa"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)
 	}
 	// No CVE, no aliases, unknown depth, unknown CVSS: empty cells, not "0" or "null".
 	if records[2][0] != "" || records[2][2] != "" || records[2][10] != "" || records[2][16] != "false" || records[2][17] != "" || records[2][21] != "" || records[2][22] != "" || records[2][23] != "" {
 		t.Errorf("row 2 = %v", records[2])
+	}
+	// No EPSS score: empty cells, not "0", so "unscored" stays apart from 0.
+	epss := slices.Index(vulnerabilityCSVHeader, "epss_score")
+	if cells := records[2][epss : epss+4]; strings.Join(cells, "") != "" {
+		t.Errorf("row 2 EPSS cells = %v", cells)
 	}
 	// Unknown numeric score with vector/version present: score cell is empty, not "0.0".
 	if records[3][21] != "" || records[3][22] != "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" || records[3][23] != "4.0" {
@@ -192,9 +209,21 @@ func TestVulnerabilityReportStreams(t *testing.T) {
 		items[i] = dto.VulnerabilityListItem{VulnID: "CVE-2024-1000", Severity: "LOW"}
 	}
 	rows := &fakeVulnRows{items: items}
-	rec, _ := runReport(t, "/api/v1/reports/vulnerabilities?format=csv", rows, nil)
+	report := vulnerabilityReportHandler(noParents, func(_ context.Context, _ string, _ clickhouse.VulnFilter) (vulnerabilityRows, error) {
+		return rows, nil
+	}, fixedNow)
+	h := loggingAndRequestIDMiddleware(
+		securityHeadersMiddleware(
+			rateLimitMiddleware(0,
+				corsMiddleware(&config.Config{CORSAllowedOrigins: "*"}, authMiddleware(false, false, "", nil, nil, report)),
+			),
+		),
+	)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/reports/vulnerabilities?format=csv", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
 	if !rec.Flushed {
-		t.Error("rows were not flushed to the client while streaming")
+		t.Error("CSV flush was lost through the full gateway middleware chain")
 	}
 	if got := strings.Count(rec.Body.String(), "\n"); got != len(items)+1 {
 		t.Errorf("lines = %d, want %d", got, len(items)+1)

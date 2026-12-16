@@ -82,6 +82,25 @@ describe('SbomListComponent', () => {
     expect(component.sboms[1].origin).toBeUndefined();
   });
 
+  it('carries workload identity fields to the rows (#458)', () => {
+    const fixture = TestBed.createComponent(SbomListComponent);
+    const component = fixture.componentInstance;
+
+    component.sboms = [
+      {
+        sbom_id: 'a', source_file: 'a.spdx.json', spdx_version: 'SPDX-2.3',
+        document_name: 'payment-service', package_count: 10, vuln_count: 0,
+        ingested_at: '2026-09-01T12:00:00Z',
+        workload_kind: 'Deployment', workload_name: 'payment-service', workload_uid: 'uid-1',
+      },
+    ] as any;
+
+    expect(() => fixture.detectChanges()).not.toThrow();
+    expect(component.sboms[0].workload_kind).toBe('Deployment');
+    expect(component.sboms[0].workload_name).toBe('payment-service');
+    expect(component.sboms[0].workload_uid).toBe('uid-1');
+  });
+
   // ── View mode (#58) ──────────────────────────────────────────────────────
   //
   // The grouped rows themselves live in ProjectGroupListComponent and are
@@ -96,6 +115,17 @@ describe('SbomListComponent', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('app-project-group-list')).toBeFalsy();
     expect(compiled.querySelector('.view-toggle')).toBeTruthy();
+  });
+
+  it('labels the count as documents and explains the grouping limitation', () => {
+    const fixture = TestBed.createComponent(SbomListComponent);
+    initFlat(fixture);
+    fixture.componentInstance.total = 8;
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent!;
+    expect(text).toContain('Document Explorer');
+    expect(text).toContain('of 8 documents');
+    expect(text).toContain('do not prove the same artifact');
   });
 
   it('hands the project page to the grouped list when grouped', () => {
@@ -205,4 +235,3 @@ function singleGroup(name: string): ProjectGroupItem {
     members: [{ project_name: name, sbom_count: 11, package_count: 420, vuln_count: 7, latest_ingested: '', latest_sbom_id: '', tags: [] }],
   };
 }
-

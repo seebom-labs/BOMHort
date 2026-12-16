@@ -28,10 +28,12 @@ var wellKnownGoModules = map[string][2]string{
 	"golang.org/x/xerrors": {"golang", "xerrors"},
 	"golang.org/x/vuln":    {"golang", "vuln"},
 
-	// gopkg.in/* and go.yaml.in/* → various GitHub repos
-	"gopkg.in/yaml.v2":                 {"go-yaml", "yaml"},
-	"gopkg.in/yaml.v3":                 {"go-yaml", "yaml"},
-	"go.yaml.in/yaml":                  {"go-yaml", "yaml"},
+	// gopkg.in/* → various GitHub repos
+	"gopkg.in/yaml.v2": {"go-yaml", "yaml"},
+	"gopkg.in/yaml.v3": {"go-yaml", "yaml"},
+	// go.yaml.in/yaml/v2, v3 and v4 are served from yaml/go-yaml, the
+	// successor of the archived go-yaml/yaml (their go-import meta tag).
+	"go.yaml.in/yaml":                  {"yaml", "go-yaml"},
 	"gopkg.in/inf.v0":                  {"go-inf", "inf"},
 	"gopkg.in/check.v1":                {"go-check", "check"},
 	"gopkg.in/natefinch/lumberjack.v2": {"natefinch", "lumberjack"},

@@ -1,0 +1,70 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:9e14d77c-288e-40f7-87a2-973cc2c7a6da",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-10T00:00:00Z",
+    "component": {
+      "type": "application",
+      "bom-ref": "example-app",
+      "name": "synthetic-crypto-demo",
+      "version": "1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "example-lib",
+      "name": "example-library",
+      "version": "1.0.0",
+      "purl": "pkg:generic/example-library@1.0.0"
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "rsa-signature",
+      "name": "RSA-PSS",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "3072",
+          "cryptoFunctions": ["sign", "verify"]
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "ml-kem",
+      "name": "ML-KEM-768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "parameterSetIdentifier": "768"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "demo-certificate",
+      "name": "synthetic demo certificate",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "signatureAlgorithmRef": "rsa-signature"
+        }
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "example-app",
+      "dependsOn": ["example-lib"]
+    },
+    {
+      "ref": "example-lib",
+      "provides": ["rsa-signature", "ml-kem", "demo-certificate"]
+    }
+  ]
+}

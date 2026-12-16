@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 
 	json "github.com/goccy/go-json"
 	"github.com/google/uuid"
 
+	"github.com/seebom-labs/bomhort/backend/internal/apikey"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
 	"github.com/seebom-labs/bomhort/backend/internal/sourcerepo"
@@ -43,9 +43,43 @@ type patchSourceResponse struct {
 	Tags       []string `json:"tags"`
 }
 
+// sbomTargetFinder looks up an SBOM's stored ownership dimensions for
+// credential scope checks on target-mutating endpoints (#456).
+type sbomTargetFinder interface {
+	FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error)
+}
+
+// authorizeSBOMTarget checks the caller's scoped API key against the target
+// SBOM's stored ownership dimensions. Returns true if authorized (or if no
+// named key is in context), writing the HTTP error response otherwise.
+func authorizeSBOMTarget(w http.ResponseWriter, r *http.Request, finder sbomTargetFinder, sbomID, action string) bool {
+	authKey := apikey.FromContext(r.Context())
+	if authKey == nil {
+		return true
+	}
+	target, err := finder.FindSBOMByID(r.Context(), sbomID)
+	if err != nil {
+		logRequestErrorf(r, "ERROR: %s ownership lookup for %s: %v", action, sanitizeLogParam(sbomID), err)
+		writeError(w, http.StatusInternalServerError, "Failed to read SBOM")
+		return false
+	}
+	if target == nil {
+		writeError(w, http.StatusNotFound, "SBOM not found")
+		return false
+	}
+	if err := authKey.Scope.CheckUpload(authKey.Name, target.Origin, target.Cluster, target.Namespace, target.Project); err != nil {
+		logRequestErrorf(r, "AUTH: %s forbidden for key %q from %s: %v", action, authKey.Name, clientIP(r), err)
+		writeError(w, http.StatusForbidden, err.Error())
+		return false
+	}
+	return true
+}
+
 // sourceReader fetches the current values so the response includes all
-// attribution fields after mutating the requested columns.
+// attribution fields after mutating the requested columns, and looks up
+// ownership dimensions for scoped credential authorization (#456).
 type sourceReader interface {
+	sbomTargetFinder
 	QuerySBOMSource(ctx context.Context, sbomID string) (repo, ref string, tags []string, err error)
 }
 
@@ -101,6 +135,11 @@ func patchSBOMSourceHandler(cfg *config.Config, store sourceUpdater, reader sour
 			}
 		}
 
+		// Enforce named key scope on target SBOM before mutating source or tags (#456).
+		if !authorizeSBOMTarget(w, r, reader, sbomID, "patch source") {
+			return
+		}
+
 		var updateRepo *string
 		var updateRef *string
 		var updateTags *[]string
@@ -139,7 +178,7 @@ func patchSBOMSourceHandler(cfg *config.Config, store sourceUpdater, reader sour
 				writeError(w, http.StatusNotFound, "SBOM not found")
 				return
 			}
-			log.Printf("ERROR: patch source update for %s: %v", sanitizeLogParam(sbomID), err)
+			logRequestErrorf(r, "ERROR: patch source update for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to update SBOM")
 			return
 		}
@@ -150,7 +189,7 @@ func patchSBOMSourceHandler(cfg *config.Config, store sourceUpdater, reader sour
 				writeError(w, http.StatusNotFound, "SBOM not found")
 				return
 			}
-			log.Printf("ERROR: patch source read for %s: %v", sanitizeLogParam(sbomID), err)
+			logRequestErrorf(r, "ERROR: patch source read for %s: %v", sanitizeLogParam(sbomID), err)
 			writeError(w, http.StatusInternalServerError, "Failed to read SBOM")
 			return
 		}

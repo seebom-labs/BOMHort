@@ -40,6 +40,9 @@ type DashboardStats struct {
 	HighVulns                uint64 `json:"high_vulns"`
 	MediumVulns              uint64 `json:"medium_vulns"`
 	LowVulns                 uint64 `json:"low_vulns"`
+	// Remediation SLA counters derived at query time from remediation-policy.json (#411).
+	OverdueCount     uint64 `json:"overdue_count"`
+	DueWithin7DCount uint64 `json:"due_within_7d_count"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown       map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	LicenseBreakdown     map[string]uint64         `json:"license_breakdown"`
@@ -54,6 +57,8 @@ type DashboardStats struct {
 	AverageQualityScore float64 `json:"average_quality_score"`
 	// OriginBreakdown splits the estate's SBOMs by how they were produced (#455).
 	OriginBreakdown map[string]uint64 `json:"origin_breakdown,omitempty"`
+	// KEVCount is the number of findings listed in the KEV catalogue (#410).
+	KEVCount uint64 `json:"kev_count"`
 }
 
 // SBOMListItem is the response DTO for listing SBOMs.
@@ -63,23 +68,30 @@ type SBOMListItem struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
+	DocumentVersion  string `json:"document_version,omitempty"`
+	PackageCount     uint64 `json:"package_count"`
+	VulnCount        uint64 `json:"vuln_count"`
+	CryptoInspected  bool   `json:"crypto_inspected"`
+	CryptoAssetCount uint64 `json:"crypto_asset_count"`
+	IngestedAt       string `json:"ingested_at"`
+	SourceRepo       string `json:"source_repo,omitempty"`
+	SourceRef        string `json:"source_ref,omitempty"`
+	ImageRef         string `json:"image_ref,omitempty"`
+	ImageDigest      string `json:"image_digest,omitempty"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
 	// listed SBOM belongs to without a second request per row. All four
 	// default to '' and are omitted when unset (single-instance deployments).
-	Cluster   string `json:"cluster,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Origin    string `json:"origin,omitempty"`
+	Cluster      string `json:"cluster,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Origin       string `json:"origin,omitempty"`
+	WorkloadKind string `json:"workload_kind,omitempty"`
+	WorkloadName string `json:"workload_name,omitempty"`
+	WorkloadUID  string `json:"workload_uid,omitempty"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	UploadedBy string `json:"uploaded_by,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).
 	QualityScore uint8 `json:"quality_score"`
 	// QualityFlags lists reasons for quality deductions (#537).
@@ -105,6 +117,9 @@ type ImageSBOM struct {
 	Cluster         string `json:"cluster,omitempty"`
 	Namespace       string `json:"namespace,omitempty"`
 	Project         string `json:"project,omitempty"`
+	WorkloadKind    string `json:"workload_kind,omitempty"`
+	WorkloadName    string `json:"workload_name,omitempty"`
+	WorkloadUID     string `json:"workload_uid,omitempty"`
 	IngestedAt      string `json:"ingested_at"`
 }
 
@@ -220,6 +235,81 @@ type VulnerabilityListItem struct {
 	ExploitAvailable bool         `json:"exploit_available"`
 	ExploitSources   []string     `json:"exploit_sources,omitempty"`
 	Exploits         []ExploitRef `json:"exploits,omitempty"`
+
+	// Remediation SLA fields derived at query time from remediation-policy.json (#411).
+	// Named sla_status to avoid colliding with the CSV export's remediation_status
+	// column, which carries the VEX status.
+	SLAStatus     string `json:"sla_status,omitempty"`
+	DueDate       string `json:"due_date,omitempty"`
+	DaysRemaining *int   `json:"days_remaining,omitempty"`
+
+	// KEVListed reports whether the finding's CVE (matched by vuln_id or any
+	// alias) appears in the CISA Known Exploited Vulnerabilities catalogue (#410).
+	// KEVDateAdded, KEVDueDate, KEVRansomware, KEVRequiredAction, and KEVSources
+	// are populated when KEVListed is true and omitted otherwise.
+	KEVListed         bool     `json:"kev_listed"`
+	KEVDateAdded      string   `json:"kev_date_added,omitempty"`
+	KEVDueDate        string   `json:"kev_due_date,omitempty"`
+	KEVRansomware     bool     `json:"kev_ransomware,omitempty"`
+	KEVRequiredAction string   `json:"kev_required_action,omitempty"`
+	KEVSources        []string `json:"kev_sources,omitempty"`
+
+	// EPSSScore is FIRST's probability (0-1) that the finding's CVE is
+	// exploited in the wild within the next 30 days, EPSSPercentile ranks it
+	// among all scored CVEs, EPSSDate is the score day and EPSSModelVersion
+	// the EPSS model that produced it: scores of different models are not
+	// comparable (#64). Matched by vuln_id or any alias; the highest score
+	// wins. All four are omitted for a finding without a score, so
+	// "unscored" stays apart from 0. GET /api/v1/epss/status tells whether
+	// scores are loaded at all.
+	EPSSScore        *float32 `json:"epss_score,omitempty"`
+	EPSSPercentile   *float32 `json:"epss_percentile,omitempty"`
+	EPSSDate         string   `json:"epss_date,omitempty"`
+	EPSSModelVersion string   `json:"epss_model_version,omitempty"`
+}
+
+// EPSSStatusResponse is returned by GET /api/v1/epss/status (#64): whether
+// EPSS scores are loaded, so a client can tell "not loaded" from "this CVE
+// has no score".
+type EPSSStatusResponse struct {
+	// State is ok (scores loaded, last sync fine), missing (no scores
+	// stored yet), sync_failed (the last sync failed; the stored day, if
+	// any, is still served) or disabled (SKIP_EPSS=true).
+	State string `json:"state"`
+	// ScoreDate, ModelVersion and ScoreCount describe the day served on
+	// findings; omitted (count 0) when none is stored.
+	ScoreDate    string `json:"score_date,omitempty"`
+	ModelVersion string `json:"model_version,omitempty"`
+	ScoreCount   uint64 `json:"score_count"`
+	// LastResult (loaded, unchanged, failed or skipped) and LastAttemptAt
+	// are the newest sync; LastSuccessAt the newest loaded or unchanged
+	// one. LastError is set when the newest sync failed. Times are RFC 3339
+	// UTC, omitted when there is none.
+	LastResult    string `json:"last_result,omitempty"`
+	LastAttemptAt string `json:"last_attempt_at,omitempty"`
+	LastSuccessAt string `json:"last_success_at,omitempty"`
+	LastError     string `json:"last_error,omitempty"`
+}
+
+// KEVSourceStatus reports the loaded snapshot metadata and latest sync
+// attempt for one KEV catalogue source (#410).
+type KEVSourceStatus struct {
+	Source         string `json:"source"`
+	State          string `json:"state"`
+	CatalogVersion string `json:"catalog_version,omitempty"`
+	DateReleased   string `json:"date_released,omitempty"`
+	EntryCount     uint64 `json:"entry_count"`
+	LastAttemptAt  string `json:"last_attempt_at,omitempty"`
+	LastSuccessAt  string `json:"last_success_at,omitempty"`
+	LastResult     string `json:"last_result,omitempty"`
+	LastError      string `json:"last_error,omitempty"`
+}
+
+// KEVStatusResponse is returned by GET /api/v1/kev/status (#410).
+type KEVStatusResponse struct {
+	Enabled bool              `json:"enabled"`
+	State   string            `json:"state"`
+	Sources []KEVSourceStatus `json:"sources"`
 }
 
 // ReachabilitySummary is the response returned when uploading reachability evidence (#535).
@@ -373,10 +463,15 @@ type SBOMDetail struct {
 	Namespace       string `json:"namespace,omitempty"`
 	Project         string `json:"project,omitempty"`
 	Origin          string `json:"origin,omitempty"`
-	CriticalVulns   uint64 `json:"critical_vulns"`
-	HighVulns       uint64 `json:"high_vulns"`
-	MediumVulns     uint64 `json:"medium_vulns"`
-	LowVulns        uint64 `json:"low_vulns"`
+	// UploadedBy (#456) records which named API key uploaded the document.
+	UploadedBy    string `json:"uploaded_by,omitempty"`
+	WorkloadKind  string `json:"workload_kind,omitempty"`
+	WorkloadName  string `json:"workload_name,omitempty"`
+	WorkloadUID   string `json:"workload_uid,omitempty"`
+	CriticalVulns uint64 `json:"critical_vulns"`
+	HighVulns     uint64 `json:"high_vulns"`
+	MediumVulns   uint64 `json:"medium_vulns"`
+	LowVulns      uint64 `json:"low_vulns"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 	// QualityScore (0-100) measures document completeness (#537).
@@ -465,13 +560,16 @@ type AffectedProject struct {
 	SourceFile   string `json:"source_file"`
 	DocumentName string `json:"document_name"`
 	// Cluster and Namespace keep the same project in two clusters apart (#459).
-	Cluster     string `json:"cluster"`
-	Namespace   string `json:"namespace"`
-	PURL        string `json:"purl"`
-	PackageName string `json:"package_name"`
-	Version     string `json:"version"`
-	Severity    string `json:"severity"`
-	VEXStatus   string `json:"vex_status,omitempty"`
+	Cluster      string `json:"cluster"`
+	Namespace    string `json:"namespace"`
+	WorkloadKind string `json:"workload_kind,omitempty"`
+	WorkloadName string `json:"workload_name,omitempty"`
+	WorkloadUID  string `json:"workload_uid,omitempty"`
+	PURL         string `json:"purl"`
+	PackageName  string `json:"package_name"`
+	Version      string `json:"version"`
+	Severity     string `json:"severity"`
+	VEXStatus    string `json:"vex_status,omitempty"`
 	// IsDirect is DependencyScope == "direct"; kept for existing clients.
 	IsDirect        bool    `json:"is_direct"`
 	DependencyScope string  `json:"dependency_scope"`
@@ -768,6 +866,12 @@ type ProjectDetail struct {
 	HighVulns     uint64 `json:"high_vulns"`
 	MediumVulns   uint64 `json:"medium_vulns"`
 	LowVulns      uint64 `json:"low_vulns"`
+	// Remediation SLA counters derived at query time from remediation-policy.json (#411).
+	OverdueCount     uint64 `json:"overdue_count"`
+	DueWithin7DCount uint64 `json:"due_within_7d_count"`
+	// KEVCount is the number of distinct (vuln_id, purl) findings in this
+	// project listed in the KEV catalogue (#410).
+	KEVCount uint64 `json:"kev_count"`
 	// ScopeBreakdown splits the same findings by dependency scope.
 	ScopeBreakdown map[string]SeverityCounts `json:"scope_breakdown,omitempty"`
 
