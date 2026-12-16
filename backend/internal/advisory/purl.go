@@ -1,6 +1,7 @@
 package advisory
 
 import (
+	"regexp"
 	"strings"
 
 	pkgpurl "github.com/seebom-labs/bomhort/backend/internal/purl"
@@ -118,15 +119,44 @@ var ecosystemPURL = map[string]string{
 	"github actions": "github",
 }
 
+// suseVersion matches a release number in a SUSE product name, with its
+// service pack: "15 SP4", "15.6", "5.5", "12 SP2-LTSS".
+var suseVersion = regexp.MustCompile(`(\d+(?:\.\d+)*)(?:[ -]SP(\d+))?`)
+
+// suseRelease returns the release a SUSE or openSUSE product name stands
+// for, in the form of the os-release VERSION_ID that SBOM generators put in
+// the distro qualifier: "Leap 15.4" → "15.4", "Linux Enterprise Module for
+// Basesystem 15 SP4" → "15.4", "Linux Enterprise Micro 5.5" → "5.5". The
+// last number counts, so "Module for Python 3 15 SP5" is "15.5". ok is false
+// for a product without a number, such as "Tumbleweed".
+func suseRelease(product string) (release string, ok bool) {
+	m := suseVersion.FindAllStringSubmatch(product, -1)
+	if len(m) == 0 {
+		return "", false
+	}
+	last := m[len(m)-1]
+	if last[2] != "" {
+		return last[1] + "." + last[2], true
+	}
+	return last[1], true
+}
+
 // parseEcosystemRelease parses an OSV ecosystem string and extracts the base
 // ecosystem and the distro release. For Red Hat, ecosystems look like
 // "Red Hat:enterprise_linux:9::baseos", "Red Hat:rhel_e4s:8.0::baseos" or
 // "Red Hat:enterprise_linux:10.0", where the release token is the third part.
+// SUSE and openSUSE ecosystems name a product ("openSUSE:Leap 15.4",
+// "SUSE:Linux Enterprise Server 15 SP5"), whose release suseRelease reads.
 func parseEcosystemRelease(ecosystem string) (eco, release string) {
 	parts := strings.Split(ecosystem, ":")
 	eco = strings.TrimSpace(parts[0])
 	if len(parts) < 2 {
 		return eco, ""
+	}
+	if strings.EqualFold(eco, "SUSE") || strings.EqualFold(eco, "openSUSE") {
+		if rel, ok := suseRelease(strings.Join(parts[1:], ":")); ok {
+			return eco, rel
+		}
 	}
 	if strings.EqualFold(eco, "Red Hat") && len(parts) >= 3 {
 		ver, _, _ := strings.Cut(parts[2], "::")

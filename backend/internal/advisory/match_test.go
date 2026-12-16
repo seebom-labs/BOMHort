@@ -513,6 +513,39 @@ func TestFilterOSVHit_RedHatReleaseFiltering(t *testing.T) {
 	}
 }
 
+// openSUSE and SUSE records name a product ("openSUSE:Leap 15.4"), while
+// SBOM generators put the os-release VERSION_ID in the distro qualifier
+// ("opensuse-leap-15.4"). The record must still match its own release.
+func TestFilterOSVHit_OpenSUSELeapRelease(t *testing.T) {
+	record := func(id, ecosystem, fixed string) osv.VulnEntry {
+		return osv.VulnEntry{
+			ID: id,
+			Affected: []osv.Affected{{
+				Package: osv.AffectedPackage{Ecosystem: ecosystem, Name: "openssl-3", PURL: "pkg:rpm/opensuse/openssl-3?distro=" + strings.ReplaceAll(ecosystem, " ", "%20")},
+				Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: fixed}}}},
+			}},
+		}
+	}
+	leap154 := record("SUSE-SU-2022:2306-1", "openSUSE:Leap 15.4", "3.0.1-150400.4.7.1")
+	leap155 := record("SUSE-SU-2023:0001-1", "openSUSE:Leap 15.5", "3.0.8-150500.5.1.1")
+
+	vulnerable := "pkg:rpm/opensuse/openssl-3@3.0.1-150400.4.3.1?arch=x86_64&distro=opensuse-leap-15.4"
+	f, ok := FilterOSVHit(vulnerable, leap154)
+	if !ok {
+		t.Fatal("Leap 15.4 record must be kept for a vulnerable Leap 15.4 package")
+	}
+	if f.FixedVersion != "3.0.1-150400.4.7.1" {
+		t.Errorf("FixedVersion = %q, want the Leap 15.4 fix", f.FixedVersion)
+	}
+	if _, ok := FilterOSVHit(vulnerable, leap155); ok {
+		t.Error("Leap 15.5 record must be dropped for a Leap 15.4 package")
+	}
+	patched := "pkg:rpm/opensuse/openssl-3@3.0.1-150400.4.7.1?arch=x86_64&distro=opensuse-leap-15.4"
+	if _, ok := FilterOSVHit(patched, leap154); ok {
+		t.Error("Leap 15.4 record must be dropped once the package has the fix")
+	}
+}
+
 func TestFilterOSVHit_DebianAndAlpine(t *testing.T) {
 	// Debian 12 package.
 	debPURL := "pkg:deb/debian/openssl@3.0.11-1~deb12u1?distro=debian-12.7"
@@ -806,6 +839,28 @@ func TestFindingVulnerability_FixedVersionHandling(t *testing.T) {
 	}
 }
 
+func TestParseEcosystemReleaseSUSE(t *testing.T) {
+	cases := map[string]string{
+		"openSUSE:Leap 15.4":                                        "15.4",
+		"openSUSE:Leap 15.0 NonFree":                                "15.0",
+		"openSUSE:Leap Micro 5.5":                                   "5.5",
+		"SUSE:Linux Enterprise Server 15 SP5":                       "15.5",
+		"SUSE:Linux Enterprise Server 12 SP2-BCL":                   "12.2",
+		"SUSE:Linux Enterprise Module for Basesystem 15 SP4":        "15.4",
+		"SUSE:Linux Enterprise Module for Python 3 15 SP5":          "15.5",
+		"SUSE:Linux Enterprise High Performance Computing 15-ESPOS": "15",
+		"SUSE:Linux Enterprise Server 16.0":                         "16.0",
+		"SUSE:Linux Enterprise Micro 5.5":                           "5.5",
+		"SUSE:SLFO:1.2":                                             "1.2",
+		"openSUSE:Tumbleweed":                                       "Tumbleweed",
+	}
+	for ecosystem, want := range cases {
+		if _, got := parseEcosystemRelease(ecosystem); got != want {
+			t.Errorf("parseEcosystemRelease(%q) release = %q, want %q", ecosystem, got, want)
+		}
+	}
+}
+
 func TestReleaseMatches(t *testing.T) {
 	cases := []struct {
 		purl    string
@@ -837,6 +892,10 @@ func TestReleaseMatches(t *testing.T) {
 		// An Ubuntu codename resolves to its release number (#848).
 		{"pkg:deb/ubuntu/openssl@3.0.13?distro=ubuntu-questing", "25.10", true},
 		{"pkg:deb/ubuntu/openssl@3.0.13?distro=ubuntu-questing", "24.04", false},
+		// SUSE and openSUSE releases as parseEcosystemRelease reads them.
+		{"pkg:rpm/opensuse/curl@7.79.1?distro=opensuse-leap-15.4", "15.4", true},
+		{"pkg:rpm/opensuse/curl@7.79.1?distro=opensuse-leap-15.4", "15.5", false},
+		{"pkg:rpm/suse/curl@7.79.1?distro=sles-15.4", "15", true},
 	}
 	for _, tc := range cases {
 		pp, ok := parsePURL(tc.purl)

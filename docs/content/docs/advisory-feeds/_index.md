@@ -111,6 +111,10 @@ Chainguard, Debian, Ubuntu, AlmaLinux, Rocky Linux, Red Hat, SUSE/openSUSE,
 Mageia, openEuler, Azure Linux and the language ecosystems). A record whose
 ecosystem names a release (`Alpine:v3.18`) only applies to a PURL whose
 `distro` qualifier agrees; a PURL without the qualifier matches every release.
+SUSE and openSUSE ecosystems name a product, whose release is read in the form
+of the `distro` qualifier: `openSUSE:Leap 15.4` is `15.4` and
+`SUSE:Linux Enterprise Server 15 SP5` is `15.5`. `openSUSE:Tumbleweed` names
+no release.
 
 Distribution packages are not sent to osv.dev as PURLs: osv.dev returns
 nothing for Syft's Debian and Alpine PURLs and every release for RPMs. Debian,
