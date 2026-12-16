@@ -56,6 +56,7 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 		copy(out, stmts)
 		for i := range out {
 			out[i].SBOMID = job.TargetSBOMID
+			out[i].VEXID = deriveScopedVEXID(stmts[i].VEXID, job.TargetSBOMID)
 			// An explicit ?sbom_id= names the product outright, so a statement
 			// without subcomponents covers that product as a whole.
 			if out[i].ProductWide {

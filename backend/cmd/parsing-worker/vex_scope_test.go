@@ -40,6 +40,23 @@ func TestScopeVEXStatements_ExplicitMapping(t *testing.T) {
 	}
 }
 
+func TestScopeVEXStatements_ExplicitCopiesHaveDistinctStableIDs(t *testing.T) {
+	baseID := uuid.New()
+	stmts := []models.VEXStatement{{VEXID: baseID, ProductRef: "app", ProductWide: true}}
+	first := models.IngestionJob{TargetSBOMID: uuid.New().String()}
+	second := models.IngestionJob{TargetSBOMID: uuid.New().String()}
+	r := &fakeSBOMResolver{}
+	a := scopeVEXStatements(context.Background(), r, first, stmts)
+	b := scopeVEXStatements(context.Background(), r, second, stmts)
+	retry := scopeVEXStatements(context.Background(), r, second, stmts)
+	if a[0].VEXID == b[0].VEXID || b[0].VEXID != retry[0].VEXID {
+		t.Fatalf("explicit scope IDs are not distinct and stable: %s %s %s", a[0].VEXID, b[0].VEXID, retry[0].VEXID)
+	}
+	if stmts[0].VEXID != baseID || a[0].ProductPURL != models.VEXProductWide {
+		t.Fatal("scoping mutated the source or lost product-wide matching")
+	}
+}
+
 func TestScopeVEXStatements_AutoResolve(t *testing.T) {
 	stmts := []models.VEXStatement{
 		{VEXID: uuid.New(), ProductRef: "https://github.com/example-org/example-app"},

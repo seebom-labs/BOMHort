@@ -462,7 +462,11 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 	// this, a VEX file that arrived before its SBOM was skipped as
 	// "already ingested" on every later encounter and stayed inert forever.
 	replacing := false
-	if exists, _ := chClient.VEXDocumentExists(ctx, result.DocumentID); exists {
+	exists, err := chClient.VEXDocumentExists(ctx, result.DocumentID)
+	if err != nil {
+		return err
+	}
+	if exists && job.TargetSBOMID == "" {
 		unscoped, err := chClient.VEXDocumentUnscopedCount(ctx, result.DocumentID)
 		if err != nil {
 			return err
@@ -633,7 +637,7 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 	// If another ownership holds the base hash UUID (e.g. concurrent gateways
 	// without a shared cluster lock), derive this owner's deterministic clone ID
 	// instead of silently dropping the second upload.
-	skip, cloneVEXFrom, err := prepareSBOMTarget(ctx, store, job, own, result)
+	skip, cloneVEXFrom, err := prepareSBOMTarget(ctx, store, job, own, result, cfg.DedupByImageDigest)
 	if err != nil {
 		return err
 	}
@@ -900,7 +904,7 @@ func deferIfEarlierActiveSBOM(ctx context.Context, store sbomDedupStore, queueHa
 	return nil
 }
 
-func prepareSBOMTarget(ctx context.Context, store sbomDedupStore, job models.IngestionJob, own ownership, result *sbom.ParseResult) (bool, uuid.UUID, error) {
+func prepareSBOMTarget(ctx context.Context, store sbomDedupStore, job models.IngestionJob, own ownership, result *sbom.ParseResult, dedupByImageDigest bool) (bool, uuid.UUID, error) {
 	contentHash := result.SBOM.SHA256Hash
 	if contentHash == "" {
 		contentHash = job.SHA256Hash
@@ -932,14 +936,18 @@ func prepareSBOMTarget(ctx context.Context, store sbomDedupStore, job models.Ing
 		return false, uuid.Nil, nil
 	}
 
-	contentKey := job.ImageDigest
-	if contentKey == "" {
-		contentKey = contentHash
+	contentKey := contentHash
+	if dedupByImageDigest && job.ImageDigest != "" {
+		contentKey = job.ImageDigest
 	}
 	if contentKey == "" {
 		contentKey = baseID.String()
 	}
-	targetID, err := clickhouse.DeterministicCloneID(contentKey, job.ImageRef, own.cluster, own.namespace, own.project, own.origin, own.workloadKind, own.workloadName, own.workloadUID)
+	imageRef := job.ImageRef
+	if imageRef == "" {
+		imageRef = result.SBOM.ImageRef
+	}
+	targetID, err := clickhouse.DeterministicCloneID(contentKey, imageRef, own.cluster, own.namespace, own.project, own.origin, own.workloadKind, own.workloadName, own.workloadUID)
 	if err != nil {
 		return false, uuid.Nil, err
 	}

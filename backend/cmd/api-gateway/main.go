@@ -2040,7 +2040,8 @@ type uploadStore interface {
 	FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error)
 	FindSBOMByHash(ctx context.Context, hash string) (*clickhouse.ImageSBOMRef, error)
 	FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error)
-	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error)
+	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, contentKey, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error)
+	VEXTargetHashExists(ctx context.Context, hash, sbomID string) (bool, error)
 	FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*clickhouse.ImageSBOMRef, error)
 	FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error)
 	EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error
@@ -2365,15 +2366,6 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				writeError(w, http.StatusInternalServerError, "Failed to check for duplicate upload")
 				return
 			}
-			if fileType == models.JobTypeVEX && exists {
-				recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
-				writeJSON(w, http.StatusOK, map[string]string{
-					"status":      "duplicate",
-					"sha256_hash": hash,
-					"message":     "Content already ingested, skipping",
-				})
-				return
-			}
 
 			// Validate content before persisting/enqueueing so bad uploads fail
 			// fast with a 400 instead of a 202 that silently fails in the worker
@@ -2523,6 +2515,26 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				}
 			}
 
+			if fileType == models.JobTypeVEX {
+				if targetSBOMID != "" {
+					exists, err = store.VEXTargetHashExists(r.Context(), hash, targetSBOMID)
+					if err != nil {
+						logRequestErrorf(r, "ERROR: VEX target hash check: %v", err)
+						writeError(w, http.StatusInternalServerError, "Failed to check for duplicate VEX upload")
+						return
+					}
+				}
+				if exists {
+					recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
+					writeJSON(w, http.StatusOK, map[string]string{
+						"status":      "duplicate",
+						"sha256_hash": hash,
+						"message":     "Content already ingested for this VEX target, skipping",
+					})
+					return
+				}
+			}
+
 			// Source attribution (#332): headers rather than query params, matching
 			// X-Filename — these describe the uploaded artifact itself, not where it
 			// belongs. Rejected (not silently dropped) when malformed: the caller is
@@ -2602,7 +2614,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					}
 				}
 				if existingImage != nil {
-					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
+					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
 					if err != nil {
 						logRequestErrorf(r, "ERROR: clone image SBOM: %v", err)
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing image SBOM")
@@ -2656,7 +2668,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					return
 				}
 				if existingSBOM != nil {
-					sbomID, err := store.CloneImageSBOM(r.Context(), *existingSBOM, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
+					sbomID, err := store.CloneImageSBOM(r.Context(), *existingSBOM, hash, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
 					if err != nil {
 						logRequestErrorf(r, "ERROR: clone SBOM by content hash: %v", err)
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing SBOM")

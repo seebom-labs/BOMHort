@@ -299,11 +299,7 @@ func DeterministicCloneID(contentKey, imageRef, cluster, namespace, project, ori
 
 // CloneImageSBOM reuses the already-parsed SBOM data for another ownership
 // tuple. The deterministic target id makes retries replace partial child rows.
-func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error) {
-	contentKey := digest
-	if contentKey == "" {
-		contentKey = source.ImageDigest
-	}
+func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, contentKey, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error) {
 	if contentKey == "" {
 		contentKey = source.SHA256Hash
 	}
