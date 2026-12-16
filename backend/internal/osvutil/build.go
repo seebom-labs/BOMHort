@@ -1,6 +1,7 @@
 package osvutil
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -11,21 +12,27 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
+// cveNumber finds the CVE an id names, in a plain CVE id as well as in a
+// distribution's own record id such as UBUNTU-CVE-2023-4527.
+var cveNumber = regexp.MustCompile(`CVE-\d{4}-\d{4,}`)
+
 // UpstreamAliases returns the upstream ids of entry that name the same flaw:
-// all of them when upstream names exactly one CVE, otherwise none. osv.dev's
+// all of them when they name exactly one CVE, otherwise none. osv.dev's
 // distribution records list their CVE only under upstream (#882).
 // DEBIAN-CVE-…, ALPINE-CVE-… and UBUNTU-CVE-… name their one CVE, and so
 // does a DSA-… or RHSA-… fixing one flaw; such an advisory fixing several
 // CVEs is not another name of any one of them, so a VEX statement or KEV
-// listing for one CVE must not decide the whole advisory.
+// listing for one CVE must not decide the whole advisory. The CVEs are
+// counted from every id, not only from plain CVE ids: USN-6409-1 lists
+// CVE-2023-4911 next to UBUNTU-CVE-2023-4527, which is a second CVE.
 func UpstreamAliases(entry osv.VulnEntry) []string {
-	cves := 0
+	cves := map[string]struct{}{}
 	for _, id := range entry.Upstream {
-		if IsCVE(strings.ToUpper(strings.TrimSpace(id))) {
-			cves++
+		if cve := cveNumber.FindString(strings.ToUpper(id)); cve != "" {
+			cves[cve] = struct{}{}
 		}
 	}
-	if cves != 1 {
+	if len(cves) != 1 {
 		return nil
 	}
 	return entry.Upstream

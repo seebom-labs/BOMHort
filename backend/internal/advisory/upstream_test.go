@@ -12,7 +12,7 @@ import (
 func TestMergeAliasesFoldsSingleCVEUpstream(t *testing.T) {
 	hit := osv.VulnEntry{ID: "DSA-5514-1", Upstream: []string{"CVE-2023-4911", "DEBIAN-CVE-2023-4911"}}
 	single := osv.VulnEntry{ID: "FEED-1", Upstream: []string{"CVE-2023-4911"}}
-	bundle := osv.VulnEntry{ID: "FEED-2", Upstream: []string{"CVE-2023-4911", "CVE-2023-4527"}}
+	bundle := osv.VulnEntry{ID: "FEED-2", Upstream: []string{"CVE-2023-4911", "UBUNTU-CVE-2023-4527"}}
 
 	if got, want := mergeAliases(hit, single), []string{"CVE-2023-4911", "DEBIAN-CVE-2023-4911", "FEED-1"}; !slices.Equal(got, want) {
 		t.Fatalf("mergeAliases(hit, single) = %v, want %v", got, want)
