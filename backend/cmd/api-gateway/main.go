@@ -290,6 +290,8 @@ func main() {
 	// ?min_quality= filters for SBOMs with quality_score >= min_quality (0-100, #537).
 	// ?cluster= filters by cluster (#459).
 	// ?workload_kind=, ?workload_name= and ?workload_uid= (#458) filter by runtime workload identity.
+	// ?extra_field= (+ optional ?extra_value=) narrows to SBOMs carrying an
+	// extra field, see parseExtraFieldFilter.
 	mux.HandleFunc("GET /api/v1/sboms", func(w http.ResponseWriter, r *http.Request) {
 		page := parseUint64(r.URL.Query().Get("page"), 1)
 		pageSize := clampPageSize(parseUint64(r.URL.Query().Get("page_size"), 50))
@@ -325,7 +327,13 @@ func main() {
 			return
 		}
 
-		resp, err := chClient.QuerySBOMsByImage(r.Context(), page, pageSize, search, project, cluster, originVal, workloadKind, workloadName, workloadUID, minQuality, digest, imagePrefix)
+		field, msg := parseExtraFieldFilter(r.URL.Query())
+		if msg != "" {
+			writeError(w, http.StatusBadRequest, msg)
+			return
+		}
+
+		resp, err := chClient.QuerySBOMsByImage(r.Context(), page, pageSize, search, project, cluster, originVal, workloadKind, workloadName, workloadUID, minQuality, digest, imagePrefix, field)
 		if err != nil {
 			logRequestErrorf(r, "ERROR: list sboms: %v", err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch SBOMs")

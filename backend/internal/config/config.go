@@ -188,7 +188,11 @@ type Config struct {
 	// ProjectGroupsFile is the optional mapping file that assigns projects
 	// to parents explicitly (internal/projectgroup). A missing file means
 	// "no explicit rules"; the automatic grouping still applies.
-	ProjectGroupsFile     string
+	ProjectGroupsFile string
+	// ExtraFieldsFile declares which SBOM fields beyond the built-in ones
+	// the parsing worker recognises and stores in sboms.extra_fields
+	// (internal/extrafields). A missing file means "recognise nothing".
+	ExtraFieldsFile       string
 	LicensePolicyFile     string // Path to license-policy.json
 	RemediationPolicyFile string // Path to remediation-policy.json
 	// LicenseExpressionMode overrides the policy file's expressionMode for
@@ -357,6 +361,7 @@ func Load() (*Config, error) {
 		CryptoLibrariesFile:        getEnv("CRYPTO_LIBRARIES_FILE", ""),
 		PrivateVulnerabilitiesFile: getEnv("PRIVATE_VULNERABILITIES_FILE", "/data/config/private-vulnerabilities.json"),
 		ProjectGroupsFile:          getEnv("PROJECT_GROUPS_FILE", "/data/config/project-groups.json"),
+		ExtraFieldsFile:            getEnv("EXTRA_FIELDS_FILE", "/data/config/extra-fields.json"),
 		LicensePolicyFile:          getEnv("LICENSE_POLICY_FILE", "/data/config/license-policy.json"),
 		RemediationPolicyFile:      getEnv("REMEDIATION_POLICY_FILE", "/data/config/remediation-policy.json"),
 		LicenseExpressionMode:      strings.ToLower(strings.TrimSpace(getEnv("LICENSE_EXPRESSION_MODE", ""))),

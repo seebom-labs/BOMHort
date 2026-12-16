@@ -12,7 +12,7 @@ const calls: Record<string, unknown[]> = {
   getDashboardStats: [{ cluster: 'prod-eu', namespace: '' }],
   getQualityStats: [],
   getEpssStatus: [],
-  getSboms: [2, 25, 'gin', 'payment-api'],
+  getSboms: [{ page: 2, pageSize: 25, search: 'gin', project: 'payment-api', minQuality: 70, extraField: { extra_field: 'owner_contact', extra_value: 'team@example.com' } }],
   getSbomDetail: ['id-1'],
   getSbomDependencies: ['id-1'],
   getSbomVulnerabilities: ['id-1', 'direct'],
@@ -67,6 +67,8 @@ const calls: Record<string, unknown[]> = {
   getKevStatus: [],
 };
 
+// The fetch client's getSboms keeps its AbortSignal in sixth position; the
+// extra-field filter is passed through the options form in both clients.
 describe('ApiService ↔ @bomhort/api-client parity', () => {
   let service: ApiService;
   let http: HttpTestingController;
@@ -103,6 +105,55 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
       http.verify();
     });
   }
+
+  it('getSboms keeps its AbortSignal in sixth position', async () => {
+    let seen: AbortSignal | null | undefined;
+    let fetched = '';
+    const client = new BomhortApiClient({
+      fetch: async (input, init) => {
+        fetched = String(input);
+        seen = init?.signal;
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    const ctl = new AbortController();
+    await client.getSboms(1, 50, '', '', 0, ctl.signal);
+    expect(seen).toBe(ctl.signal);
+    expect(new URL(fetched, 'http://h').searchParams.has('extra_field')).toBe(false);
+  });
+
+  it('combines origin, image and extra-field filters in both clients', async () => {
+    let fetched = '';
+    let seen: AbortSignal | null | undefined;
+    const client = new BomhortApiClient({
+      fetch: async (input, init) => {
+        fetched = String(input);
+        seen = init?.signal;
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    const field = { extra_field: 'owner_contact', extra_value: 'team@example.com' };
+    const ctl = new AbortController();
+    const options = { page: 2, pageSize: 25, search: 'gin', project: 'payment-api', origin: 'ci', minQuality: 70, digest: 'sha256:abc', extraField: field };
+    service.getSboms(options).subscribe();
+    const req = http.expectOne((r) => r.url.endsWith('/sboms'));
+    await client.getSboms({ ...options, signal: ctl.signal });
+
+    const params = new URL(fetched, 'http://h').searchParams;
+    expect([...params.entries()].sort()).toEqual([...req.request.params.keys()]
+      .map((key) => [key, req.request.params.get(key)!]).sort());
+    expect(params.get('origin')).toBe('ci');
+    expect(params.get('digest')).toBe('sha256:abc');
+    expect(params.get('extra_field')).toBe('owner_contact');
+    expect(params.get('extra_value')).toBe('team@example.com');
+    expect(seen).toBe(ctl.signal);
+    req.flush({});
+
+    await client.getSboms({ page: 2, pageSize: 25, search: 'gin', project: 'payment-api', minQuality: 70, extraField: field, signal: ctl.signal });
+    expect(new URL(fetched, 'http://h').searchParams.get('extra_field')).toBe('owner_contact');
+    expect(seen).toBe(ctl.signal);
+    http.verify();
+  });
 
   it('download and report URLs match', () => {
     const client = new BomhortApiClient();

@@ -206,6 +206,7 @@ func TestScanner_GenericJSON(t *testing.T) {
 		"license-exceptions.json":      `{"exceptions":[]}`,
 		"project-groups.json":          `{"groups":[]}`,
 		"private-vulnerabilities.json": `[]`,
+		"extra-fields.json":            `{"fields":[]}`,
 	}
 
 	for name, content := range testFiles {
@@ -221,7 +222,7 @@ func TestScanner_GenericJSON(t *testing.T) {
 	}
 
 	// Expected: unknown-format.json (sbom), my-bom.json (sbom), project.spdx.json (sbom), advisory.openvex.json (vex)
-	// Excluded: not-json.txt (not .json), license-policy.json, license-exceptions.json, project-groups.json (config files)
+	// Excluded: not-json.txt (not .json), license-policy.json, license-exceptions.json, project-groups.json, extra-fields.json (config files)
 	if len(files) != 4 {
 		t.Errorf("expected 4 files, got %d", len(files))
 		for _, f := range files {

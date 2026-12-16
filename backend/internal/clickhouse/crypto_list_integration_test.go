@@ -41,7 +41,7 @@ func TestCryptoListCountsIntegration(t *testing.T) {
 		get  func() (*dto.PaginatedResponse[dto.SBOMListItem], error)
 	}{
 		{"fleet", func() (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-			return c.QuerySBOMs(ctx, 1, 50, "", project, "", "", "", "", "", 0)
+			return c.QuerySBOMs(ctx, 1, 50, "", project, "", "", "", "", "", 0, ExtraFieldFilter{})
 		}},
 		{"project", func() (*dto.PaginatedResponse[dto.SBOMListItem], error) {
 			return c.QueryProjectSBOMs(ctx, project, 1, 50)

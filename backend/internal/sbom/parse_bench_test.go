@@ -30,7 +30,7 @@ func BenchmarkCycloneDXParse(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				if _, err := Parse(bytes.NewReader(data), "benchmark.json", ""); err != nil {
+				if _, err := Parse(bytes.NewReader(data), "benchmark.json", "", false); err != nil {
 					b.Fatal(err)
 				}
 			}

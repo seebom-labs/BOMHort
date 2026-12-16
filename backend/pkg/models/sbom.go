@@ -74,6 +74,11 @@ type SBOM struct {
 	// UploadedBy (#456) records which named API key uploaded the document.
 	// '' = unassigned/legacy or uploaded via service token / flat key.
 	UploadedBy string `json:"uploaded_by,omitempty"`
+	// ExtraFields holds the operator-declared fields found in the
+	// document, keyed by field name (internal/extrafields, EXTRA_FIELDS_FILE).
+	// Values are untrusted producer input, already length- and count-capped.
+	// nil = nothing recognised.
+	ExtraFields map[string][]string `json:"extra_fields,omitempty"`
 }
 
 // SBOMPackages stores the full dependency tree of an SBOM as parallel arrays.
