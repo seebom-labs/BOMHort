@@ -230,7 +230,31 @@ func buildKeyFilter(keys []VulnKey) (string, []any) {
 // ApplyVEXReachability updates reachability evidence on matching findings for an
 // SBOM based on an OpenVEX statement with reachability justification (#535).
 func (c *Client) ApplyVEXReachability(ctx context.Context, sbomID string, vulnID string, purl string, reachability string, tooling string, ref string, at time.Time) error {
-	if sbomID == "" || vulnID == "" {
+	if sbomID == "" {
+		return nil
+	}
+	return c.ApplyVEXReachabilityBatch(ctx, []string{sbomID}, vulnID, purl, reachability, tooling, ref, at)
+}
+
+// ApplyVEXReachabilityBatch updates reachability evidence across one or more
+// SBOMs in a single ClickHouse mutation per batch.
+func (c *Client) ApplyVEXReachabilityBatch(ctx context.Context, sbomIDs []string, vulnID string, purl string, reachability string, tooling string, ref string, at time.Time) error {
+	if vulnID == "" {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(sbomIDs))
+	unique := make([]string, 0, len(sbomIDs))
+	for _, id := range sbomIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
 		return nil
 	}
 	if reachability == "" {
@@ -243,20 +267,28 @@ func (c *Client) ApplyVEXReachability(ctx context.Context, sbomID string, vulnID
 		at = time.Now().UTC()
 	}
 
-	if err := c.Conn.Exec(ctx, `
-		ALTER TABLE vulnerabilities
-		UPDATE
-			reachability = ?,
-			evidence_source = ?,
-			evidence_ref = ?,
-			evidence_at = ?
-		WHERE sbom_id = ?
-		  AND (vuln_id = ? OR has(aliases, ?))
-		  AND (? = '*' OR ? = '' OR purl = ?)
-		SETTINGS mutations_sync = 1`,
-		reachability, tooling, ref, at, sbomID, vulnID, vulnID, purl, purl, purl,
-	); err != nil {
-		return fmt.Errorf("failed to apply VEX reachability for sbom %s, vuln %s: %w", sbomID, vulnID, err)
+	const maxBatch = 1000
+	for start := 0; start < len(unique); start += maxBatch {
+		end := start + maxBatch
+		if end > len(unique) {
+			end = len(unique)
+		}
+		batch := unique[start:end]
+		if err := c.Conn.Exec(ctx, `
+			ALTER TABLE vulnerabilities
+			UPDATE
+				reachability = ?,
+				evidence_source = ?,
+				evidence_ref = ?,
+				evidence_at = ?
+			WHERE sbom_id IN (?)
+			  AND (vuln_id = ? OR has(aliases, ?))
+			  AND (? = '*' OR ? = '' OR purl = ?)
+			SETTINGS mutations_sync = 1`,
+			reachability, tooling, ref, at, batch, vulnID, vulnID, purl, purl, purl,
+		); err != nil {
+			return fmt.Errorf("failed to apply VEX reachability for %d sbom(s), vuln %s: %w", len(batch), vulnID, err)
+		}
 	}
 
 	return nil
