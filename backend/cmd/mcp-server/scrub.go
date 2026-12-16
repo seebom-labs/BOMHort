@@ -4,14 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
-	"regexp"
-	"strconv"
-	"strings"
-	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 )
 
 // scrubMiddleware makes hidden characters in tool results visible.
@@ -57,7 +53,7 @@ func scrubResult(r *mcp.CallToolResult) error {
 				}
 				tc.Text = string(raw)
 			default:
-				tc.Text = scrubString(tc.Text)
+				tc.Text = sanitize.VisibleString(tc.Text)
 			}
 		}
 	}
@@ -81,7 +77,7 @@ func scrubJSON(b []byte) (json.RawMessage, error) {
 func scrubTree(v any) any {
 	switch t := v.(type) {
 	case string:
-		return scrubString(t)
+		return sanitize.VisibleString(t)
 	case []any:
 		for i := range t {
 			t[i] = scrubTree(t[i])
@@ -90,56 +86,10 @@ func scrubTree(v any) any {
 	case map[string]any:
 		m := make(map[string]any, len(t))
 		for k, val := range t {
-			m[scrubString(k)] = scrubTree(val)
+			m[sanitize.VisibleString(k)] = scrubTree(val)
 		}
 		return m
 	default:
 		return v
 	}
-}
-
-func hiddenRune(r rune) bool {
-	return r != '\n' && r != '\t' && (!unicode.IsGraphic(r) ||
-		unicode.Is(unicode.Co, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) ||
-		(unicode.Is(unicode.Zs, r) && r != ' ') ||
-		unicode.Is(unicode.Variation_Selector, r) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
-		r == '\u034f' || r == '\u2800' || r == '\U0001d159' || r == '\U00016fe4')
-}
-
-func scrubString(s string) string {
-	s = visibleRune.ReplaceAllStringFunc(s, func(marker string) string {
-		if _, ok := visibleRuneValue(marker); ok {
-			return "<U+003C>" + marker[1:]
-		}
-		return marker
-	})
-	var b strings.Builder
-	for _, r := range s {
-		if hiddenRune(r) {
-			fmt.Fprintf(&b, "<U+%04X>", r)
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-var visibleRune = regexp.MustCompile(`<U\+[0-9A-F]{4,6}>`)
-
-func visibleRuneValue(marker string) (rune, bool) {
-	n, err := strconv.ParseUint(marker[3:len(marker)-1], 16, 32)
-	if err != nil || n > unicode.MaxRune || n >= 0xd800 && n <= 0xdfff {
-		return 0, false
-	}
-	r := rune(n)
-	return r, (r == '<' || hiddenRune(r)) && fmt.Sprintf("<U+%04X>", r) == marker
-}
-
-func restoreString(s string) string {
-	return visibleRune.ReplaceAllStringFunc(s, func(marker string) string {
-		if r, ok := visibleRuneValue(marker); ok {
-			return string(r)
-		}
-		return marker
-	})
 }
