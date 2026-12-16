@@ -298,8 +298,10 @@ document metadata would be impossible to debug (conflicts between explicit
 values and document-extracted identifiers are logged as warnings). The
 allowlisted document identifiers are retained in `sboms.producer_identifiers`,
 including values that lost a conflict, so operators can inspect the producer's
-claims in ClickHouse. Values over 200 bytes or containing control characters
-are discarded with a warning; the stored values are not proof of ownership.
+claims in ClickHouse. Values over 200 bytes (1,024 bytes for `image`) or
+containing control characters are discarded with a warning. Image identifiers
+also reject whitespace, consistent with image reference validation. The stored
+values are not proof of ownership.
 
 The allowlist is `k8s_cluster`, `k8s_namespace`, `k8s_workload_kind`,
 `k8s_workload_name`, `k8s_workload_uid`, and `image`. The extractor reads:

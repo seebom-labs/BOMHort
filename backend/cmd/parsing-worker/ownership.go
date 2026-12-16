@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
@@ -87,7 +88,11 @@ func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
 	}
 	o.producerIdentifiers = make(map[string]string, len(ids))
 	for key, value := range ids {
-		if !validProducerIdentifier(value) {
+		valid := validProducerIdentifier(value)
+		if key == "image" {
+			valid = imageid.ValidRefPrefix(value) && sanitize.LogParamLimit(value, 0) == value
+		}
+		if !valid {
 			log.Printf("  WARNING: ignoring invalid provenance identifier %q", sanitize.LogParamLimit(key, 200))
 			continue
 		}

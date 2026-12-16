@@ -338,6 +338,33 @@ func TestProducerIdentifierLengthLimit(t *testing.T) {
 	}
 }
 
+func TestProducerImageIdentifierLengthLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		valid bool
+	}{
+		{"long reference", "registry.example/" + strings.Repeat("a", 300), true},
+		{"maximum bytes", strings.Repeat("a", 1024), true},
+		{"over maximum bytes", strings.Repeat("a", 1025), false},
+		{"maximum multibyte", strings.Repeat("é", 512), true},
+		{"over maximum multibyte", strings.Repeat("é", 513), false},
+		{"control character", "registry.example/image\x1b", false},
+		{"newline", "registry.example/image\n", false},
+		{"space", "registry.example/image tag", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			own := ownershipOf(models.IngestionJob{}).withProducerIdentifiers(map[string]string{
+				"image": tc.value,
+			})
+			value, retained := own.producerIdentifiers["image"]
+			if retained != tc.valid || retained && value != tc.value {
+				t.Errorf("image retained = %v, want %v; value changed = %v", retained, tc.valid, value != tc.value)
+			}
+		})
+	}
+}
+
 func TestWithProducerIdentifiers_WaybillFixtureEndToEnd(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "sbom", "testdata", "waybill_alpine_cdx_1_6.cdx.json"))
 	if err != nil {
