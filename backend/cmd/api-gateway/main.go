@@ -2041,8 +2041,8 @@ type uploadStore interface {
 	FindSBOMByHash(ctx context.Context, hash string) (*clickhouse.ImageSBOMRef, error)
 	FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error)
 	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error)
-	FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin string) (*clickhouse.ImageSBOMRef, error)
-	FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin string) (*models.IngestionJob, error)
+	FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*clickhouse.ImageSBOMRef, error)
+	FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error)
 	EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error
 }
 
@@ -2619,7 +2619,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					return
 				}
 			} else if fileType != models.JobTypeVEX {
-				matchingOwner, err := store.FindSBOMByHashOwner(r.Context(), hash, cluster, namespace, project, uploadOrigin)
+				matchingOwner, err := store.FindSBOMByHashOwner(r.Context(), hash, cluster, namespace, project, uploadOrigin, workloadKind, workloadName, workloadUID)
 				if err != nil {
 					logRequestErrorf(r, "ERROR: upload hash check for %s: %v", sanitizeLogParam(filename), err)
 					writeError(w, http.StatusInternalServerError, "Failed to check for duplicate upload")
@@ -2635,7 +2635,7 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					})
 					return
 				}
-				pendingJob, err := store.FindPendingSBOMJob(r.Context(), hash, cluster, namespace, project, uploadOrigin)
+				pendingJob, err := store.FindPendingSBOMJob(r.Context(), hash, cluster, namespace, project, uploadOrigin, workloadKind, workloadName, workloadUID)
 				if err != nil {
 					logRequestErrorf(r, "ERROR: pending SBOM job lookup for %s: %v", sanitizeLogParam(filename), err)
 					writeError(w, http.StatusInternalServerError, "Failed to check for a pending upload")
@@ -2798,22 +2798,18 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			writeJSON(w, http.StatusAccepted, respMap)
 		}
 
-		imagePath := cfg.DedupByImageDigest && len(r.URL.Query()["image"]) > 0
+		imagePath := cfg.DedupByImageDigest && imageDigest != ""
 		lock, lockKey := deps.imageDedupLock, imageDigest
 		if !imagePath {
 			if fileType == models.JobTypeVEX {
 				process(w, r)
 				return
 			}
-			// Serialise the ownership-aware hash dedup so concurrent identical
-			// uploads cannot both enqueue a job.
-			// shortcut: without DEDUP_BY_IMAGE_DIGEST this lock is per process, so
-			// replicas can still race (the worker drops the duplicate); enable it
-			// to get the cluster-wide Lease.
+			// Serialise per content hash in-process so concurrent identical uploads
+			// cannot both enqueue a job; cross-replica races are resolved by
+			// deferring the later job in the parsing worker.
+			lock = localHashLock
 			lockKey = "sha256:" + hash
-			if lock == nil {
-				lock = localHashLock
-			}
 		}
 		if lock == nil {
 			writeError(w, http.StatusServiceUnavailable, "Image deduplication lock is unavailable")

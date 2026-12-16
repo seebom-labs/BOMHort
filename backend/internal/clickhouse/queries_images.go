@@ -193,14 +193,14 @@ func (c *Client) FindSBOMByID(ctx context.Context, sbomID string) (*ImageSBOMRef
 	return &ref, nil
 }
 
-func (c *Client) FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin string) (*ImageSBOMRef, error) {
+func (c *Client) FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*ImageSBOMRef, error) {
 	var ref ImageSBOMRef
 	err := c.Conn.QueryRow(ctx, `
-		SELECT sbom_id, cluster, namespace, project, image_ref, image_digest, toString(sha256_hash), origin
+		SELECT sbom_id, cluster, namespace, project, image_ref, image_digest, toString(sha256_hash), origin, workload_kind, workload_name, workload_uid
 		FROM sboms FINAL
-		WHERE sha256_hash = ? AND cluster = ? AND namespace = ? AND project = ? AND origin = ?
+		WHERE sha256_hash = ? AND cluster = ? AND namespace = ? AND project = ? AND origin = ? AND workload_kind = ? AND workload_name = ? AND workload_uid = ?
 		ORDER BY ingested_at DESC
-		LIMIT 1`, hash, cluster, namespace, project, origin).Scan(&ref.SBOMID, &ref.Cluster, &ref.Namespace, &ref.Project, &ref.ImageRef, &ref.ImageDigest, &ref.SHA256Hash, &ref.Origin)
+		LIMIT 1`, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID).Scan(&ref.SBOMID, &ref.Cluster, &ref.Namespace, &ref.Project, &ref.ImageRef, &ref.ImageDigest, &ref.SHA256Hash, &ref.Origin, &ref.WorkloadKind, &ref.WorkloadName, &ref.WorkloadUID)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, nil
@@ -210,10 +210,14 @@ func (c *Client) FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespa
 	return &ref, nil
 }
 
-func (c *Client) FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin string) (*models.IngestionJob, error) {
-	jobs, err := c.selectJobs(ctx,
-		"latest_status IN ('pending', 'processing') AND sha256_hash = ? AND cluster = ? AND namespace = ? AND project = ? AND origin = ?",
-		1, hash, cluster, namespace, project, origin)
+func (c *Client) FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error) {
+	if hash == "" {
+		return nil, nil
+	}
+	jobs, err := c.selectJobsWhere(ctx,
+		"WHERE q.sha256_hash = ?", []any{hash},
+		"latest_status IN ('pending', 'processing') AND cluster = ? AND namespace = ? AND project = ? AND origin = ? AND workload_kind = ? AND workload_name = ? AND workload_uid = ?",
+		1, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query pending SBOM job: %w", err)
 	}
@@ -223,10 +227,39 @@ func (c *Client) FindPendingSBOMJob(ctx context.Context, hash, cluster, namespac
 	return &jobs[0], nil
 }
 
+// FindEarlierActiveSBOMJob returns an active ('pending' or 'processing') SBOM
+// job with the same content hash whose deterministic order (min_created, job_id)
+// precedes job, so another worker processing an identical SBOM defers until
+// the earlier job establishes the base SBOM row.
+func (c *Client) FindEarlierActiveSBOMJob(ctx context.Context, hash string, job models.IngestionJob) (*models.IngestionJob, error) {
+	if hash == "" || job.JobID == uuid.Nil || job.CreatedAt.IsZero() {
+		return nil, nil
+	}
+	createdMs := job.CreatedAt.UnixMilli()
+	jobs, err := c.selectJobsWhere(ctx,
+		"WHERE q.sha256_hash = ?", []any{hash},
+		`latest_status IN ('pending', 'processing')
+		 AND (job_type = '' OR job_type = ?)
+		 AND job_id != ?
+		 AND (min_created < fromUnixTimestamp64Milli(?) OR (min_created = fromUnixTimestamp64Milli(?) AND toString(job_id) < ?))`,
+		1, models.JobTypeSBOM, job.JobID, createdMs, createdMs, job.JobID.String())
+	if err != nil {
+		return nil, fmt.Errorf("failed to query earlier active SBOM job: %w", err)
+	}
+	if len(jobs) == 0 {
+		return nil, nil
+	}
+	return &jobs[0], nil
+}
+
 func (c *Client) FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error) {
-	jobs, err := c.selectJobs(ctx,
-		"latest_status IN ('pending', 'processing') AND image_digest = ? AND image_ref = ? AND cluster = ? AND namespace = ? AND project = ? AND origin = ? AND workload_kind = ? AND workload_name = ? AND workload_uid = ?",
-		1, digest, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID)
+	if digest == "" {
+		return nil, nil
+	}
+	jobs, err := c.selectJobsWhere(ctx,
+		"WHERE q.image_digest = ?", []any{digest},
+		"latest_status IN ('pending', 'processing') AND image_ref = ? AND cluster = ? AND namespace = ? AND project = ? AND origin = ? AND workload_kind = ? AND workload_name = ? AND workload_uid = ?",
+		1, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query pending image job: %w", err)
 	}
@@ -253,6 +286,17 @@ func (c *Client) FindImageByDigestOwner(ctx context.Context, digest, imageRef, c
 	return &ref, nil
 }
 
+// DeterministicCloneID derives the stable target sbom_id for an SBOM reused
+// under another ownership tuple so gateway clones and concurrent worker ingests
+// converge on the same identifier.
+func DeterministicCloneID(contentKey, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (uuid.UUID, error) {
+	identity, err := json.Marshal([]string{contentKey, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to encode cloned SBOM identity: %w", err)
+	}
+	return uuid.NewSHA1(uuid.NameSpaceURL, identity), nil
+}
+
 // CloneImageSBOM reuses the already-parsed SBOM data for another ownership
 // tuple. The deterministic target id makes retries replace partial child rows.
 func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error) {
@@ -270,11 +314,13 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 	if effectiveImageRef == "" {
 		effectiveImageRef = source.ImageRef
 	}
-	identity, err := json.Marshal([]string{contentKey, effectiveImageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID})
+	targetID, err := DeterministicCloneID(contentKey, effectiveImageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID)
 	if err != nil {
-		return "", fmt.Errorf("failed to encode cloned image identity: %w", err)
+		return "", err
 	}
-	targetID := uuid.NewSHA1(uuid.NameSpaceURL, identity)
+	if tags == nil {
+		tags = []string{}
+	}
 	var sourceExists uint64
 	if err := c.Conn.QueryRow(ctx, "SELECT count() FROM sboms FINAL WHERE sbom_id = ?", source.SBOMID).Scan(&sourceExists); err != nil {
 		return "", fmt.Errorf("failed to verify source SBOM: %w", err)
@@ -350,7 +396,11 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 		}
 	}
 
-	if err := c.cloneScopedVEX(ctx, source.SBOMID, targetID, cluster, namespace, project); err != nil {
+	if err := c.cloneCrypto(ctx, source.SBOMID, targetID, cluster, namespace, project); err != nil {
+		return "", err
+	}
+
+	if err := c.cloneScopedVEX(ctx, source.SBOMID, targetID, cluster, namespace, project, true); err != nil {
 		return "", err
 	}
 
@@ -364,13 +414,12 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 		)
 		SELECT now(), ?, source_file, spdx_version, document_name, document_namespace,
 		       sha256_hash, creation_date, creator_tools, ?, ?, ?,
-		       if(? != '', ?, source_repo), if(? != '', ?, source_ref),
-		       document_version, arraySort(arrayDistinct(arrayConcat(tags, ?))),
-		       if(? != '', ?, parent), root_purl, supplier, ?,
+		       ?, ?, document_version, arraySort(arrayDistinct(?)),
+		       ?, root_purl, supplier, ?,
 		       if(? != '', ?, image_ref), if(? != '', ?, image_digest), ?, ?, ?, producer_identifiers, quality_score, quality_flags, ?
 		FROM sboms FINAL WHERE sbom_id = ?`,
 		targetID, cluster, namespace, project,
-		sourceRepo, sourceRepo, sourceRef, sourceRef, tags, parent, parent,
+		sourceRepo, sourceRef, tags, parent,
 		origin, imageRef, imageRef, effectiveDigest, effectiveDigest, workloadKind, workloadName, workloadUID, uploadedBy, source.SBOMID); err != nil {
 		return "", fmt.Errorf("failed to commit cloned SBOM metadata: %w", err)
 	}
@@ -384,8 +433,59 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, digest
 	return targetID.String(), nil
 }
 
-func (c *Client) cloneScopedVEX(ctx context.Context, sourceID, targetID uuid.UUID, cluster, namespace, project string) error {
-	rows, err := c.Conn.Query(ctx, "SELECT DISTINCT vex_id FROM vex_statements FINAL WHERE sbom_id = ?", sourceID.String())
+func (c *Client) cloneCrypto(ctx context.Context, sourceID, targetID uuid.UUID, cluster, namespace, project string) error {
+	var srcGen uuid.UUID
+	var evidenceJSON string
+	err := c.Conn.QueryRow(ctx, `
+		SELECT argMax(generation, (ingested_at, generation)),
+		       argMax(evidence_json, (ingested_at, generation))
+		FROM crypto_documents
+		WHERE sbom_id = ?
+		GROUP BY sbom_id`, sourceID).Scan(&srcGen, &evidenceJSON)
+	if err != nil {
+		if isNoRows(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to query source crypto document: %w", err)
+	}
+
+	newGen := uuid.New()
+	now := time.Now()
+	if err := c.Conn.Exec(ctx, `
+		INSERT INTO crypto_assets (
+			ingested_at, sbom_id, generation, asset_index,
+			cluster, namespace, project, name, asset_type, bom_ref, asset_json
+		)
+		SELECT ?, ?, ?, asset_index, ?, ?, ?, name, asset_type, bom_ref, asset_json
+		FROM crypto_assets FINAL
+		WHERE sbom_id = ? AND generation = ?`,
+		now, targetID, newGen, cluster, namespace, project, sourceID, srcGen); err != nil {
+		return fmt.Errorf("failed to clone crypto_assets: %w", err)
+	}
+
+	if err := c.Conn.Exec(ctx, `
+		INSERT INTO crypto_documents (
+			ingested_at, sbom_id, generation, cluster, namespace, project, evidence_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		now, targetID, newGen, cluster, namespace, project, evidenceJSON); err != nil {
+		return fmt.Errorf("failed to clone crypto_documents: %w", err)
+	}
+	return nil
+}
+
+// CloneUploadedScopedVEX copies non-advisory VEX statements scoped to sourceID
+// onto targetID when the parsing worker resolves a cross-replica content hash
+// collision and generates advisory feed statements separately.
+func (c *Client) CloneUploadedScopedVEX(ctx context.Context, sourceID, targetID uuid.UUID, cluster, namespace, project string) error {
+	return c.cloneScopedVEX(ctx, sourceID, targetID, cluster, namespace, project, false)
+}
+
+func (c *Client) cloneScopedVEX(ctx context.Context, sourceID, targetID uuid.UUID, cluster, namespace, project string, includeFeed bool) error {
+	query := "SELECT DISTINCT vex_id FROM vex_statements FINAL WHERE sbom_id = ?"
+	if !includeFeed {
+		query += " AND role != 'advisory-feed'"
+	}
+	rows, err := c.Conn.Query(ctx, query, sourceID.String())
 	if err != nil {
 		return fmt.Errorf("failed to query source VEX statements: %w", err)
 	}
