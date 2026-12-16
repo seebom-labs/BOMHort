@@ -3,6 +3,7 @@ package clearlydefined
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,7 +54,31 @@ func TestCoordinateFromPURL(t *testing.T) {
 		},
 		{
 			purl:     "pkg:golang/github.com/gin-gonic/gin@v1.9.1",
-			wantType: "git", wantProv: "github", wantNS: "gin-gonic", wantName: "gin", wantRev: "v1.9.1", wantOK: true,
+			wantType: "go", wantProv: "golang", wantNS: "github.com/gin-gonic", wantName: "gin", wantRev: "v1.9.1", wantOK: true,
+		},
+		{
+			purl:     "pkg:golang/golang.org/x/net@v0.38.0",
+			wantType: "go", wantProv: "golang", wantNS: "golang.org/x", wantName: "net", wantRev: "v0.38.0", wantOK: true,
+		},
+		{
+			purl:     "pkg:golang/github.com/Masterminds/sprig/v3@v3.3.0",
+			wantType: "go", wantProv: "golang", wantNS: "github.com/Masterminds/sprig", wantName: "v3", wantRev: "v3.3.0", wantOK: true,
+		},
+		{
+			purl:   "pkg:golang/stdlib@v1.24.2",
+			wantOK: false,
+		},
+		{
+			purl:   "pkg:golang/github.com//gin@v1.9.1",
+			wantOK: false,
+		},
+		{
+			purl:   "pkg:golang/github.com%252fgorilla/websocket@v1.5.3",
+			wantOK: false,
+		},
+		{
+			purl:   "pkg:golang/github.com/./gorilla/websocket@v1.5.3",
+			wantOK: false,
 		},
 		{
 			purl:   "pkg:generic/binary@1.0",
@@ -695,6 +720,26 @@ func TestCoordinate_Valid(t *testing.T) {
 			coord: Coordinate{Type: "npm", Provider: "npmjs", Namespace: "-", Name: "lodash", Revision: "1.0\n0"},
 			want:  false,
 		},
+		{
+			name:  "go module path namespace",
+			coord: Coordinate{Type: "go", Provider: "golang", Namespace: "github.com/gorilla", Name: "websocket", Revision: "v1.5.3"},
+			want:  true,
+		},
+		{
+			name:  "empty element in go namespace",
+			coord: Coordinate{Type: "go", Provider: "golang", Namespace: "github.com//gorilla", Name: "websocket", Revision: "v1.5.3"},
+			want:  false,
+		},
+		{
+			name:  "dot-dot element in go namespace",
+			coord: Coordinate{Type: "go", Provider: "golang", Namespace: "github.com/..", Name: "websocket", Revision: "v1.5.3"},
+			want:  false,
+		},
+		{
+			name:  "slash in non-go namespace",
+			coord: Coordinate{Type: "maven", Provider: "mavencentral", Namespace: "org/apache", Name: "commons", Revision: "1.0.0"},
+			want:  false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -755,5 +800,68 @@ func TestResolver_HostilePURL_NoOutboundRequest(t *testing.T) {
 
 	if requestCount > 0 {
 		t.Fatalf("expected 0 HTTP requests for hostile PURLs, got %d", requestCount)
+	}
+}
+
+func TestCoordinate_GoModuleStringAndPath(t *testing.T) {
+	coord, ok := CoordinateFromPURL("pkg:golang/github.com/gorilla/websocket@v1.5.3")
+	if !ok {
+		t.Fatal("CoordinateFromPURL rejected a Go module PURL")
+	}
+	const want = "go/golang/github.com%2fgorilla/websocket/v1.5.3"
+	if got := coord.String(); got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+	if got := coord.Path(); got != want {
+		t.Errorf("Path() = %q, want %q", got, want)
+	}
+}
+
+// ClearlyDefined harvests Go modules under go/golang/<path>%2f.../<name>/<version>.
+// Both lookups must use that coordinate, or a Go module never gets a definition.
+func TestResolver_GoModuleUsesGoCoordinate(t *testing.T) {
+	const coord = "go/golang/github.com%2fgorilla/websocket/v1.5.3"
+	const purl = "pkg:golang/github.com/gorilla/websocket@v1.5.3"
+	definition := `{"described": {"tools": ["scancode/32.3.0"]},
+		"licensed": {"declared": "BSD-2-Clause", "facets": {"core": {
+			"attribution": {"parties": ["Copyright (c) 2013 The Gorilla WebSocket Authors"]},
+			"discovered": {"expressions": ["BSD-2-Clause"]}}}}}`
+
+	var gotBody, gotPath string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /definitions", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"` + coord + `": ` + definition + `}`))
+	})
+	mux.HandleFunc("GET /definitions/", func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		if gotPath != "/definitions/"+coord {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(definition))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx := context.Background()
+
+	batch := NewResolverWithRegistry(srv.URL).ResolveBatch(ctx, []string{purl})
+	if !strings.Contains(gotBody, `"`+coord+`"`) {
+		t.Errorf("batch request body = %s, want coordinate %s", gotBody, coord)
+	}
+	if batch[purl] != "BSD-2-Clause" {
+		t.Errorf("ResolveBatch = %q, want BSD-2-Clause", batch[purl])
+	}
+
+	r := NewResolverWithRegistry(srv.URL)
+	if got := r.Resolve(ctx, purl); got != "BSD-2-Clause" {
+		t.Errorf("Resolve = %q (GET %s), want BSD-2-Clause", got, gotPath)
+	}
+	const party = "Copyright (c) 2013 The Gorilla WebSocket Authors"
+	if parties := r.GetAttributionParties(purl); len(parties) != 1 || parties[0] != party {
+		t.Errorf("attribution parties = %v, want [%s]", parties, party)
 	}
 }
