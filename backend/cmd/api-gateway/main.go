@@ -2354,9 +2354,8 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 
 		hash := hex.EncodeToString(hasher.Sum(nil))
 		process := func(w http.ResponseWriter, r *http.Request) {
-			// Dedup: skip re-ingesting content BOMHort has already processed. This
-			// is checked before content validation so repeat pushes of a file
-			// that's already been ingested don't pay the parse cost again.
+			// Load the queue's content-hash state before ownership-aware reuse.
+			// VEX duplicates are checked after explicit target authorization.
 			//
 			// For non-image uploads this check is not atomic with EnqueueJobs; the
 			// worker's SBOMExists/VEXDocumentExists guards make a duplicate harmless.

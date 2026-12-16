@@ -86,16 +86,16 @@ func TestPrepareSBOMTarget(t *testing.T) {
 		digest := "sha256:" + strings.Repeat("b", 64)
 		baseID := uuid.NewSHA1(uuid.NameSpaceDNS, []byte(hash))
 		for _, enabled := range []bool{false, true} {
-			result := &sbom.ParseResult{SBOM: models.SBOM{SBOMID: baseID, SHA256Hash: hash}, Packages: models.SBOMPackages{SBOMID: baseID}}
+			result := &sbom.ParseResult{SBOM: models.SBOM{SBOMID: baseID, SHA256Hash: hash, ImageRef: "app:1"}, Packages: models.SBOMPackages{SBOMID: baseID}}
 			own := ownership{project: "second"}
 			store := &fakeSBOMDedupStore{existing: map[uuid.UUID]bool{baseID: true}}
-			job := models.IngestionJob{ImageDigest: digest, ImageRef: "app:1"}
+			job := models.IngestionJob{ImageDigest: digest}
 			skip, _, err := prepareSBOMTarget(context.Background(), store, job, own, result, enabled)
 			key := hash
 			if enabled {
 				key = digest
 			}
-			want, idErr := clickhouse.DeterministicCloneID(key, job.ImageRef, "", "", own.project, "", "", "", "")
+			want, idErr := clickhouse.DeterministicCloneID(key, result.SBOM.ImageRef, "", "", own.project, "", "", "", "")
 			if err != nil || idErr != nil || skip || result.SBOM.SBOMID != want {
 				t.Fatalf("image dedup enabled=%v: skip=%v id=%s want=%s err=%v/%v", enabled, skip, result.SBOM.SBOMID, want, err, idErr)
 			}

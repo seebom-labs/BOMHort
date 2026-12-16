@@ -461,6 +461,8 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 	// the SBOM its product names may have been ingested since. Without
 	// this, a VEX file that arrived before its SBOM was skipped as
 	// "already ingested" on every later encounter and stayed inert forever.
+	// Explicit mappings reprocess with target-specific IDs: a document scoped
+	// to another SBOM does not prove this target has its statements.
 	replacing := false
 	exists, err := chClient.VEXDocumentExists(ctx, result.DocumentID)
 	if err != nil {
