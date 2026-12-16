@@ -229,7 +229,7 @@ func TestCVSSBackfillQueriesContract(t *testing.T) {
 		}
 	}
 	rowNorm := normalizeSQLWhitespace(rowSQLs[0])
-	if !strings.Contains(rowNorm, "WHERE (sbom_id, vuln_id, purl) IN (?) AND osv_json != ''") {
+	if !strings.Contains(rowNorm, "WHERE (sbom_id, vuln_id, purl) IN (?)") || strings.Contains(rowNorm, "osv_json != ''") {
 		t.Errorf("QueryVulnerabilitiesByKeys unexpected WHERE clause:\n%s", rowSQLs[0])
 	}
 }

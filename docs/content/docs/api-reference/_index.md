@@ -139,6 +139,11 @@ For Go, npm, PyPI and most other ecosystems OSV's primary id is `GHSA-…`, `GO-
 
 They appear on `/api/v1/vulnerabilities`, `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities`, the vulnerability facet of `/api/v1/search`, and on VEX statements (where `vuln_id` stays the id the VEX author wrote and `aliases` come from the findings it matches). Lookups accept **any** of the names: `/api/v1/vulnerabilities/CVE-2024-45338/affected-projects` finds the findings stored as `GO-2024-3333`, and search matches aliases. Older API versions returned `vuln_id` only; clients that ignore the new fields are unaffected.
 
+Single-CVE upstream records also include the canonical `CVE-…` alias when
+only a distribution-prefixed id is supplied. The upgrade backfill does not
+require stored `osv_json`: it fetches the upstream ids from OSV and preserves
+the original finding's other fields, including its discovery time.
+
 ### Advisory source and status {#advisory-source}
 
 Findings carry where they came from. With no [advisory feeds](../advisory-feeds/) configured every finding is `osv`.
