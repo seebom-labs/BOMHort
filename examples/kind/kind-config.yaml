@@ -1,0 +1,19 @@
+# Kind cluster for local BOMHort development, used by `make kind-up`
+# (hack/kind/setup.sh). The NodePorts below match the services in
+# values-kind.yaml, so the stack is reachable on the host without a
+# port-forward:
+#
+#   UI:  http://localhost:8090  (ui NodePort 30080)
+#   API: http://localhost:8080  (api-gateway NodePort 30081)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: bomhort
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30081
+        hostPort: 8080
+        protocol: TCP
+      - containerPort: 30080
+        hostPort: 8090
+        protocol: TCP
