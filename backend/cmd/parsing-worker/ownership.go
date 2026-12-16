@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
@@ -18,12 +19,13 @@ import (
 // from "genuinely unassigned" and only fixable by re-ingesting. Centralising it
 // makes that class of bug a compile-or-test failure rather than a data one.
 type ownership struct {
-	cluster      string
-	namespace    string
-	project      string
-	workloadKind string
-	workloadName string
-	workloadUID  string
+	cluster             string
+	namespace           string
+	project             string
+	workloadKind        string
+	workloadName        string
+	workloadUID         string
+	producerIdentifiers map[string]string
 	// tags (#357) ride along on the same carrier because they arrive from the
 	// same place -- the job -- but they are stamped onto the sboms row only.
 	// The derived tables reach tags by joining on sbom_id, so denormalising an
@@ -84,6 +86,19 @@ func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
 	if len(ids) == 0 {
 		return o
 	}
+	o.producerIdentifiers = make(map[string]string, len(ids))
+	for key, value := range ids {
+		valid := validProducerIdentifier(value)
+		if key == "image" {
+			valid = imageid.ValidRefPrefix(value) && sanitize.LogParamLimit(value, 0) == value
+		}
+		if !valid {
+			log.Printf("  WARNING: ignoring invalid provenance identifier %q", sanitize.LogParamLimit(key, 200))
+			continue
+		}
+		o.producerIdentifiers[key] = value
+	}
+	ids = o.producerIdentifiers
 	o.cluster = mergeOwnershipDim("k8s_cluster", "cluster", o.cluster, ids["k8s_cluster"])
 	o.namespace = mergeOwnershipDim("k8s_namespace", "namespace", o.namespace, ids["k8s_namespace"])
 	if kind := recognizedWorkloadKinds[strings.ToLower(strings.TrimSpace(ids["k8s_workload_kind"]))]; kind != "" {
@@ -100,15 +115,9 @@ func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
 }
 
 func mergeOwnershipDim(srcKey, dimName, explicit, extracted string) string {
-	if extracted == "" {
-		return explicit
-	}
 	// Reject values with control characters or exceeding 200 bytes so
 	// document-derived dimensions match api-gateway detail/filter limits.
-	if len(extracted) > 200 {
-		return explicit
-	}
-	if clean := sanitize.LogParamLimit(extracted, 200); clean == "" || clean != extracted {
+	if !validProducerIdentifier(extracted) {
 		return explicit
 	}
 	if explicit == "" {
@@ -121,11 +130,16 @@ func mergeOwnershipDim(srcKey, dimName, explicit, extracted string) string {
 	return explicit
 }
 
+func validProducerIdentifier(value string) bool {
+	return value != "" && len(value) <= 200 && sanitize.LogParamLimit(value, 200) == value
+}
+
 func (o ownership) applySBOM(m *models.SBOM) {
 	m.Cluster, m.Namespace, m.Project = o.cluster, o.namespace, o.project
 	m.WorkloadKind = o.workloadKind
 	m.WorkloadName = o.workloadName
 	m.WorkloadUID = o.workloadUID
+	m.ProducerIdentifiers = o.producerIdentifiers
 	m.Tags = o.tags
 	m.Parent = o.parent
 	m.Origin = o.origin
