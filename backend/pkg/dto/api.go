@@ -239,6 +239,7 @@ type VulnerabilityListItem struct {
 	// column, which carries the VEX status.
 	SLAStatus     string `json:"sla_status,omitempty"`
 	DueDate       string `json:"due_date,omitempty"`
+	DueDateSource string `json:"due_date_source,omitempty"` // "sla" or "kev"
 	DaysRemaining *int   `json:"days_remaining,omitempty"`
 
 	// KEVListed reports whether the finding's CVE (matched by vuln_id or any

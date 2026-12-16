@@ -52,7 +52,7 @@ var vulnerabilityCSVHeader = []string{
 	"exploit_available", "exploit_sources",
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
-	"sla_status", "due_date", "days_remaining",
+	"sla_status", "due_date", "due_date_source", "days_remaining",
 	"epss_score", "epss_percentile", "epss_date", "epss_model_version",
 	"kev_listed", "kev_date_added", "kev_due_date", "kev_ransomware", "kev_sources",
 }
@@ -83,7 +83,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		strconv.FormatBool(v.ExploitAvailable), strings.Join(v.ExploitSources, ";"),
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
-		v.SLAStatus, v.DueDate, daysRemaining,
+		v.SLAStatus, v.DueDate, v.DueDateSource, daysRemaining,
 		epssScore, epssPercentile, v.EPSSDate, v.EPSSModelVersion,
 		strconv.FormatBool(v.KEVListed), v.KEVDateAdded, v.KEVDueDate,
 		strconv.FormatBool(v.KEVRansomware), strings.Join(v.KEVSources, ";"),
