@@ -45,6 +45,14 @@ func TestMatchAndReconcileAgreeOnUpstreamCVE(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("Match kept %+v; the feed backported the fix of its only CVE", got)
 	}
+	single.Upstream = []string{"ALPINE-CVE-2026-0001"}
+	got, err = m.Match(context.Background(), []string{purl}, map[string][]osv.VulnEntry{purl: {single}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("Match kept distribution-only upstream %+v; want the fixed CVE dropped", got)
+	}
 	closed, err := m.Reconcile(context.Background(), []StoredFinding{{PURL: purl, VulnID: single.ID, Aliases: []string{"CVE-2026-0001"}}})
 	if err != nil {
 		t.Fatal(err)

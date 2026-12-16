@@ -217,11 +217,14 @@ func TestCVSSRoundTripFilterSortStreamAndBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("QueryVulnerabilitiesByKeys: %v", err)
 	}
-	// idV4High had empty OSVJSON above, so `AND osv_json != ''` leaves only idUnscored.
-	if len(fetched) != 1 || fetched[0].VulnID != idUnscored {
-		t.Fatalf("QueryVulnerabilitiesByKeys = %+v, want [%s]", fetched, idUnscored)
+	if len(fetched) != 2 {
+		t.Fatalf("QueryVulnerabilitiesByKeys = %+v, want 2 rows", fetched)
 	}
-	target := &fetched[0]
+	targetIndex := slices.IndexFunc(fetched, func(v models.Vulnerability) bool { return v.VulnID == idUnscored })
+	if targetIndex < 0 {
+		t.Fatalf("QueryVulnerabilitiesByKeys missing %s", idUnscored)
+	}
+	target := &fetched[targetIndex]
 	if target.CVSSVector != v40UnscoredVec || target.CVSSVersion != "4.0" || target.Project != project || target.Cluster != cluster ||
 		target.Reachability != models.ReachabilityReachable || target.EvidenceSource != "govulncheck v1.1.3" ||
 		target.EvidenceRef != "build-77" || !target.EvidenceAt.Equal(evidenceTime) {
@@ -265,7 +268,7 @@ func TestCVSSRoundTripFilterSortStreamAndBackfill(t *testing.T) {
 // (sbom_id, vuln_id, purl) across separate MergeTree parts inserted out of
 // order, honors LIMIT on both the initial (nil cursor) and keyset-cursor
 // queries, advances strictly past the cursor (`>` rather than `>=`), and pairs
-// cleanly with QueryVulnerabilitiesByKeys (`IN (?) AND osv_json != ”`).
+// cleanly with QueryVulnerabilitiesByKeys (`IN (?)`).
 func TestCVSSBackfillKeysPagingCursorOrderAndLimit(t *testing.T) {
 	c := testClient(t)
 	ctx := context.Background()
@@ -284,7 +287,7 @@ func TestCVSSBackfillKeysPagingCursorOrderAndLimit(t *testing.T) {
 			AffectedVersions: []string{}, Aliases: []string{}, CWEIDs: []string{},
 		},
 		{
-			// Empty osv_json: included in keys page (no osv_json filter), excluded by QueryVulnerabilitiesByKeys.
+			// Empty osv_json: included in both the keys page and the row lookup.
 			DiscoveredAt: now, SBOMID: sbomID, SourceFile: "order.spdx.json",
 			VulnID: "CVE-2099-D5", PURL: "pkg:golang/example.com/d@v1.0.0",
 			Severity: "MEDIUM", CVSSScore: 0, OSVJSON: "",
@@ -399,20 +402,14 @@ func TestCVSSBackfillKeysPagingCursorOrderAndLimit(t *testing.T) {
 		}
 	}
 
-	// 3. QueryVulnerabilitiesByKeys fetches full rows for those 6 keys while
-	//    filtering out D5 (`osv_json = ''`), yielding 5 rows.
+	// 3. QueryVulnerabilitiesByKeys fetches all 6 rows, including empty osv_json.
 	all6 := slices.Concat(p1, p2, p3)
 	rows, err := c.QueryVulnerabilitiesByKeys(ctx, all6)
 	if err != nil {
 		t.Fatalf("QueryVulnerabilitiesByKeys: %v", err)
 	}
-	if len(rows) != 5 {
-		t.Fatalf("QueryVulnerabilitiesByKeys returned %d rows, want 5 (D5 has empty osv_json): %+v", len(rows), rows)
-	}
-	for _, r := range rows {
-		if r.VulnID == "CVE-2099-D5" {
-			t.Errorf("QueryVulnerabilitiesByKeys returned empty-osv_json row D5")
-		}
+	if len(rows) != 6 {
+		t.Fatalf("QueryVulnerabilitiesByKeys returned %d rows, want 6: %+v", len(rows), rows)
 	}
 }
 

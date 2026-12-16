@@ -17,7 +17,8 @@ import (
 var cveNumber = regexp.MustCompile(`CVE-\d{4}-\d{4,}`)
 
 // UpstreamAliases returns the upstream ids of entry that name the same flaw:
-// all of them when they name exactly one CVE, otherwise none. osv.dev's
+// all of them plus the canonical CVE when they name exactly one CVE,
+// otherwise none. osv.dev's
 // distribution records list their CVE only under upstream (#882).
 // DEBIAN-CVE-…, ALPINE-CVE-… and UBUNTU-CVE-… name their one CVE, and so
 // does a DSA-… or RHSA-… fixing one flaw; such an advisory fixing several
@@ -27,15 +28,29 @@ var cveNumber = regexp.MustCompile(`CVE-\d{4}-\d{4,}`)
 // CVE-2023-4911 next to UBUNTU-CVE-2023-4527, which is a second CVE.
 func UpstreamAliases(entry osv.VulnEntry) []string {
 	cves := map[string]struct{}{}
+	var cve string
 	for _, id := range entry.Upstream {
-		if cve := cveNumber.FindString(strings.ToUpper(id)); cve != "" {
-			cves[cve] = struct{}{}
+		if number := cveNumber.FindString(strings.ToUpper(id)); number != "" {
+			cves[number] = struct{}{}
+			cve = number
 		}
 	}
 	if len(cves) != 1 {
 		return nil
 	}
-	return entry.Upstream
+	out := make([]string, 0, len(entry.Upstream)+1)
+	hasCVE := false
+	for _, id := range entry.Upstream {
+		if strings.EqualFold(strings.TrimSpace(id), cve) {
+			id = cve
+			hasCVE = true
+		}
+		out = append(out, id)
+	}
+	if !hasCVE {
+		out = append(out, cve)
+	}
+	return out
 }
 
 // Aliases returns the ids a finding is stored under besides its own: OSV's

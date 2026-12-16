@@ -41,8 +41,10 @@ func TestUpstreamBackfillKeysAndRewriteSeeded(t *testing.T) {
 	}
 	debian := fmt.Sprintf("DEBIAN-CVE-2098-%d", n)
 	dsa := fmt.Sprintf("DSA-%d-1", n)
+	emptyJSON := row(debian, "osv")
+	emptyJSON.OSVJSON = ""
 	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{
-		row(debian, "osv"),
+		emptyJSON,
 		row(dsa, "osv"),
 		row(fmt.Sprintf("GHSA-%d", n), "osv", fmt.Sprintf("CVE-2098-%d", n)), // has its CVE
 		row(fmt.Sprintf("CVE-2097-%d", n), "osv"),                            // is a CVE
