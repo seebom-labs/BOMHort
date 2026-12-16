@@ -47,6 +47,7 @@ func TestUpstreamBackfillKeysAndRewriteSeeded(t *testing.T) {
 		row(fmt.Sprintf("GHSA-%d", n), "osv", fmt.Sprintf("CVE-2098-%d", n)), // has its CVE
 		row(fmt.Sprintf("CVE-2097-%d", n), "osv"),                            // is a CVE
 		row(fmt.Sprintf("FEED-%d", n), "debian-feed"),                        // a feed's finding is a candidate too
+		row(fmt.Sprintf("PRIV-%d", n), "private"),                            // a private advisory never is
 	}); err != nil {
 		t.Fatalf("InsertVulnerabilities: %v", err)
 	}
