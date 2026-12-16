@@ -215,15 +215,17 @@ func (c *Client) QueryCVSSBackfillKeysPage(ctx context.Context, after *CVSSBackf
 
 // QueryUpstreamBackfillKeysPage returns up to limit primary keys of findings
 // with no CVE among their id and aliases: the rows of a distribution record
-// whose upstream CVE id was not stored (#882). Any advisory_source: a feed
-// that decided on top of an osv.dev hit stores the hit under the feed's
-// name. Paged like QueryCVSSBackfillKeysPage and, like it, without reading
+// whose upstream CVE id was not stored (#882). Findings a feed decided on top
+// of an osv.dev hit are stored under the feed's name and are included;
+// private advisories are not, because their ids must never be sent to
+// osv.dev. Paged like QueryCVSSBackfillKeysPage and, like it, without reading
 // osv_json.
 func (c *Client) QueryUpstreamBackfillKeysPage(ctx context.Context, after *CVSSBackfillKey, limit int) ([]CVSSBackfillKey, error) {
 	if limit <= 0 {
 		limit = 1000
 	}
-	const candidates = `NOT startsWith(vuln_id, 'CVE-')
+	const candidates = `advisory_source != 'private'
+			AND NOT startsWith(vuln_id, 'CVE-')
 			AND NOT arrayExists(a -> startsWith(a, 'CVE-'), aliases)`
 	var (
 		rows driver.Rows
