@@ -5,6 +5,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/config"
+	"github.com/seebom-labs/bomhort/backend/internal/license"
 )
 
 // fakeResolver resolves purls with a given prefix from a static map.
@@ -238,5 +241,34 @@ func TestDetectLicenseDiscrepancies_ExcludesPrivatePackages(t *testing.T) {
 	wantPURLs := []string{"", "", "pkg:npm/public-lib@2.0.0"}
 	if !reflect.DeepEqual(cd.checkedDiscs, wantPURLs) {
 		t.Errorf("CheckDiscrepanciesBatch received %v, want %v", cd.checkedDiscs, wantPURLs)
+	}
+}
+
+// TestReasonRankOfBuiltResolvers pins where every resolver of the production
+// chain stands when resolvers disagree on why a package stayed unresolved. A
+// new resolver must be placed here on purpose: one that aggregates or mirrors
+// other registries must not outrank the registries it copies.
+func TestReasonRankOfBuiltResolvers(t *testing.T) {
+	want := map[string]int{
+		"npm":                        reasonFromRegistry,
+		"nuget":                      reasonFromRegistry,
+		"depsdev":                    reasonFromMirror,
+		"packagist":                  reasonFromRegistry,
+		"pypi":                       reasonFromRegistry,
+		license.SourceClearlyDefined: reasonFromAggregator,
+	}
+	built := buildRegistryResolvers(&config.Config{}, nil)
+	if len(built) != len(want) {
+		t.Fatalf("chain has %d resolvers, this test ranks %d: rank the new one", len(built), len(want))
+	}
+	for _, rr := range built {
+		rank, ok := want[rr.name]
+		if !ok {
+			t.Errorf("resolver %q has no expected rank: rank it", rr.name)
+			continue
+		}
+		if got := rr.reasonRank(); got != rank {
+			t.Errorf("%s.reasonRank() = %d, want %d", rr.name, got, rank)
+		}
 	}
 }
