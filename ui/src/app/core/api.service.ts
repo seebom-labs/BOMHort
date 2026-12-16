@@ -46,6 +46,7 @@ import {
   SbomListOptions,
   ClusterSbomOptions,
   KEVStatusResponse,
+  OSVStatus,
 } from './api.models';
 
 /** Base URL of the REST API; the app uses the nginx proxy at `/api/v1`, embedded elements point it elsewhere. */
@@ -86,6 +87,11 @@ export class ApiService {
 
   getEpssStatus(): Observable<EPSSStatusResponse> {
     return this.http.get<EPSSStatusResponse>(`${this.baseUrl}/epss/status`);
+  }
+
+  /** Where vulnerability data comes from and, in local mode, how current it is (#547). */
+  getOSVStatus(): Observable<OSVStatus> {
+    return this.http.get<OSVStatus>(`${this.baseUrl}/osv/status`);
   }
 
   /**

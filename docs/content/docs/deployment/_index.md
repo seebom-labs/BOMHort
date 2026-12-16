@@ -1399,6 +1399,20 @@ The data lives in `epss_scores` (migration `044`), one row per CVE and day with 
 
 Every run records the outcome of its EPSS sync (`loaded`, `unchanged`, `failed` or `skipped`) in `epss_sync_status`, also migration `044`. A failed download only logs a warning in the refresher, so watch `GET /api/v1/epss/status` instead: its `state` is `sync_failed` until the next good run, and `missing` until the first day is stored.
 
+## 8c. Local OSV Scanning {#local-osv}
+
+By default the parsing workers and `cve-refresher` send every package URL and version to api.osv.dev. With `osv.mode: local` they evaluate against a snapshot of OSV's exports instead, which the refresher syncs and publishes to `osv.snapshot.s3Bucket`; every other pod pulls it from there, because the pods share no filesystem. There is no fallback to the API.
+
+```yaml
+osv:
+  mode: local
+  snapshot:
+    s3Bucket: bomhort-data        # one of s3.buckets; required in local mode
+    ecosystems: [Debian, Alpine]  # [] derives them from stored package URLs, [all] the global export
+```
+
+Whoever can write under `osv.snapshot.s3Prefix` controls the findings, so keep SBOM uploaders out of it with a separate bucket or a bucket policy. The license resolvers still contact their registries unless switched off. [Local OSV Scanning](/docs/local-osv/) covers the guarantees, the matching rules, sizing and the remaining outbound lookups.
+
 ## 9. Full Deployment Example
 
 ### S3-based (recommended)
