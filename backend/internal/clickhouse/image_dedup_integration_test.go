@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -209,33 +210,50 @@ func TestCloneImageSBOM_TwoWorkloadsSharingImage(t *testing.T) {
 	}
 }
 
-func TestCloneSBOMByContentHashWithoutImageDigest(t *testing.T) {
+func TestCloneSBOMByContentHashWithoutImageDigestSeeded(t *testing.T) {
 	c := testClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	hash := strings.Repeat("b", 64)
+	hash := strings.Repeat("c", 64)
+	otherHash := strings.Repeat("d", 64)
 	sourceID := uuid.New()
-	identity, err := json.Marshal([]string{hash, "", "target-cluster", "team", "worker", "ci", "", "", ""})
+	otherVersionID := uuid.New()
+	workerVEXTargetID := uuid.New()
+	vexID := uuid.New()
+	feedVEXID := uuid.New()
+	identity, err := json.Marshal([]string{hash, "", "target-cluster", "team", "worker", "ci", "Deployment", "worker-api", "uid-worker"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetID := uuid.NewSHA1(uuid.NameSpaceURL, identity)
-	for _, table := range []string{"sbom_packages", "vulnerabilities", "license_compliance", "document_store", "vex_statements", "sboms"} {
+	for _, table := range []string{"sbom_packages", "vulnerabilities", "license_compliance", "document_store", "vex_statements", "crypto_assets", "crypto_documents", "sboms"} {
 		table := table
 		t.Cleanup(func() {
-			if err := c.Conn.Exec(context.Background(), "ALTER TABLE "+table+" DELETE WHERE sbom_id IN (?, ?) SETTINGS mutations_sync = 1", sourceID, targetID); err != nil {
+			if err := c.Conn.Exec(context.Background(), "ALTER TABLE "+table+" DELETE WHERE sbom_id IN (?, ?, ?, ?) SETTINGS mutations_sync = 1", sourceID, targetID, otherVersionID, workerVEXTargetID); err != nil {
 				t.Errorf("cleanup %s: %v", table, err)
 			}
 		})
 	}
 
 	now := time.Now()
+	older := models.SBOM{
+		IngestedAt: now.Add(-time.Hour), SBOMID: otherVersionID, SourceFile: "host-scan-v1.json",
+		SPDXVersion: "SPDX-2.3", DocumentName: "host-test", SHA256Hash: otherHash,
+		CreationDate: now.Add(-time.Hour), CreatorTools: []string{}, Tags: []string{}, QualityFlags: []string{},
+		SourceRepo: "https://github.com/example/source-only", SourceRef: "v1.0.0",
+		Cluster: "other-cluster", Namespace: "team", Project: "legacy",
+	}
+	if err := c.InsertSBOM(ctx, &older); err != nil {
+		t.Fatal(err)
+	}
 	source := models.SBOM{
 		IngestedAt: now, SBOMID: sourceID, SourceFile: "host-scan.json",
 		SPDXVersion: "SPDX-2.3", DocumentName: "host-test", SHA256Hash: hash,
-		CreationDate: now, CreatorTools: []string{}, Tags: []string{}, QualityFlags: []string{},
+		CreationDate: now, CreatorTools: []string{}, Tags: []string{"source-only"}, QualityFlags: []string{},
+		Parent: "source-parent", SourceRepo: "https://github.com/example/source-only", SourceRef: "main",
 		Cluster: "source-cluster", Namespace: "team", Project: "web",
+		WorkloadKind: "Deployment", WorkloadName: "web-api", WorkloadUID: "uid-web",
 	}
 	if err := c.InsertSBOM(ctx, &source); err != nil {
 		t.Fatal(err)
@@ -250,45 +268,264 @@ func TestCloneSBOMByContentHashWithoutImageDigest(t *testing.T) {
 	if err := c.InsertSBOMPackages(ctx, &packages); err != nil {
 		t.Fatal(err)
 	}
+	cryptoAssets := []cbom.Asset{{
+		Ref: "rsa-1", Name: "RSA-2048",
+		Properties: cbom.CryptoProperties{AssetType: "algorithm"},
+	}}
+	if err := c.InsertVulnerabilities(ctx, []models.Vulnerability{
+		{
+			DiscoveredAt: now, SBOMID: otherVersionID, SourceFile: older.SourceFile,
+			PURL: "pkg:generic/root@1", VulnID: "CVE-2024-0001", Severity: "HIGH",
+			CWEIDs: []string{"CWE-79"}, Cluster: older.Cluster, Namespace: older.Namespace, Project: older.Project,
+		},
+		{
+			DiscoveredAt: now, SBOMID: sourceID, SourceFile: source.SourceFile,
+			PURL: "pkg:generic/root@1", VulnID: "CVE-2024-0001", Severity: "HIGH",
+			CWEIDs: []string{"CWE-79"}, Cluster: source.Cluster, Namespace: source.Namespace, Project: source.Project,
+		},
+	}); err != nil {
+		t.Fatalf("InsertVulnerabilities: %v", err)
+	}
+	if err := c.InsertCrypto(ctx, sourceID, now, source.Cluster, source.Namespace, source.Project, cryptoAssets, cbom.Evidence{}); err != nil {
+		t.Fatalf("InsertCrypto: %v", err)
+	}
+	if err := c.InsertVEXStatements(ctx, []models.VEXStatement{
+		{
+			VEXID:        vexID,
+			DocumentID:   "https://example.com/vex/uploaded",
+			SourceFile:   "uploaded.openvex.json",
+			SBOMID:       sourceID.String(),
+			ProductPURL:  models.VEXProductWide,
+			VulnID:       "CVE-2024-0001",
+			Status:       "not_affected",
+			VEXTimestamp: now,
+			IngestedAt:   now,
+			Cluster:      source.Cluster,
+			Namespace:    source.Namespace,
+			Project:      source.Project,
+		},
+		{
+			VEXID:        feedVEXID,
+			DocumentID:   "osv-feed",
+			SourceFile:   "osv-feed",
+			SBOMID:       sourceID.String(),
+			ProductPURL:  "pkg:generic/root@1",
+			VulnID:       "CVE-2024-0002",
+			Status:       "not_affected",
+			Role:         "advisory-feed",
+			VEXTimestamp: now,
+			IngestedAt:   now,
+			Cluster:      source.Cluster,
+			Namespace:    source.Namespace,
+			Project:      source.Project,
+		},
+	}); err != nil {
+		t.Fatalf("InsertVEXStatements: %v", err)
+	}
+	baseTime := now.Truncate(time.Millisecond)
+	doneEarlierID := uuid.New()
+	failedEarlierID := uuid.New()
+	earlierVEXID := uuid.New()
 	pendingID := uuid.New()
-	if err := c.EnqueueJobs(ctx, []models.IngestionJob{{
-		CreatedAt: now, JobID: pendingID, SourceFile: "pending.json", SHA256Hash: hash,
-		Cluster: "source-cluster", Namespace: "team", Project: "web",
-	}}); err != nil {
+	laterPendingID := uuid.New()
+	tieHash := strings.Repeat("e", 64)
+	smallTieID, largeTieID := uuid.New(), uuid.New()
+	if smallTieID.String() > largeTieID.String() {
+		smallTieID, largeTieID = largeTieID, smallTieID
+	}
+
+	doneEarlierJob := models.IngestionJob{
+		CreatedAt: baseTime.Add(-3 * time.Second), JobID: doneEarlierID, SourceFile: "done-earlier.json", SHA256Hash: hash,
+		JobType: models.JobTypeSBOM, Cluster: "other-cluster", Namespace: "team", Project: "done-earlier",
+	}
+	failedEarlierJob := models.IngestionJob{
+		CreatedAt: baseTime.Add(-2 * time.Second), JobID: failedEarlierID, SourceFile: "failed-earlier.json", SHA256Hash: hash,
+		JobType: models.JobTypeSBOM, Cluster: "other-cluster", Namespace: "team", Project: "failed-earlier",
+	}
+	earlierVEXJob := models.IngestionJob{
+		CreatedAt: baseTime.Add(-time.Second), JobID: earlierVEXID, SourceFile: "earlier.openvex.json", SHA256Hash: hash,
+		JobType: models.JobTypeVEX, Cluster: "other-cluster", Namespace: "team", Project: "vex-earlier",
+	}
+	earlierJob := models.IngestionJob{
+		CreatedAt: baseTime, JobID: pendingID, SourceFile: "pending.json", SHA256Hash: hash,
+		JobType: models.JobTypeSBOM, Cluster: "source-cluster", Namespace: "team", Project: "web",
+		WorkloadKind: "Deployment", WorkloadName: "web-api", WorkloadUID: "uid-web",
+	}
+	laterJob := models.IngestionJob{
+		CreatedAt: baseTime.Add(time.Second), JobID: laterPendingID, SourceFile: "later.json", SHA256Hash: hash,
+		JobType: models.JobTypeSBOM, Cluster: "target-cluster", Namespace: "team", Project: "worker",
+	}
+	smallTieJob := models.IngestionJob{
+		CreatedAt: baseTime, JobID: smallTieID, SourceFile: "tie-small.json", SHA256Hash: tieHash,
+		JobType: models.JobTypeSBOM, Cluster: "target-cluster", Namespace: "team", Project: "tie-small",
+	}
+	largeTieJob := models.IngestionJob{
+		CreatedAt: baseTime, JobID: largeTieID, SourceFile: "tie-large.json", SHA256Hash: tieHash,
+		JobType: models.JobTypeSBOM, Cluster: "target-cluster", Namespace: "team", Project: "tie-large",
+	}
+	allJobIDs := []uuid.UUID{doneEarlierID, failedEarlierID, earlierVEXID, pendingID, laterPendingID, smallTieID, largeTieID}
+	if err := c.EnqueueJobs(ctx, []models.IngestionJob{
+		doneEarlierJob, failedEarlierJob, earlierVEXJob, earlierJob, laterJob, smallTieJob, largeTieJob,
+	}); err != nil {
 		t.Fatalf("EnqueueJobs: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := c.Conn.Exec(context.Background(), "ALTER TABLE ingestion_queue DELETE WHERE job_id = ? SETTINGS mutations_sync = 1", pendingID); err != nil {
-			t.Errorf("cleanup pending job: %v", err)
+		if err := c.Conn.Exec(context.Background(), "ALTER TABLE ingestion_queue DELETE WHERE job_id IN (?) SETTINGS mutations_sync = 1", allJobIDs); err != nil {
+			t.Errorf("cleanup pending jobs: %v", err)
 		}
 	})
+	doneEarlierJob.Version = doneEarlierJob.CreatedAt
+	if err := c.CompleteJob(ctx, doneEarlierJob); err != nil {
+		t.Fatalf("CompleteJob(doneEarlier): %v", err)
+	}
+	failedEarlierJob.Version = failedEarlierJob.CreatedAt
+	if err := c.FailJob(ctx, failedEarlierJob, "synthetic prior failure"); err != nil {
+		t.Fatalf("FailJob(failedEarlier): %v", err)
+	}
 
-	owner, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "")
+	owner, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "", "Deployment", "web-api", "uid-web")
 	if err != nil || owner == nil || owner.SBOMID != sourceID {
 		t.Fatalf("FindSBOMByHashOwner = %+v, err %v; want source %s", owner, err, sourceID)
 	}
-	wrongOrigin, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "ci")
+	wrongOrigin, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "ci", "Deployment", "web-api", "uid-web")
 	if err != nil || wrongOrigin != nil {
 		t.Fatalf("FindSBOMByHashOwner with other origin = %+v, err %v; want nil", wrongOrigin, err)
 	}
-	pending, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "")
+	wrongWorkload, err := c.FindSBOMByHashOwner(ctx, hash, "source-cluster", "team", "web", "", "Deployment", "other-api", "uid-other")
+	if err != nil || wrongWorkload != nil {
+		t.Fatalf("FindSBOMByHashOwner with other workload = %+v, err %v; want nil", wrongWorkload, err)
+	}
+	pending, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "", "Deployment", "web-api", "uid-web")
 	if err != nil || pending == nil || pending.JobID != pendingID {
 		t.Fatalf("FindPendingSBOMJob = %+v, err %v; want job %s", pending, err, pendingID)
 	}
-	pendingOtherOrigin, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "ci")
+	pendingOtherOrigin, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "ci", "Deployment", "web-api", "uid-web")
 	if err != nil || pendingOtherOrigin != nil {
 		t.Fatalf("FindPendingSBOMJob with other origin = %+v, err %v; want nil", pendingOtherOrigin, err)
 	}
+	pendingOtherWorkload, err := c.FindPendingSBOMJob(ctx, hash, "source-cluster", "team", "web", "", "CronJob", "other", "uid-other")
+	if err != nil || pendingOtherWorkload != nil {
+		t.Fatalf("FindPendingSBOMJob with other workload = %+v, err %v; want nil", pendingOtherWorkload, err)
+	}
+	foundEarlier, err := c.FindEarlierActiveSBOMJob(ctx, hash, laterJob)
+	if err != nil || foundEarlier == nil || foundEarlier.JobID != pendingID {
+		t.Fatalf("FindEarlierActiveSBOMJob(later) = %+v, err %v; want %s", foundEarlier, err, pendingID)
+	}
+	foundBeforeFirst, err := c.FindEarlierActiveSBOMJob(ctx, hash, earlierJob)
+	if err != nil || foundBeforeFirst != nil {
+		t.Fatalf("FindEarlierActiveSBOMJob(earlier with done/failed/vex before it) = %+v, err %v; want nil", foundBeforeFirst, err)
+	}
+	foundSmallTie, err := c.FindEarlierActiveSBOMJob(ctx, tieHash, largeTieJob)
+	if err != nil || foundSmallTie == nil || foundSmallTie.JobID != smallTieID {
+		t.Fatalf("FindEarlierActiveSBOMJob(same-ms larger job_id) = %+v, err %v; want %s", foundSmallTie, err, smallTieID)
+	}
+	foundBeforeSmallTie, err := c.FindEarlierActiveSBOMJob(ctx, tieHash, smallTieJob)
+	if err != nil || foundBeforeSmallTie != nil {
+		t.Fatalf("FindEarlierActiveSBOMJob(same-ms smaller job_id) = %+v, err %v; want nil", foundBeforeSmallTie, err)
+	}
 
-	clonedID, err := c.CloneImageSBOM(ctx, *owner, "", "", "", "", "target-cluster", "team", "worker", "", "ci", "", []string{"fleet"}, "", "", "")
+	clonedID, err := c.CloneImageSBOM(ctx, *owner, "", "", "", "", "target-cluster", "team", "worker", "", "ci", "", []string{"fleet"}, "Deployment", "worker-api", "uid-worker")
 	if err != nil {
 		t.Fatalf("CloneImageSBOM: %v", err)
 	}
 	if clonedID != targetID.String() {
 		t.Fatalf("clone ID = %s, want deterministic %s", clonedID, targetID)
 	}
-	clonedOwner, err := c.FindSBOMByHashOwner(ctx, hash, "target-cluster", "team", "worker", "ci")
+	clonedOwner, err := c.FindSBOMByHashOwner(ctx, hash, "target-cluster", "team", "worker", "ci", "Deployment", "worker-api", "uid-worker")
 	if err != nil || clonedOwner == nil || clonedOwner.SBOMID != targetID {
 		t.Fatalf("cloned owner = %+v, err %v; want target %s", clonedOwner, err, targetID)
+	}
+
+	// CloneImageSBOM skips re-scanning so it copies both uploaded and feed VEX.
+	clonedVEX, err := c.QuerySBOMVEXStatements(ctx, targetID.String())
+	if err != nil {
+		t.Fatalf("QuerySBOMVEXStatements cloned: %v", err)
+	}
+	if len(clonedVEX) != 2 {
+		t.Fatalf("CloneImageSBOM VEX count = %d (%+v), want 2", len(clonedVEX), clonedVEX)
+	}
+
+	// Worker fallback clones only non-feed uploaded statements since the worker
+	// generates fresh advisory-feed statements itself.
+	if err := c.CloneUploadedScopedVEX(ctx, sourceID, workerVEXTargetID, "target-cluster", "team", "worker"); err != nil {
+		t.Fatalf("CloneUploadedScopedVEX: %v", err)
+	}
+	workerVEX, err := c.QuerySBOMVEXStatements(ctx, workerVEXTargetID.String())
+	if err != nil {
+		t.Fatalf("QuerySBOMVEXStatements worker VEX: %v", err)
+	}
+	if len(workerVEX) != 1 || workerVEX[0].VulnID != "CVE-2024-0001" {
+		t.Fatalf("worker cloned VEX statements = %+v, want only non-feed CVE-2024-0001", workerVEX)
+	}
+
+	// Clone must not inherit first owner's source_repo, source_ref, parent, or tags.
+	var gotSourceRepo, gotSourceRef, gotParent string
+	var gotTags []string
+	if err := c.Conn.QueryRow(ctx, `
+		SELECT source_repo, source_ref, parent, tags
+		FROM sboms FINAL WHERE sbom_id = ?`, targetID).Scan(&gotSourceRepo, &gotSourceRef, &gotParent, &gotTags); err != nil {
+		t.Fatalf("query cloned sbom attribution: %v", err)
+	}
+	if gotSourceRepo != "" || gotSourceRef != "" || gotParent != "" || len(gotTags) != 1 || gotTags[0] != "fleet" {
+		t.Fatalf("cloned attribution leaked source fields: repo=%q ref=%q parent=%q tags=%v", gotSourceRepo, gotSourceRef, gotParent, gotTags)
+	}
+
+	// Clone must carry its own crypto_documents and crypto_assets under target ownership.
+	cryptoDoc, err := c.QueryCryptoDocument(ctx, targetID.String(), 1, 10)
+	if err != nil {
+		t.Fatalf("QueryCryptoDocument cloned: %v", err)
+	}
+	if !cryptoDoc.Inspected || len(cryptoDoc.Data) != 1 || cryptoDoc.Data[0].Name != "RSA-2048" {
+		t.Fatalf("cloned crypto document = %+v, want RSA-2048", cryptoDoc)
+	}
+	var cryptoCluster, cryptoProject string
+	if err := c.Conn.QueryRow(ctx, "SELECT cluster, project FROM crypto_assets FINAL WHERE sbom_id = ?", targetID).Scan(&cryptoCluster, &cryptoProject); err != nil {
+		t.Fatalf("query cloned crypto ownership: %v", err)
+	}
+	if cryptoCluster != "target-cluster" || cryptoProject != "worker" {
+		t.Fatalf("cloned crypto ownership = %q/%q, want target-cluster/worker", cryptoCluster, cryptoProject)
+	}
+
+	// Product-ref VEX resolution must return only copies sharing the resolved
+	// SBOM's content hash, leaving older versions of the same repo/name untouched.
+	for _, ref := range []string{"host-test", "https://github.com/example/source-only"} {
+		targets, err := c.ResolveSBOMsByProductRef(ctx, ref)
+		if err != nil {
+			t.Fatalf("ResolveSBOMsByProductRef(%q): %v", ref, err)
+		}
+		seenTargets := map[string]SBOMScopeTarget{}
+		for _, tgt := range targets {
+			seenTargets[tgt.SBOMID] = tgt
+		}
+		if len(seenTargets) != 2 {
+			t.Fatalf("ResolveSBOMsByProductRef(%q) returned %d targets (%+v), want 2", ref, len(seenTargets), targets)
+		}
+		if _, leakedOlder := seenTargets[otherVersionID.String()]; leakedOlder {
+			t.Fatalf("ResolveSBOMsByProductRef(%q) leaked older version %s", ref, otherVersionID)
+		}
+		if seenTargets[sourceID.String()].Project != "web" || seenTargets[targetID.String()].Project != "worker" {
+			t.Fatalf("unexpected resolved ownership targets for %q: %+v", ref, seenTargets)
+		}
+	}
+
+	// ApplyVEXReachabilityBatch must update every scoped copy in one mutation while leaving older versions untouched.
+	if err := c.ApplyVEXReachabilityBatch(ctx, []string{sourceID.String(), targetID.String()}, "CVE-2024-0001", "pkg:generic/root@1", models.ReachabilityNotReachable, "OpenVEX", "https://example.com/vex/uploaded", now); err != nil {
+		t.Fatalf("ApplyVEXReachabilityBatch: %v", err)
+	}
+	for _, tc := range []struct {
+		id   uuid.UUID
+		want string
+	}{
+		{sourceID, models.ReachabilityNotReachable},
+		{targetID, models.ReachabilityNotReachable},
+		{otherVersionID, models.ReachabilityUnknown},
+	} {
+		var got string
+		if err := c.Conn.QueryRow(ctx, "SELECT reachability FROM vulnerabilities FINAL WHERE sbom_id = ? AND vuln_id = 'CVE-2024-0001'", tc.id).Scan(&got); err != nil {
+			t.Fatalf("query reachability for %s: %v", tc.id, err)
+		}
+		if got != tc.want {
+			t.Fatalf("sbom %s reachability = %q, want %q", tc.id, got, tc.want)
+		}
 	}
 }

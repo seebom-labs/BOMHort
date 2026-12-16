@@ -107,18 +107,26 @@ func latestJobs(where string) string {
 		        argMax(image_digest, created_at)  AS image_digest,
 		        argMax(retry_after, created_at)   AS retry_after,
 		        argMax(uploaded_by, created_at)   AS uploaded_by
-		    FROM ingestion_queue ` + where + `
+		    FROM ingestion_queue AS q ` + where + `
 		    GROUP BY job_id`
 }
 
 // selectJobs returns the jobs whose latest state matches where, oldest first.
 func (c *Client) selectJobs(ctx context.Context, where string, limit int, args ...any) ([]models.IngestionJob, error) {
+	return c.selectJobsWhere(ctx, "", nil, where, limit, args...)
+}
+
+// selectJobsWhere narrows the rows folded by latestJobs before grouping and
+// filters the resulting latest job rows with where, oldest first.
+func (c *Client) selectJobsWhere(ctx context.Context, innerWhere string, innerArgs []any, where string, limit int, args ...any) ([]models.IngestionJob, error) {
+	queryArgs := append(append([]any{}, innerArgs...), args...)
+	queryArgs = append(queryArgs, limit)
 	rows, err := c.Conn.Query(ctx, `
 		SELECT job_id, source_file, sha256_hash, min_created, version, job_type, cluster, namespace, project, workload_kind, workload_name, workload_uid, source_repo, source_ref, target_sbom_id, tags, parent, origin, image_ref, image_digest, uploaded_by
-		FROM (`+latestJobs("")+`) sub
+		FROM (`+latestJobs(innerWhere)+`) sub
 		WHERE `+where+`
 		ORDER BY min_created ASC
-		LIMIT ?`, append(args, limit)...)
+		LIMIT ?`, queryArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query jobs: %w", err)
 	}

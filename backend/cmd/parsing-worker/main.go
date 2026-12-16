@@ -15,7 +15,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
+	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/claimlock"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/config"
@@ -479,11 +481,10 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 	// was silently left empty on every VEX row before #138/#57.
 	ownershipOf(job).applyVEXStatements(result.Statements)
 
-	// Scope each statement to the SBOM whose product it describes (#350):
-	// explicit ?sbom_id= mapping first, then product-@id resolution, global
-	// fallback with a warning. A statement scoped to the wrong product would
-	// suppress real findings in unrelated projects.
-	scopeVEXStatements(ctx, chClient, job, result.Statements)
+	// Scope each statement to every matching SBOM copy whose product it
+	// describes (#350, #637): explicit ?sbom_id= mapping first, then
+	// product-@id resolution across all copies, global fallback with a warning.
+	result.Statements = scopeVEXStatements(ctx, chClient, job, result.Statements)
 
 	// Replace before insert: vex_ids are deterministic, but product_purl is
 	// part of the ORDER BY key and changes when a product-wide statement
@@ -498,18 +499,62 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 		if err := chClient.InsertVEXStatements(ctx, result.Statements); err != nil {
 			return err
 		}
-		for _, stmt := range result.Statements {
-			if stmt.SBOMID != "" {
-				if status, ok := evidence.IsReachabilityVEX(stmt); ok {
-					if err := chClient.ApplyVEXReachability(ctx, stmt.SBOMID, stmt.VulnID, stmt.ProductPURL, status, stmt.Tooling, stmt.DocumentID, stmt.VEXTimestamp); err != nil {
-						log.Printf("  WARNING: failed to apply VEX reachability evidence for sbom %s: %v", stmt.SBOMID, err)
-					}
-				}
-			}
-		}
+		applyVEXReachabilityStatements(ctx, chClient, result.Statements)
 	}
 
 	return nil
+}
+
+type vexReachabilityBatchApplier interface {
+	ApplyVEXReachabilityBatch(ctx context.Context, sbomIDs []string, vulnID, purl, reachability, tooling, ref string, at time.Time) error
+}
+
+func applyVEXReachabilityStatements(ctx context.Context, applier vexReachabilityBatchApplier, stmts []models.VEXStatement) {
+	type reachabilityKey struct {
+		vulnID    string
+		purl      string
+		status    string
+		tooling   string
+		docID     string
+		hasTime   bool
+		timestamp int64
+	}
+	var order []reachabilityKey
+	grouped := make(map[reachabilityKey][]string)
+	times := make(map[reachabilityKey]time.Time)
+
+	for _, stmt := range stmts {
+		if stmt.SBOMID == "" {
+			continue
+		}
+		status, ok := evidence.IsReachabilityVEX(stmt)
+		if !ok {
+			continue
+		}
+		key := reachabilityKey{
+			vulnID:  stmt.VulnID,
+			purl:    stmt.ProductPURL,
+			status:  status,
+			tooling: stmt.Tooling,
+			docID:   stmt.DocumentID,
+		}
+		if !stmt.VEXTimestamp.IsZero() {
+			key.hasTime = true
+			key.timestamp = stmt.VEXTimestamp.UnixNano()
+		}
+		if _, exists := grouped[key]; !exists {
+			order = append(order, key)
+			times[key] = stmt.VEXTimestamp
+		}
+		grouped[key] = append(grouped[key], stmt.SBOMID)
+	}
+
+	for _, key := range order {
+		ids := grouped[key]
+		if err := applier.ApplyVEXReachabilityBatch(ctx, ids, key.vulnID, key.purl, key.status, key.tooling, key.docID, times[key]); err != nil {
+			log.Printf("  WARNING: failed to apply VEX reachability evidence for %d sbom(s): %v", len(ids), err)
+		}
+	}
 }
 
 // excludeIndices returns copies of the parallel names/licenses slices without the
@@ -539,6 +584,16 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 }
 
 func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
+	return processSBOMJobWithStore(ctx, cfg, chClient, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, m, job)
+}
+
+func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbomJobStore, rawClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
+	// Fast-path deferral check: if the queue already carries the content hash
+	// and an earlier active SBOM job owns establishing the base row, defer before
+	// reading and re-parsing the document on every retry.
+	if err := deferIfWaitingForEarlierBase(ctx, store, job); err != nil {
+		return err
+	}
 
 	// 1. Read the whole document once. The bytes are needed twice — for the
 	// parser and for the Tier-2 original capture (#256) — and sbom.Parse reads
@@ -572,19 +627,26 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 		len(result.Packages.PackageNames),
 		len(result.Packages.RelSourceIndices))
 
-	// 1b. Skip if this SBOM was already fully ingested (idempotency guard).
-	if exists, _ := chClient.SBOMExists(ctx, result.SBOM.SBOMID); exists {
+	own := resolveSBOMOwnership(job, raw)
+
+	// 1b. Skip if this ownership already ingested the same SBOM content hash.
+	// If another ownership holds the base hash UUID (e.g. concurrent gateways
+	// without a shared cluster lock), derive this owner's deterministic clone ID
+	// instead of silently dropping the second upload.
+	skip, cloneVEXFrom, err := prepareSBOMTarget(ctx, store, job, own, result)
+	if err != nil {
+		return err
+	}
+	if skip {
 		log.Printf("  Skipping %s (already ingested, sbom_id=%s)", sanitize.LogParamLimit(job.SourceFile, 0), result.SBOM.SBOMID)
 		return nil
 	}
 
-	own := resolveSBOMOwnership(job, raw)
-
 	// 1c. Tier-2 fidelity capture (#256): persist the original bytes BEFORE any
 	// ClickHouse row is written. If the blob store is unavailable the job fails
 	// here; once the watcher re-enqueues the file the retry starts clean.
-	if originals != nil {
-		if err := captureOriginal(ctx, chClient, originals, job, own, raw, &result.SBOM); err != nil {
+	if originals != nil && rawClient != nil {
+		if err := captureOriginal(ctx, rawClient, originals, job, own, raw, &result.SBOM); err != nil {
 			return err
 		}
 	}
@@ -632,15 +694,17 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	if archived > 0 {
 		log.Printf("  ⚠️  Found %d packages using ARCHIVED GitHub repos", archived)
 	}
-	if ghResolver != nil {
+	if ghResolver != nil && rawClient != nil {
 		if entries := ghResolver.CacheEntries(); len(entries) > 0 {
-			_ = chClient.InsertGitHubLicenseCache(ctx, entries)
+			_ = rawClient.InsertGitHubLicenseCache(ctx, entries)
 		}
 		if metaEntries := ghResolver.MetadataCacheEntries(); len(metaEntries) > 0 {
-			_ = chClient.InsertGitHubRepoMetadata(ctx, metaEntries)
+			_ = rawClient.InsertGitHubRepoMetadata(ctx, metaEntries)
 		}
 	}
-	persistRegistryCaches(ctx, chClient, registryResolvers)
+	if rawClient != nil && len(registryResolvers) > 0 {
+		persistRegistryCaches(ctx, rawClient, registryResolvers)
+	}
 
 	// 3. Every row written from here on carries the job's ownership
 	// dimensions (#131 cluster, #138 namespace, #57 project). The sboms row
@@ -657,11 +721,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// 4. Insert package arrays (with resolved licenses).
 	own.applyPackages(&result.Packages)
 	result.Packages.ImageDigest = result.SBOM.ImageDigest
-	if err := chClient.InsertSBOMPackages(ctx, &result.Packages); err != nil {
+	if err := store.InsertSBOMPackages(ctx, &result.Packages); err != nil {
 		return err
 	}
 	if result.CryptoInspected {
-		if err := chClient.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets, result.CryptoEvidence); err != nil {
+		if err := store.InsertCrypto(ctx, result.SBOM.SBOMID, result.SBOM.IngestedAt, result.SBOM.Cluster, result.SBOM.Namespace, result.SBOM.Project, result.CryptoAssets, result.CryptoEvidence); err != nil {
 			return err
 		}
 	}
@@ -675,9 +739,9 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	}
 
 	var matcher *advisory.Matcher
-	if !cfg.SkipOSV {
-		matcher = advisory.NewMatcher(cfg.AdvisorySources, chClient)
-	} else {
+	if !cfg.SkipOSV && rawClient != nil {
+		matcher = advisory.NewMatcher(cfg.AdvisorySources, rawClient)
+	} else if cfg.SkipOSV {
 		log.Printf("  SKIP_OSV=true, skipping OSV scan for %s (%d PURLs)", sanitize.LogParamLimit(job.SourceFile, 0), len(result.Packages.PackagePURLs))
 	}
 	findings, err := evaluateWorkerVulnerabilities(ctx, cfg.SkipOSV, osvClient, matcher, privateVulns, purls)
@@ -705,13 +769,13 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	}
 	if len(vulns) > 0 {
 		log.Printf("  Found %d vulnerabilities in %s", len(vulns), sanitize.LogParamLimit(job.SourceFile, 0))
-		if err := chClient.InsertVulnerabilities(ctx, vulns); err != nil {
+		if err := store.InsertVulnerabilities(ctx, vulns); err != nil {
 			return err
 		}
 	}
 	if len(feedVEX) > 0 {
 		log.Printf("  %d findings marked not_affected by an advisory feed", len(feedVEX))
-		if err := chClient.InsertVEXStatements(ctx, feedVEX); err != nil {
+		if err := store.InsertVEXStatements(ctx, feedVEX); err != nil {
 			return err
 		}
 	}
@@ -723,7 +787,11 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	licNames, licLicenses := excludeIndices(result.Packages.PackageNames, result.Packages.PackageLicenses, licenseCheckSkips(result.Packages.RootIndices, result.Packages.PackagePURLs))
 	// Read the rules here, not at job start: a long job must not store
 	// results against rules that a recheck has already moved past.
-	licResults := license.CheckWithExceptions(licNames, licLicenses, exceptions(), result.SBOM.DocumentName)
+	var excIdx *license.ExceptionIndex
+	if exceptions != nil {
+		excIdx = exceptions()
+	}
+	licResults := license.CheckWithExceptions(licNames, licLicenses, excIdx, result.SBOM.DocumentName)
 	if len(licResults) > 0 {
 		licModels := make([]models.LicenseCompliance, len(licResults))
 		for i, lr := range licResults {
@@ -748,13 +816,17 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 			}
 			own.applyLicenseCompliance(&licModels[i])
 		}
-		if err := chClient.InsertLicenseCompliance(ctx, licModels); err != nil {
+		if err := store.InsertLicenseCompliance(ctx, licModels); err != nil {
 			return err
 		}
 	}
 
+	if err := cloneScopedVEXIfNeeded(ctx, store, cloneVEXFrom, result.SBOM.SBOMID, own); err != nil {
+		return err
+	}
+
 	// 6b. Commit marker: the SBOM becomes visible.
-	if err := chClient.InsertSBOM(ctx, &result.SBOM); err != nil {
+	if err := store.InsertSBOM(ctx, &result.SBOM); err != nil {
 		return err
 	}
 
@@ -763,9 +835,131 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 	// suppressing nothing since. Now that a new resolution target exists,
 	// retry them. Best effort by design - the SBOM is fully ingested at
 	// this point and VEX bookkeeping must not fail the job.
-	rescueUnscopedVEX(ctx, chClient, job.SourceFile)
+	rescueUnscopedVEX(ctx, store, job.SourceFile)
 
 	return nil
+}
+
+type sbomJobStore interface {
+	sbomDedupStore
+	vexStatementCopier
+	vexRescuer
+	InsertSBOMPackages(ctx context.Context, p *models.SBOMPackages) error
+	InsertCrypto(ctx context.Context, sbomID uuid.UUID, ingestedAt time.Time, cluster, namespace, project string, assets []cbom.Asset, ev ...cbom.Evidence) error
+	InsertVulnerabilities(ctx context.Context, vulns []models.Vulnerability) error
+	InsertLicenseCompliance(ctx context.Context, records []models.LicenseCompliance) error
+	InsertSBOM(ctx context.Context, s *models.SBOM) error
+}
+
+type sbomDedupStore interface {
+	FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*clickhouse.ImageSBOMRef, error)
+	SBOMExists(ctx context.Context, sbomID interface{}) (bool, error)
+	FindEarlierActiveSBOMJob(ctx context.Context, hash string, job models.IngestionJob) (*models.IngestionJob, error)
+}
+
+type vexStatementCopier interface {
+	CloneUploadedScopedVEX(ctx context.Context, sourceID, targetID uuid.UUID, cluster, namespace, project string) error
+}
+
+func cloneScopedVEXIfNeeded(ctx context.Context, copier vexStatementCopier, sourceID, targetID uuid.UUID, own ownership) error {
+	if sourceID == uuid.Nil {
+		return nil
+	}
+	return copier.CloneUploadedScopedVEX(ctx, sourceID, targetID, own.cluster, own.namespace, own.project)
+}
+
+func deferIfWaitingForEarlierBase(ctx context.Context, store sbomDedupStore, job models.IngestionJob) error {
+	if job.SHA256Hash == "" {
+		return nil
+	}
+	baseID := uuid.NewSHA1(uuid.NameSpaceDNS, []byte(job.SHA256Hash))
+	baseExists, err := store.SBOMExists(ctx, baseID)
+	if err != nil {
+		return err
+	}
+	if baseExists {
+		return nil
+	}
+	return deferIfEarlierActiveSBOM(ctx, store, job.SHA256Hash, job)
+}
+
+func deferIfEarlierActiveSBOM(ctx context.Context, store sbomDedupStore, queueHash string, job models.IngestionJob) error {
+	if queueHash == "" {
+		return nil
+	}
+	earlier, err := store.FindEarlierActiveSBOMJob(ctx, queueHash, job)
+	if err != nil {
+		return err
+	}
+	if earlier != nil {
+		return &deferError{
+			until: time.Now().Add(5 * time.Second),
+			cause: fmt.Errorf("waiting for earlier job %s with matching content hash", earlier.JobID),
+		}
+	}
+	return nil
+}
+
+func prepareSBOMTarget(ctx context.Context, store sbomDedupStore, job models.IngestionJob, own ownership, result *sbom.ParseResult) (bool, uuid.UUID, error) {
+	contentHash := result.SBOM.SHA256Hash
+	if contentHash == "" {
+		contentHash = job.SHA256Hash
+	}
+	if contentHash != "" {
+		existingOwner, err := store.FindSBOMByHashOwner(ctx, contentHash, own.cluster, own.namespace, own.project, own.origin, own.workloadKind, own.workloadName, own.workloadUID)
+		if err != nil {
+			return false, uuid.Nil, err
+		}
+		if existingOwner != nil {
+			result.SBOM.SBOMID = existingOwner.SBOMID
+			return true, uuid.Nil, nil
+		}
+	}
+
+	baseID := result.SBOM.SBOMID
+	baseExists, err := store.SBOMExists(ctx, baseID)
+	if err != nil {
+		return false, uuid.Nil, err
+	}
+	if !baseExists {
+		queueHash := job.SHA256Hash
+		if queueHash == "" {
+			queueHash = contentHash
+		}
+		if err := deferIfEarlierActiveSBOM(ctx, store, queueHash, job); err != nil {
+			return false, uuid.Nil, err
+		}
+		return false, uuid.Nil, nil
+	}
+
+	contentKey := job.ImageDigest
+	if contentKey == "" {
+		contentKey = contentHash
+	}
+	if contentKey == "" {
+		contentKey = baseID.String()
+	}
+	targetID, err := clickhouse.DeterministicCloneID(contentKey, job.ImageRef, own.cluster, own.namespace, own.project, own.origin, own.workloadKind, own.workloadName, own.workloadUID)
+	if err != nil {
+		return false, uuid.Nil, err
+	}
+	targetExists, err := store.SBOMExists(ctx, targetID)
+	if err != nil {
+		return false, uuid.Nil, err
+	}
+	if targetExists {
+		result.SBOM.SBOMID = targetID
+		return true, uuid.Nil, nil
+	}
+	result.SBOM.SBOMID = targetID
+	result.Packages.SBOMID = targetID
+	return false, baseID, nil
+}
+
+// resolveSBOMOwnership derives SBOM ownership dimensions from the job and
+// producer identifiers embedded in the document.
+func resolveSBOMOwnership(job models.IngestionJob, raw []byte) ownership {
+	return ownershipOf(job).withProducerIdentifiers(provenance.Extract(raw))
 }
 
 // captureOriginal stores the raw document bytes in the blob store and records
@@ -775,10 +969,6 @@ func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhous
 //
 // Blobs are gzip-compressed by the store; sha256/size describe the original
 // bytes, StoredSizeBytes what the object occupies on disk.
-func resolveSBOMOwnership(job models.IngestionJob, raw []byte) ownership {
-	return ownershipOf(job).withProducerIdentifiers(provenance.Extract(raw))
-}
-
 func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store docstore.Store, job models.IngestionJob, own ownership, raw []byte, meta *models.SBOM) error {
 	// Remember a previous capture (re-ingest of the same sbom_id) so its blob
 	// can be removed once the new one is safely written and recorded — the
