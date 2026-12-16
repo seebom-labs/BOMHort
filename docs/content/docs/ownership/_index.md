@@ -298,7 +298,25 @@ document metadata would be impossible to debug (conflicts between explicit
 values and document-extracted identifiers are logged as warnings). The
 allowlisted document identifiers are retained in `sboms.producer_identifiers`,
 including values that lost a conflict, so operators can inspect the producer's
-original claims in ClickHouse.
+claims in ClickHouse. Values over 200 bytes or containing control characters
+are discarded with a warning; the stored values are not proof of ownership.
+
+The allowlist is `k8s_cluster`, `k8s_namespace`, `k8s_workload_kind`,
+`k8s_workload_name`, `k8s_workload_uid`, and `image`. The extractor reads:
+
+* CycloneDX `metadata.properties`: named properties and `waybill:identifiers`
+  containing an array of `{ "scheme": "...", "value": "..." }` objects.
+* SPDX 2.3 document `annotations[].comment`: `key=value` or a
+  `waybill-annotation/v1` envelope with `field: "waybill:identifiers"`.
+* SPDX 3 `SpdxDocument.externalIdentifier[]`: `externalIdentifierType: "other"`,
+  the value in `identifier`, and the key in `comment` as `original-scheme: key`.
+* In-toto envelopes: the same fields inside `predicate`.
+
+With `DEDUP_BY_IMAGE_DIGEST=true`, a reused image row retains the identifiers
+from the **source document**, as it also points to that document. The newly
+uploaded document is neither parsed nor stored; its identifiers are not
+available. Consequently, differences between the cloned row's ownership and
+the source identifiers do not necessarily indicate a conflict in the new upload.
 
 A scanner running inside each cluster uses mechanism 1: it knows the namespace
 and workload of every image it finds. What it should send is specified in

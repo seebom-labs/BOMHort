@@ -85,7 +85,15 @@ func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
 	if len(ids) == 0 {
 		return o
 	}
-	o.producerIdentifiers = ids
+	o.producerIdentifiers = make(map[string]string, len(ids))
+	for key, value := range ids {
+		if !validProducerIdentifier(value) {
+			log.Printf("  WARNING: ignoring invalid provenance identifier %q", sanitize.LogParamLimit(key, 200))
+			continue
+		}
+		o.producerIdentifiers[key] = value
+	}
+	ids = o.producerIdentifiers
 	o.cluster = mergeOwnershipDim("k8s_cluster", "cluster", o.cluster, ids["k8s_cluster"])
 	o.namespace = mergeOwnershipDim("k8s_namespace", "namespace", o.namespace, ids["k8s_namespace"])
 	if kind := recognizedWorkloadKinds[strings.ToLower(strings.TrimSpace(ids["k8s_workload_kind"]))]; kind != "" {
@@ -102,15 +110,9 @@ func (o ownership) withProducerIdentifiers(ids map[string]string) ownership {
 }
 
 func mergeOwnershipDim(srcKey, dimName, explicit, extracted string) string {
-	if extracted == "" {
-		return explicit
-	}
 	// Reject values with control characters or exceeding 200 bytes so
 	// document-derived dimensions match api-gateway detail/filter limits.
-	if len(extracted) > 200 {
-		return explicit
-	}
-	if clean := sanitize.LogParamLimit(extracted, 200); clean == "" || clean != extracted {
+	if !validProducerIdentifier(extracted) {
 		return explicit
 	}
 	if explicit == "" {
@@ -121,6 +123,10 @@ func mergeOwnershipDim(srcKey, dimName, explicit, extracted string) string {
 			srcKey, sanitize.LogParamLimit(extracted, 0), dimName, sanitize.LogParamLimit(explicit, 0))
 	}
 	return explicit
+}
+
+func validProducerIdentifier(value string) bool {
+	return value != "" && len(value) <= 200 && sanitize.LogParamLimit(value, 200) == value
 }
 
 func (o ownership) applySBOM(m *models.SBOM) {

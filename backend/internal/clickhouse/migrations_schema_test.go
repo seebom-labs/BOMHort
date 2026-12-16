@@ -200,14 +200,23 @@ func TestMigrationsParseIntoASchema(t *testing.T) {
 	}
 }
 
-func TestProducerIdentifiersMigrationCanBeReapplied(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(migrationsDir(t), "045_add_producer_identifiers.up.sql"))
+func TestAddColumnMigrationsCanBeReapplied(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(migrationsDir(t), "*.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sql := stripSQLComments(string(raw))
-	if !regexp.MustCompile(`(?i)\bADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+producer_identifiers\b`).MatchString(sql) {
-		t.Fatal("producer_identifiers migration must be safe to run more than once")
+	addColumn := regexp.MustCompile(`(?i)\bADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?` + "`?([a-z_0-9]+)`?")
+	guarded := regexp.MustCompile(`(?i)\bADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\b`)
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range addColumn.FindAllString(stripSQLComments(string(raw)), -1) {
+			if !guarded.MatchString(match) {
+				t.Errorf("%s: %s is not safe to reapply", filepath.Base(file), match)
+			}
+		}
 	}
 }
 

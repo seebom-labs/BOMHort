@@ -286,10 +286,11 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 	// invalid workload_uid is rejected.
 	badOwn := ownershipOf(models.IngestionJob{}).withProducerIdentifiers(map[string]string{
 		"k8s_cluster":       strings.Repeat("é", 101), // 101 runes, 202 bytes
-		"k8s_namespace":     "bad\nnamespace",
+		"k8s_namespace":     "bad\x1b\nnamespace",
 		"k8s_workload_kind": "deployment",
 		"k8s_workload_name": "ok-service",
 		"k8s_workload_uid":  "not-a-uuid",
+		"image":             strings.Repeat("x", 2000017),
 	})
 	if badOwn.cluster != "" {
 		t.Errorf("expected >200-byte k8s_cluster to be ignored, got %q", badOwn.cluster)
@@ -305,6 +306,35 @@ func TestWithProducerIdentifiers_PrecedenceAndConflictWarning(t *testing.T) {
 	}
 	if badOwn.project != "ok-service" || badOwn.workloadName != "ok-service" {
 		t.Errorf("expected ok-service, got project=%q workloadName=%q", badOwn.project, badOwn.workloadName)
+	}
+	for _, key := range []string{"k8s_cluster", "k8s_namespace", "image"} {
+		if _, ok := badOwn.producerIdentifiers[key]; ok {
+			t.Errorf("invalid producer identifier %s was retained", key)
+		}
+	}
+	if badOwn.producerIdentifiers["k8s_workload_uid"] != "not-a-uuid" {
+		t.Error("valid-length producer claim must be retained even if not a valid workload UID")
+	}
+	if strings.Contains(buf.String(), "bad\x1b") || strings.Contains(buf.String(), strings.Repeat("x", 201)) {
+		t.Error("invalid producer identifier value leaked into log")
+	}
+}
+
+func TestProducerIdentifierLengthLimit(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{
+		{strings.Repeat("a", 200), true},
+		{strings.Repeat("a", 201), false},
+		{strings.Repeat("é", 100), true},
+		{strings.Repeat("é", 101), false},
+		{"control\x1b", false},
+		{"", false},
+	} {
+		if got := validProducerIdentifier(tc.value); got != tc.valid {
+			t.Errorf("validProducerIdentifier(%q) = %v, want %v", tc.value, got, tc.valid)
+		}
 	}
 }
 
