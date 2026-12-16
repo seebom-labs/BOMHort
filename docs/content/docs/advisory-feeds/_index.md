@@ -144,6 +144,8 @@ CVE column see it. osv.dev's own distribution records (`DEBIAN-CVE-…`,
 `DSA-…`, `RHSA-…`) list the CVE under `upstream`, which counts the same way
 when it names exactly one CVE (#882); an advisory fixing several CVEs is not
 matched to a record about one of them.
+The canonical `CVE-…` alias is retained even when `upstream` names it only
+inside a distribution id, so CVE lookups, KEV and EPSS see the same flaw.
 
 | Situation | Result |
 |-----------|--------|
