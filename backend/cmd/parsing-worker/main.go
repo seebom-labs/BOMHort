@@ -484,7 +484,9 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 	// Scope each statement to every matching SBOM copy whose product it
 	// describes (#350, #637): explicit ?sbom_id= mapping first, then
 	// product-@id resolution across all copies, global fallback with a warning.
-	result.Statements = scopeVEXStatements(ctx, chClient, job, result.Statements)
+	var unresolved []string
+	result.Statements, unresolved = scopeVEXStatements(ctx, chClient, job, result.Statements)
+	warnUnresolvedVEXProducts(job.SourceFile, unresolved)
 
 	// Replace before insert: vex_ids are deterministic, but product_purl is
 	// part of the ORDER BY key and changes when a product-wide statement

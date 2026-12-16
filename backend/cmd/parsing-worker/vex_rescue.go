@@ -58,8 +58,10 @@ func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string)
 	}
 
 	// Same resolution rules as ingest (memoised per ref, sourcerepo-normalised
-	// retry); an empty job means no explicit ?sbom_id= mapping.
-	scoped := scopeVEXStatements(ctx, store, models.IngestionJob{}, stmts)
+	// retry); an empty job means no explicit ?sbom_id= mapping. Refs that
+	// still match no SBOM are not logged again: each was reported when its
+	// document was ingested, and this pass runs after every SBOM ingest.
+	scoped, _ := scopeVEXStatements(ctx, store, models.IngestionJob{}, stmts)
 
 	stillUnscoped := make(map[uuid.UUID]struct{})
 	var rescued []models.VEXStatement

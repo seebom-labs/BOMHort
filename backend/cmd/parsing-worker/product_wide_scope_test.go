@@ -30,7 +30,7 @@ func TestProductWideBecomesWildcardWhenResolved(t *testing.T) {
 		return []clickhouse.SBOMScopeTarget{{SBOMID: "7298e78d-1fc7-577e-a19c-3b211be17aa6"}}, nil
 	})
 
-	stmts = scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
+	stmts, _ = scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
 
 	if stmts[0].SBOMID != "7298e78d-1fc7-577e-a19c-3b211be17aa6" {
 		t.Errorf("SBOMID = %q, want the resolved SBOM", stmts[0].SBOMID)
@@ -57,7 +57,7 @@ func TestComponentShapeKeepsItsPURL(t *testing.T) {
 		return nil, nil
 	})
 
-	stmts = scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
+	stmts, _ = scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
 
 	if stmts[0].ProductPURL != "pkg:npm/lodash@4.17.15" {
 		t.Errorf("ProductPURL = %q, want the component purl untouched", stmts[0].ProductPURL)
@@ -81,7 +81,7 @@ func TestExplicitTargetAppliesWildcard(t *testing.T) {
 	})
 
 	job := models.IngestionJob{TargetSBOMID: "11111111-1111-1111-1111-111111111111"}
-	stmts = scopeVEXStatements(context.Background(), resolver, job, stmts)
+	stmts, _ = scopeVEXStatements(context.Background(), resolver, job, stmts)
 
 	if stmts[0].ProductPURL != models.VEXProductWide {
 		t.Errorf("product-wide statement: ProductPURL = %q, want %q", stmts[0].ProductPURL, models.VEXProductWide)

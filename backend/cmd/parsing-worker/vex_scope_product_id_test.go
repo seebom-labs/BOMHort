@@ -27,7 +27,7 @@ func TestScopeVEXStatements_ProductIDThenPurlIdentifier(t *testing.T) {
 		"pkg:oci/app@1":            {{SBOMID: sbomB}},
 		"https://github.com/org/b": {{SBOMID: sbomB}},
 	}}
-	stmts = scopeVEXStatements(context.Background(), r, models.IngestionJob{}, stmts)
+	stmts, _ = scopeVEXStatements(context.Background(), r, models.IngestionJob{}, stmts)
 
 	if stmts[0].SBOMID != sbomA || stmts[0].ProductPURL != models.VEXProductWide {
 		t.Errorf("by @id: sbom %q purl %q, want %s product-wide", stmts[0].SBOMID, stmts[0].ProductPURL, sbomA)
