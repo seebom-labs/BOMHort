@@ -302,6 +302,32 @@ it off, and which test pins it.
 - **Test:** `internal/clearlydefined/resolver_test.go`, `TestLicensePipelineGolden`
   (row `clearlydefined-pkg`).
 
+### D17. CycloneDX: free-text names next to other licenses become LicenseRefs
+
+- **Decision:** A CycloneDX component can list several licenses; they are joined
+  with `AND`. A `license.name` is free text, so when the component has more than
+  one entry and the name is not an expression leaf even after normalization
+  (`REGCOMP,` with a trailing comma, `Public Domain` with a space), it goes
+  through `license.Recover` like a registry name (D4): it becomes a `LicenseRef-…`
+  and the other entries still decide the category. Not touched: a
+  component with a single entry (the name is kept verbatim, as in
+  [Normalization examples](#normalization-examples)), `license.id` and
+  `expression` entries (D1), names that normalization recognizes
+  (`Apache License, Version 2.0`), which keep the `+normalized` modifier, and
+  names `license.Recover` has no license in (a URL or a "no license" marker),
+  which stay as declared.
+- **Why:** A comma is read as `AND`, so `GPL-2.0-only AND (REGCOMP,)` does not
+  parse and the whole expression was categorized `unknown`, hiding the GPL next
+  to it. SPDX input of the same package (`LicenseRef-REGCOMP`) was `copyleft`.
+- **Risk:** A name such as `Public Domain` is now stored as
+  `LicenseRef-Public-Domain` instead of verbatim, but only next to other
+  licenses, and it is unapproved either way (D3). Exceptions keyed on the exact
+  old string would need the `LicenseRef-…` spelling. A lone malformed name
+  (`REGCOMP,` as the only entry) is still kept as declared.
+- **Switch:** None. Fix the SBOM or add the `LicenseRef-…` ID to the policy.
+- **Test:** `internal/cyclonedx` `TestExtractLicense_FreeTextNameInMultiEntry`,
+  `TestLicensePipelineGolden` (row `declared-cdx-names`).
+
 ## Deliberately not guessed
 
 | Input | Stays | Why |
@@ -340,7 +366,9 @@ together.
 A license *declared in the SBOM* goes through the same spelling rules
 (`license.Normalize`) with one difference: a name that matches no rule is kept
 verbatim (`Public Domain`) instead of becoming a LicenseRef. The category is the
-same either way, which the test also checks.
+same either way, which the test also checks. The one exception is a CycloneDX
+component with several licenses, where such a name becomes a `LicenseRef` so the
+expression still parses ([D17](#d17-cyclonedx-free-text-names-next-to-other-licenses-become-licenserefs)).
 
 <!-- normalize-examples:start -->
 | Registry text | Stored as | Category |
@@ -379,7 +407,8 @@ so `CC-BY-SA-4.0` or `CDDL-1.1` may well be approved in yours.
 ## Worked examples
 
 One synthetic SBOM covers every path through the pipeline:
-`backend/cmd/parsing-worker/testdata/license_golden.spdx.json`.
+`backend/cmd/parsing-worker/testdata/license_golden.spdx.json` (plus
+`license_golden.cdx.json` for the CycloneDX-only case).
 `TestLicensePipelineGolden` runs it through the real parser, the real pipeline
 (with recorded registry answers) and the real policy. The table below must match
 that test's expectations exactly; `TestDocsLicenseResolutionInSync` fails
@@ -395,6 +424,7 @@ otherwise.
 | `declared-or` | Choice | `MIT OR GPL-3.0-only` | `declared` | permissive | checked |
 | `declared-and` | Conjunction | `MIT AND GPL-3.0-only` | `declared` | copyleft | checked |
 | `declared-custom` | Custom license | `LicenseRef-Remix-Icon-License-1.0` | `declared` | unapproved | checked |
+| `declared-cdx-names` | CycloneDX: `GPL-2.0-only` plus names `REGCOMP,` and `Public Domain` | `GPL-2.0-only AND LicenseRef-REGCOMP AND LicenseRef-Public-Domain` | `declared` | copyleft | checked |
 | `github.com/acme/lib` | Go module on GitHub | `MIT` | `github` | permissive | checked |
 | `npm-pkg` | npm, exact version | `ISC` | `npm` | permissive | checked |
 | `npm-versionless` | npm, no version | `MIT` | `npm+latest` | permissive | checked |
@@ -470,6 +500,7 @@ ALTER TABLE registry_license_cache DELETE WHERE registry = 'depsdev' AND positio
 | `cmd/parsing-worker/golden_test.go` | End-to-end: parser → resolvers → normalization → reasons → policy → compliance exclusion |
 | `cmd/parsing-worker/docs_sync_test.go` | This page's vocabulary, resolver order, normalization and worked-example tables match the code |
 | `cmd/parsing-worker/first_party_test.go` | First-party detection ([D8](#d8-first-party-code-is-not-a-dependency)) |
+| `internal/cyclonedx/parser_test.go` | CycloneDX license entries: free-text names next to other entries ([D17](#d17-cyclonedx-free-text-names-next-to-other-licenses-become-licenserefs)) |
 | `internal/license/normalize_test.go`, `expression_test.go` | Normalization, deprecated IDs, expression folding |
 | `internal/{npm,nuget,depsdev,packagist,pypi}/*_test.go` | Each registry's parsing, version fallback and negative reasons (recorded HTTP responses) |
 | `internal/github/purl_test.go` | PURL → repository mapping |

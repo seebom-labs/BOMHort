@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -66,16 +67,6 @@ func TestLicensePipelineGolden(t *testing.T) {
 	license.SetExpressionMode(license.ExpressionModeStrict)
 	t.Cleanup(func() { license.SetExpressionMode(prevMode) })
 
-	raw, err := os.ReadFile("testdata/license_golden.spdx.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := sbom.Parse(strings.NewReader(string(raw)), "license_golden.spdx.json", "sha")
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	pkgs := result.Packages
-
 	github := func(_ context.Context, purl string) (string, error) {
 		if strings.HasPrefix(purl, "pkg:golang/github.com/acme/lib@") {
 			return "MIT", nil
@@ -110,37 +101,49 @@ func TestLicensePipelineGolden(t *testing.T) {
 		}}},
 	}
 
-	sources, _, err := resolvePackageLicenses(context.Background(), github, resolvers,
-		pkgs.PackagePURLs, pkgs.PackageLicenses, pkgs.RootIndices, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	skipped := map[int]bool{}
-	for _, i := range licenseCheckSkips(pkgs.RootIndices, pkgs.PackagePURLs) {
-		skipped[int(i)] = true
-	}
-
 	seen := map[string]bool{}
-	for i, name := range pkgs.PackageNames {
-		w, ok := licenseGolden[name]
-		if !ok {
-			t.Errorf("package %q (%s) has no golden row", name, pkgs.PackagePURLs[i])
-			continue
+	for _, fixture := range goldenFixtures {
+		raw, err := os.ReadFile(fixture)
+		if err != nil {
+			t.Fatal(err)
 		}
-		seen[name] = true
-		lic := pkgs.PackageLicenses[i]
-		if lic != w.license {
-			t.Errorf("%s: license %q, want %q", name, lic, w.license)
+		result, err := sbom.Parse(strings.NewReader(string(raw)), filepath.Base(fixture), "sha")
+		if err != nil {
+			t.Fatalf("parse: %v", err)
 		}
-		if sources[i] != w.source {
-			t.Errorf("%s: source %q, want %q", name, sources[i], w.source)
+		pkgs := result.Packages
+
+		sources, _, err := resolvePackageLicenses(context.Background(), github, resolvers,
+			pkgs.PackagePURLs, pkgs.PackageLicenses, pkgs.RootIndices, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if cat := license.Categorize(lic); cat != w.category {
-			t.Errorf("%s: category %q, want %q", name, cat, w.category)
+
+		skipped := map[int]bool{}
+		for _, i := range licenseCheckSkips(pkgs.RootIndices, pkgs.PackagePURLs) {
+			skipped[int(i)] = true
 		}
-		if skipped[i] != w.excluded {
-			t.Errorf("%s: excluded from compliance = %v, want %v", name, skipped[i], w.excluded)
+
+		for i, name := range pkgs.PackageNames {
+			w, ok := licenseGolden[name]
+			if !ok {
+				t.Errorf("package %q (%s) has no golden row", name, pkgs.PackagePURLs[i])
+				continue
+			}
+			seen[name] = true
+			lic := pkgs.PackageLicenses[i]
+			if lic != w.license {
+				t.Errorf("%s: license %q, want %q", name, lic, w.license)
+			}
+			if sources[i] != w.source {
+				t.Errorf("%s: source %q, want %q", name, sources[i], w.source)
+			}
+			if cat := license.Categorize(lic); cat != w.category {
+				t.Errorf("%s: category %q, want %q", name, cat, w.category)
+			}
+			if skipped[i] != w.excluded {
+				t.Errorf("%s: excluded from compliance = %v, want %v", name, skipped[i], w.excluded)
+			}
 		}
 	}
 	for name := range licenseGolden {
@@ -148,6 +151,13 @@ func TestLicensePipelineGolden(t *testing.T) {
 			t.Errorf("golden row %q matches no package in the fixture", name)
 		}
 	}
+}
+
+// goldenFixtures are the synthetic SBOMs behind licenseGolden: one per input
+// format, because CycloneDX builds its declared licenses differently from SPDX.
+var goldenFixtures = []string{
+	"testdata/license_golden.spdx.json",
+	"testdata/license_golden.cdx.json",
 }
 
 type goldenWant struct {
@@ -158,7 +168,7 @@ type goldenWant struct {
 }
 
 // licenseGolden is the expected outcome per package of
-// testdata/license_golden.spdx.json. The "Worked examples" table on the
+// the goldenFixtures. The "Worked examples" table on the
 // License Resolution docs page must list exactly these rows
 // (TestDocsLicenseResolutionInSync).
 var licenseGolden = map[string]goldenWant{
@@ -171,6 +181,8 @@ var licenseGolden = map[string]goldenWant{
 	"declared-or":         {"MIT OR GPL-3.0-only", "declared", license.CategoryPermissive, false},
 	"declared-and":        {"MIT AND GPL-3.0-only", "declared", license.CategoryCopyleft, false},
 	"declared-custom":     {"LicenseRef-Remix-Icon-License-1.0", "declared", license.CategoryUnapproved, false},
+	// CycloneDX: free-text names beside an SPDX ID become LicenseRefs, so the GPL decides (#743).
+	"declared-cdx-names": {"GPL-2.0-only AND LicenseRef-REGCOMP AND LicenseRef-Public-Domain", "declared", license.CategoryCopyleft, false},
 	// Resolved.
 	"github.com/acme/lib":  {"MIT", "github", license.CategoryPermissive, false},
 	"npm-pkg":              {"ISC", "npm", license.CategoryPermissive, false},

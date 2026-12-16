@@ -346,6 +346,104 @@ func TestExtractLicense_CompoundParenthesized(t *testing.T) {
 	}
 }
 
+// TestExtractLicense_FreeTextNameInMultiEntry pins #743: a free-text
+// license.name that cannot be an expression leaf ("REGCOMP," with a trailing
+// comma, "Public Domain" with a space) must not make the whole joined
+// expression unparseable and therefore "unknown". The stored string is what
+// the worker keeps after license.Normalize; the category is what the policy
+// derives from it, which has to match the SPDX document for the same package.
+func TestExtractLicense_FreeTextNameInMultiEntry(t *testing.T) {
+	tests := []struct {
+		name         string
+		lics         []CDXLicense
+		want         string
+		wantCategory license.Category
+	}{
+		{
+			name: "single entry control: free-text name is kept verbatim",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{Name: "Public Domain"}},
+			},
+			want:         "Public Domain",
+			wantCategory: license.CategoryUnapproved,
+		},
+		{
+			name: "single entry control: recognised name is normalised downstream",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{Name: "Apache License, Version 2.0"}},
+			},
+			want:         "Apache-2.0",
+			wantCategory: license.CategoryPermissive,
+		},
+		{
+			name: "trailing comma in a name next to a copyleft ID",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{ID: "GPL-2.0-only"}},
+				{License: &CDXLicenseID{Name: "REGCOMP,"}},
+			},
+			want:         "GPL-2.0-only AND LicenseRef-REGCOMP",
+			wantCategory: license.CategoryCopyleft,
+		},
+		{
+			name: "name with a space next to a copyleft ID",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{ID: "GPL-2.0-only"}},
+				{License: &CDXLicenseID{Name: "Public Domain"}},
+			},
+			want:         "GPL-2.0-only AND LicenseRef-Public-Domain",
+			wantCategory: license.CategoryCopyleft,
+		},
+		{
+			name: "recognised name with a comma and a second entry",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{Name: "Apache License, Version 2.0"}},
+				{License: &CDXLicenseID{ID: "MIT"}},
+			},
+			want:         "(Apache-2.0) AND MIT",
+			wantCategory: license.CategoryPermissive,
+		},
+		{
+			name: "unrecognised comma name and a recognised comma name",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{Name: "Apache License, Version 2.0"}},
+				{License: &CDXLicenseID{Name: "REGCOMP,"}},
+			},
+			want:         "(Apache-2.0) AND LicenseRef-REGCOMP",
+			wantCategory: license.CategoryUnapproved,
+		},
+		{
+			name: "URL name is left as declared (unchanged behaviour)",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{ID: "MIT"}},
+				{License: &CDXLicenseID{Name: "https://example.com/LICENSE"}},
+			},
+			want:         "MIT AND https://example.com/LICENSE",
+			wantCategory: license.CategoryUnapproved,
+		},
+		{
+			name: "declared SPDX IDs are never rewritten",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{ID: "GPL-2.0-only"}},
+				{License: &CDXLicenseID{ID: "MIT"}},
+			},
+			want:         "GPL-2.0-only AND MIT",
+			wantCategory: license.CategoryCopyleft,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := license.Normalize(extractLicense(tt.lics))
+			if got != tt.want {
+				t.Errorf("stored license = %q, want %q", got, tt.want)
+			}
+			if cat := license.Categorize(got); cat != tt.wantCategory {
+				t.Errorf("Categorize(%q) = %q, want %q", got, cat, tt.wantCategory)
+			}
+		})
+	}
+}
+
 func TestParse_CompoundLicensePrecedencePreserved(t *testing.T) {
 	cdxJSON := []byte(`{
 		"bomFormat": "CycloneDX",
