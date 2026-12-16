@@ -143,6 +143,8 @@ Single-CVE upstream records also include the canonical `CVE-…` alias when
 only a distribution-prefixed id is supplied. The upgrade backfill does not
 require stored `osv_json`: it fetches the upstream ids from OSV and preserves
 the original finding's other fields, including its discovery time.
+The corrected backfill runs once even if the earlier upstream backfill
+already completed, repairing findings that it skipped.
 
 ### Advisory source and status {#advisory-source}
 
