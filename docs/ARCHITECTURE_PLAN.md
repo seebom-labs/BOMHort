@@ -97,6 +97,7 @@ bomhort/
 │   │   │   ├── queries_search.go  # SBOM detail, CVE impact, license violations, dep stats
 │   │   │   ├── queries_refresh.go # CVE Refresh: PURL dedup, reverse-lookup, refresh log
 │   │   │   ├── queries_exploit.go # Public exploit code: snapshot write, per-finding lookup, ?exploit filter
+│   │   │   ├── queries_epss.go    # EPSS scores: day write and prune, per-finding lookup, ?sort=epss_score
 │   │   │   ├── queries_github_cache.go # GitHub license cache read/write
 │   │   │   └── queries_license_recheck.go # Stored compliance rows + latest recheck job
 │   │   ├── github/            # GitHub API client for license resolution (PURL→license)
@@ -105,6 +106,7 @@ bomhort/
 │   │   ├── osvutil/           # Shared OSV helpers (severity, fixed version, affected versions)
 │   │   ├── advisory/          # OSV-format advisory feeds (ADVISORY_SOURCES): sync, apk/dpkg/rpm version order, feed-first matching
 │   │   ├── exploit/           # Public exploit-code indexes (Nuclei, Metasploit, Exploit-DB): fetch, parse, snapshot sync
+│   │   ├── epss/              # FIRST EPSS daily feed: parse the gzip CSV, store one day, keep 30
 │   │   ├── s3/                # S3-compatible bucket client (AWS S3, MinIO, GCS)
 │   │   ├── license/           # License compliance + externalized policy + exceptions (+ Reevaluate)
 │   │   ├── rulesource/        # Rules documents from file / https / s3, polled with last-known-good
@@ -514,9 +516,11 @@ one bucket is nested and another flat.
 | `vex_statements` | ReplacingMergeTree | (vuln_id, product_purl, vex_id) | OpenVEX statements |
 | `cve_refresh_log` | MergeTree | (started_at, refresh_id) | CVE refresh run history (timestamp, results, status) |
 | `exploit_refs` | ReplacingMergeTree(last_seen) | (source, cve_id, ref) | Public exploit code per CVE (migration `033`): Nuclei templates, Metasploit modules, Exploit-DB entries. Reference data keyed by CVE, no ownership columns; each source is a snapshot (rows of its newest `last_seen` are current) |
+| `epss_scores` | ReplacingMergeTree, partitioned by day | (score_date, cve_id) | EPSS score and percentile per CVE and day (migration `044`, #64) with the EPSS `model_version`. Reference data keyed by CVE, no ownership columns; readers use the newest day, the refresher keeps 30 |
+| `epss_sync_status` | ReplacingMergeTree(last_attempt_at) | (source, status) | Newest EPSS sync attempt per outcome (`loaded`, `unchanged`, `failed`, `skipped`) with its error (migration `044`); `GET /api/v1/epss/status` reads it |
 | `github_license_cache` | ReplacingMergeTree | (repo) | Cache for resolved GitHub licenses (avoids API redundancy) |
 | `github_repo_metadata` | ReplacingMergeTree | (repo) | GitHub repo metadata (archived, fork, stars, pushed_at) for dependency health |
-| `dependency_health` | ReplacingMergeTree(fetched_at) | (repo_url) | Maintainer health per GitHub repo (migration `043`, issue 82): contributor counts, lottery factor 1 to 5, stale/archived/bus-factor inputs. Reference data keyed by repo, no ownership columns; refreshed by the cve-refresher for packages in at least two SBOMs, cached 7 days |
+| `dependency_health` | ReplacingMergeTree(fetched_at) | (repo_url) | Maintainer health per GitHub repo (migration `045`, issue 82): contributor counts, lottery factor 1 to 5, stale/archived/bus-factor inputs. Reference data keyed by repo, no ownership columns; refreshed by the cve-refresher for packages in at least two SBOMs, cached 7 days |
 | `registry_license_cache` | ReplacingMergeTree | (registry, package) | Cache for npm/NuGet/deps.dev/Packagist/PyPI resolved licenses; negatives stored as `!<reason>` |
 | `document_store` | ReplacingMergeTree | (sbom_id) | Reference + sha256 of the captured original SBOM bytes (#256); bytes live in the blob store |
 | `data_migrations` | ReplacingMergeTree | (name) | Marker rows of completed one-off data backfills (migration `027`, #480): a backfill's `INSERT … SELECT` is guarded by its own marker, so the migration directory stays re-runnable without re-scanning the big tables |
@@ -640,6 +644,8 @@ Moved to Section 10 for comprehensive coverage including exemptions and visual r
 
 The signal is **not** copied onto `vulnerabilities`. Finding listings look it up at query time — one `cve_id IN (…)` lookup per page (per 500 rows for the CSV stream), matching `vuln_id` and every alias — and `?exploit=available` is a row-local predicate: each row's `vuln_id` and aliases are probed against the current exploit CVE set, built once per query, so a scoped listing reads only its own rows and the count query does not rescan `vulnerabilities`. A new template therefore shows on findings ingested long ago without rewriting them, and the remediation SLA policy can read the same table when it lands.
 
+**EPSS scores.** Next, the refresher downloads FIRST's daily EPSS feed (one ~3 MB gzip CSV, ~420k CVEs) and writes it to `epss_scores` as one day in one batch, unless that day is already stored or the feed fails its checks (a day ahead of the clock or older than the stored one, fewer than half the stored day's scores, above 32 MiB or 750,000 scores), and records the outcome in `epss_sync_status` for `GET /api/v1/epss/status`. It then deletes every day outside the 30-day window that ends at the newest stored one, so a stalled feed never empties the table. Like exploit references, scores are looked up per page at query time by `vuln_id` and every alias, never copied onto `vulnerabilities`; the CSV export loads the scores of every CVE the findings name once, before its first row, instead of per batch. `?sort=epss_score` first queries the highest score per `vuln_id` and sends it with the paged listing or export as an external table that its `ORDER BY` joins (only for that sort), so the sorted listing costs what the default order costs; the per-SBOM and per-project listings, which are assembled in full, are sorted after the lookup.
+
 **Shared Helpers:** `internal/osvutil` package (extracted from parsing-worker) for `ClassifySeverity`, `ExtractFixedVersion`, `ExtractAffectedVersions`.
 
 ## 9a. MCP Server (#399)
@@ -676,6 +682,10 @@ The HTTP transport is remote tool execution, so both guards are mandatory rather
 **Usage:**
 - Local: `make cve-refresh`
 - K8s: Automatic as CronJob (`cveRefresher.enabled: true` in values.yaml)
+
+## 9b. Prometheus Metrics (#460)
+
+`internal/metrics` owns one registry per process (`prometheus/client_golang`, direct dependency #8, approved for this). `api-gateway` serves `/metrics` on the API port behind the normal auth chain and, when `METRICS_PORT` is set, on a separate unauthenticated port for in-cluster scraping; `parsing-worker` serves it on `METRICS_PORT`. The ingestion watcher is a CronJob and is not scraped. Labels are bounded by design: routes are mux patterns, upload metrics carry `origin`/`result` only (no request-supplied cluster), and the queue-depth gauge is refreshed every 30s rather than per claim because it scans the whole queue. Helm ships opt-in `ServiceMonitor`, `PodMonitor` and `PrometheusRule` under `metrics.*`.
 
 ## 10. License Governance
 

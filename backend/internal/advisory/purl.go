@@ -36,7 +36,7 @@ func ParsePURL(s string) (PURL, bool) {
 
 // AffectedKey returns the package key ("type/namespace/name") an affected
 // entry describes, and the distro release its ecosystem names ("3.18" for
-// "Alpine:v3.18"), if any.
+// "Alpine:v3.18", "22.04" for "Ubuntu:22.04:LTS"), if any.
 func AffectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 	return affectedKey(pkgPURL, ecosystem, name)
 }
@@ -130,7 +130,7 @@ func parseEcosystemRelease(ecosystem string) (eco, release string) {
 
 // affectedKey returns the package key ("type/namespace/name") an affected
 // entry describes, and the distro release its ecosystem names ("3.18" for
-// "Alpine:v3.18"), if any.
+// "Alpine:v3.18", "22.04" for "Ubuntu:22.04:LTS"), if any.
 func affectedKey(pkgPURL, ecosystem, name string) (key, release string) {
 	eco, rel := parseEcosystemRelease(ecosystem)
 	release = rel

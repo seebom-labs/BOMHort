@@ -9,7 +9,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
-// Dependency health snapshots (dependency_health, migration 043, issue 82).
+// Dependency health snapshots (dependency_health, migration 045, issue 82).
 // One row per GitHub repo and fetch; ReplacingMergeTree(fetched_at)
 // collapses re-fetches to the newest snapshot.
 

@@ -11,6 +11,7 @@ import { BomhortApiClient } from '@bomhort/api-client';
 const calls: Record<string, unknown[]> = {
   getDashboardStats: [{ cluster: 'prod-eu', namespace: '' }],
   getQualityStats: [],
+  getEpssStatus: [],
   getSboms: [2, 25, 'gin', 'payment-api'],
   getSbomDetail: ['id-1'],
   getSbomDependencies: ['id-1'],
@@ -30,6 +31,7 @@ const calls: Record<string, unknown[]> = {
   getVEXStatements: [1, 50],
   getLicenseExceptions: [],
   getPrivateVulnerabilities: [],
+  getRemediationPolicy: [],
   getArchivedPackages: ['id-1'],
   getArchivedRepos: [2, 20],
   searchPackages: ['net', 2, 10],
@@ -63,6 +65,7 @@ const calls: Record<string, unknown[]> = {
   getNamespaceSboms: ['payments', 'prod-eu', 2, 50],
   uploadEvidence: ['id-1', '{"config":{}}', 'ref-1'],
   getImage: ['sha256:abc'],
+  getKevStatus: [],
 };
 
 describe('ApiService ↔ @bomhort/api-client parity', () => {

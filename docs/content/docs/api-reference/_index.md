@@ -176,6 +176,69 @@ Every finding says whether public exploit code exists for its CVE — the signal
 
 The fields appear on `/api/v1/vulnerabilities` (and its cluster/namespace variants), `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities` and the CSV report. Each of these accepts `?exploit=available` to keep only findings with public exploit code; any other value is a `400`. The signal is looked up at query time, so a template published today shows on findings ingested months ago without a re-scan, and an entry removed upstream disappears with the next refresh.
 
+### CISA KEV catalogue {#cisa-kev}
+
+Every finding reports whether its CVE (matched by `vuln_id` or any alias) appears in the CISA Known Exploited Vulnerabilities (KEV) catalogue. KEV-listed findings are sorted first by default within each severity level.
+
+| Field | Description |
+|-------|-------------|
+| `kev_listed` | `true` when the finding's CVE is listed in the current KEV snapshot. Always present. |
+| `kev_date_added` | Date (`YYYY-MM-DD`) the CVE was added to KEV. Omitted when not listed. |
+| `kev_due_date` | Remediation due date (`YYYY-MM-DD`, BOD 22-01). Omitted when not listed. |
+| `kev_ransomware` | `true` when known to be used in ransomware campaigns. Omitted when false. |
+| `kev_required_action` | Required remediation action from the KEV catalogue. Omitted when not listed. |
+| `kev_sources` | Catalogue sources that list this CVE (e.g. `["cisa"]`). Omitted when not listed. |
+
+Pass `?kev=true` on `/api/v1/vulnerabilities`, `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities`, or `/api/v1/reports/vulnerabilities?format=csv` to keep only KEV-listed findings (`400` on invalid values). `GET /api/v1/stats/dashboard` and `GET /api/v1/projects/{name}` also return `kev_count`.
+
+`GET /api/v1/kev/status` reports the catalogue sync state per source (`enabled`, overall `state`, and each source's `state`, `catalog_version`, `date_released`, `entry_count`, `last_attempt_at`, `last_success_at`, `last_result`, and `last_error`) so alerting clients can tell "no finding is on KEV" from "KEV has not been loaded or failed to sync". Possible `state` values are `ok`, `sync_failed`, `missing`, and `disabled`.
+
+### EPSS scores {#epss}
+
+Every finding whose CVE has an [EPSS](https://www.first.org/epss/) score carries it (#64): FIRST's estimate of the probability that the CVE is exploited in the wild within the next 30 days. CVSS says how bad a flaw would be; EPSS says how likely it is to be used. The `cve-refresher` downloads the daily feed (see [Deployment](/docs/deployment/#epss-scores)); a finding is matched by its `vuln_id` **or** any alias, so a finding stored as `GO-…` or `GHSA-…` gets the score of its CVE. Only the newest stored day is used.
+
+| Field | Description |
+|-------|-------------|
+| `epss_score` | Probability of exploitation in the next 30 days, `0`–`1`. When the finding's ids name several scored CVEs, the highest. |
+| `epss_percentile` | Rank of that score among all scored CVEs, `0`–`1` (`0.95`: higher than 95 % of CVEs). |
+| `epss_date` | The day the score was published (`YYYY-MM-DD`). |
+| `epss_model_version` | The EPSS model that produced the score. Scores of different models are not comparable, so compare scores over time only within one model. |
+
+All four are omitted when the finding has no score (no CVE, a CVE EPSS does not cover yet, or no feed downloaded), so "unscored" is never confused with a score of `0`. Whether scores are loaded at all is reported by [`GET /api/v1/epss/status`](#epss-status).
+
+```json
+"epss_score": 0.01072,
+"epss_percentile": 0.66308,
+"epss_date": "2026-12-09",
+"epss_model_version": "v2026.06.15"
+```
+
+`?sort=epss_score` on the finding listings orders by score, highest first; unscored findings come last, in the default order.
+
+#### GET /api/v1/epss/status {#epss-status}
+
+Whether EPSS scores are loaded, so a client can tell "EPSS is not loaded" from "this CVE has no score". Each `cve-refresher` run records the outcome of its EPSS sync.
+
+```json
+{
+  "state": "sync_failed",
+  "score_date": "2026-12-09",
+  "model_version": "v2026.06.15",
+  "score_count": 423977,
+  "last_result": "failed",
+  "last_attempt_at": "2026-12-10T06:00:00Z",
+  "last_success_at": "2026-12-09T06:00:00Z",
+  "last_error": "fetch: index download: HTTP 503"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `state` | `ok` (scores loaded, last sync fine), `missing` (no scores stored yet), `sync_failed` (the last sync failed; the stored day, if any, is still served) or `disabled` (`SKIP_EPSS=true`). |
+| `score_date`, `model_version`, `score_count` | The day served on findings. Omitted (`score_count` `0`) when none is stored. |
+| `last_result` | The newest sync: `loaded` (a new day was stored), `unchanged` (the feed's day was already stored), `failed` or `skipped` (`SKIP_EPSS=true`). |
+| `last_attempt_at`, `last_success_at` | The newest sync and the newest `loaded` or `unchanged` one, RFC 3339 UTC. Omitted when there is none. |
+| `last_error` | Why the newest sync failed, without the feed URL. Only set when `last_result` is `failed`. |
 ### Error Responses
 
 All errors return:
@@ -606,7 +669,7 @@ plus `origin`, `total`, `page`, and `page_size`. An unset origin is omitted.
 
 `source_repo` / `source_ref` (#332) identify where the product's source lives — extracted from the document at ingest (SPDX root `downloadLocation` / vcs `ExternalRef`, then a `source: <kind>:<url>` entry in `creationInfo.creators`, then a repository-shaped `documentNamespace`; CycloneDX `metadata.component.externalReferences[type=vcs]` and `pedigree.commits[0].uid`), overridable via the upload headers or `PATCH /api/v1/sboms/{id}`. Both are omitted from the JSON when unknown.
 
-`document_version` is the version of the product the document describes — SPDX root package `versionInfo`, CycloneDX `metadata.component.version` — extracted at ingest and omitted when the document states none. Also returned by the detail endpoint.
+`document_version` is the version of the product the document describes — SPDX root package `versionInfo` (the highest one when the document describes several roots; a placeholder such as `0.0.0` or `v0.0.0-unknown` counts as none), CycloneDX `metadata.component.version` — extracted at ingest and omitted when the document states none. Also returned by the detail endpoint.
 
 `image_ref` and `image_digest` are populated from the root OCI PURL in SPDX/CycloneDX documents or overridden by the upload `image` parameter. They are omitted when no digest is available.
 
@@ -1094,7 +1157,7 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or an advisory feed name |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
-| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
 
 **Response:** `200 OK`
 ```json
@@ -1316,7 +1379,8 @@ Paginated list of all discovered vulnerabilities across all SBOMs. Each item car
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
-| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
+| `status` | string | all | Filter by derived SLA status: `open`, `in_progress`, `mitigated`, `fixed`, `not_affected`, or `overdue` (#411). `mitigated` is accepted but never produced yet. |
 
 The ownership filters (#459) take comma-separated values: values within one parameter are ORed, parameters are ANDed (`?cluster=prod-eu,prod-us&tag=sandbox` = SBOMs in either cluster that carry `sandbox`). Ownership is read from the SBOM, so it matches the project and fleet views. A value longer than 200 characters is a `400`.
 
@@ -1434,7 +1498,8 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or configured advisory feed name (#515) |
 | `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
-| `sort` | string | `severity` | Sort order: `severity` (default) or `cvss_score` (highest CVSS first, #408) |
+| `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
+| `status` | string | all | Filter by derived SLA status: `open`, `in_progress`, `mitigated`, `fixed`, `not_affected`, or `overdue` (#411). `mitigated` is accepted but never produced yet. |
 
 The ownership filters work as on the JSON listing.
 
@@ -1443,8 +1508,8 @@ A legacy `vex_filter` parameter is ignored, as on the JSON listing.
 **Response:** `200 OK`, `Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.csv` (UTC date).
 
 ```csv
-cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version
-CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1
+cve_id,vuln_id,aliases,severity,purl,summary,fixed_version,source_file,discovered_at,dependency_scope,dependency_depth,remediation_status,reachability,evidence_source,evidence_ref,evidence_at,exploit_available,exploit_sources,action_statement,action_statement_timestamp,vex_author,cvss_score,cvss_vector,cvss_version,sla_status,due_date,days_remaining,epss_score,epss_percentile,epss_date,epss_model_version,kev_listed,kev_date_added,kev_due_date,kev_ransomware,kev_sources
+CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/golang.org/x/net@v0.21.0,Non-linear parsing of case-insensitive content,v0.33.0,etcd-v3.5.12.spdx.json,2026-05-15T00:00:00Z,transitive,3,not_affected,,,,,false,,Upgrade to v0.33.0,2026-05-15T02:00:00Z,Example Org Security Team,7.5,CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H,3.1,not_affected,,,0.01072,0.66308,2026-12-09,v2026.06.15,false,,,false,
 ```
 
 - `cve_id` comes first because that is the id audit questionnaires ask for. It is empty when the flaw has no CVE (see [Vulnerability ids and aliases](#vulnerability-ids)). `aliases` are `;`-joined.
@@ -1452,6 +1517,9 @@ CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/g
 - `exploit_available` is `true` or `false`; `exploit_sources` is `;`-joined and empty when no [public exploit code](#exploit-code) is known.
 - `remediation_status`, `action_statement`, `action_statement_timestamp` and `vex_author` carry the winning VEX statement's remediation record (#413) — what is being done, decided when, by whom. `action_statement_timestamp` is empty for statements ingested before migration `036` or produced without the OpenVEX timestamp.
 - `cvss_score`, `cvss_vector` and `cvss_version` carry the highest-version CVSS rating from OSV (#408) and are empty when unknown.
+- `sla_status`, `due_date`, and `days_remaining` carry the policy-derived remediation SLA status and target deadline (#411). `due_date` and `days_remaining` are empty when the clock is paused or `discovered_at` is missing.
+- `epss_score`, `epss_percentile`, `epss_date` and `epss_model_version` carry the finding's [EPSS score](#epss) and are empty when it has none.
+- `kev_listed`, `kev_date_added`, `kev_due_date`, `kev_ransomware` and `kev_sources` carry the [CISA KEV](#cisa-kev) status (#410).
 - Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them as formulas (CSV injection). Summaries come from OSV, and PURLs and file names come from uploaded SBOMs, so the export cannot trust them.
 - The status line goes out before the first row. If the database fails mid-export, the file is cut short and the gateway logs `vulnerability report truncated`. A query that fails up front returns `500` with a JSON error and no file.
 
@@ -1752,7 +1820,7 @@ One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
 among all statements scoped to any of the project's SBOMs that cover the pair,
 the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), `?min_cvss=`, and `?sort=cvss_score` like `GET /api/v1/vulnerabilities`.
+project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), `?min_cvss=`, and `?sort=cvss_score` or `?sort=epss_score` like `GET /api/v1/vulnerabilities`.
 
 ### `GET /api/v1/projects/{name}/packages`
 
@@ -1978,6 +2046,37 @@ mode used to fold compound SPDX expressions (`strict` | `permissive-wins` |
     "GPL-2.0-only", "GPL-3.0-only", "LGPL-2.1-only", "AGPL-3.0-only", "MPL-2.0"
   ],
   "expressionMode": "strict"
+}
+```
+
+### `GET /api/v1/remediation-policy`
+
+Active remediation SLA policy used to derive `sla_status`, `due_date`, and `days_remaining` on vulnerability listings (`GET /api/v1/vulnerabilities`, `GET /api/v1/sboms/{id}/vulnerabilities`, `GET /api/v1/projects/{name}/vulnerabilities`, and CSV exports) and `overdue_count` / `due_within_7d_count` on `GET /api/v1/stats/dashboard` and `GET /api/v1/projects/{name}`. Due dates are policy-derived targets computed at query time from `discovered_at` and effective VEX status, not per-finding commitments.
+
+`GET /api/v1/vulnerabilities` and `GET /api/v1/reports/vulnerabilities?format=csv` accept `?status=open|in_progress|mitigated|fixed|not_affected|overdue` (`400` on invalid values). Note: `mitigated` is accepted as a filter value for forward compatibility but is not produced yet, and `kev_overrides_sla` is reserved and has no effect yet until KEV data (#410) is integrated.
+
+| Field | Endpoint(s) | Description |
+|-------|-------------|-------------|
+| `sla_status` | Vulnerability listings, CSV export | Derived SLA status: `open`, `in_progress`, `fixed`, `not_affected`, or `overdue`. |
+| `due_date` | Vulnerability listings, CSV export | Policy-derived target date (`YYYY-MM-DD`); omitted when paused or `discovered_at` is missing. |
+| `days_remaining` | Vulnerability listings, CSV export | Whole days until `due_date` (negative when overdue); omitted when paused. |
+| `overdue_count` | Dashboard stats, Project detail | Count of findings whose derived `sla_status` is `overdue`. |
+| `due_within_7d_count` | Dashboard stats, Project detail | Count of active (`open` / `in_progress`) findings due within the next 7 days. |
+
+**Response:** `200 OK`
+```json
+{
+  "description": "Default remediation SLA policy. Due dates are derived at query time from discovered_at and effective VEX status.",
+  "sla_days": {
+    "critical": 14,
+    "high": 30,
+    "medium": 90,
+    "low": 180
+  },
+  "kev_overrides_sla": true,
+  "clock_starts_at": "discovered_at",
+  "paused_by_vex_status": ["not_affected", "fixed"],
+  "under_investigation_grace_days": 7
 }
 ```
 

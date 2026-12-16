@@ -25,6 +25,7 @@ import type {
   GlobalSearchResponse,
   ImageDetail,
   ImageListItem,
+  KEVStatusResponse,
   LicenseComplianceItem,
   LicenseDiscrepancyItem,
   LicenseExceptionsFile,
@@ -41,6 +42,8 @@ import type {
   ProjectListItem,
   ProjectPackageItem,
   QualityStatsResponse,
+  EPSSStatusResponse,
+  RemediationPolicy,
   SBOMDetail,
   SBOMLicenseBreakdownItem,
   SBOMListItem,
@@ -75,7 +78,7 @@ export class ApiError extends Error {
   }
 }
 
-type Params = Record<string, string | number | undefined>;
+type Params = Record<string, string | number | boolean | undefined>;
 
 /** Query string from the given params; empty strings and undefined are omitted, like the Angular service. */
 export function query(params: Params): string {
@@ -164,6 +167,10 @@ export class BomhortApiClient {
 
   getQualityStats(signal?: AbortSignal): Promise<QualityStatsResponse> {
     return this.get('/stats/quality', signal);
+  }
+
+  getEpssStatus(signal?: AbortSignal): Promise<EPSSStatusResponse> {
+    return this.get('/epss/status', signal);
   }
 
   getSboms(options?: SbomListOptions): Promise<PaginatedResponse<SBOMListItem>>;
@@ -393,6 +400,10 @@ export class BomhortApiClient {
     return this.get('/private-vulnerabilities', signal);
   }
 
+  getRemediationPolicy(signal?: AbortSignal): Promise<RemediationPolicy> {
+    return this.get('/remediation-policy', signal);
+  }
+
   getArchivedPackages(sbomId?: string, signal?: AbortSignal): Promise<ArchivedPackageInfo[]> {
     return this.get(`/packages/archived${query({ sbom_id: sbomId })}`, signal);
   }
@@ -608,5 +619,9 @@ export class BomhortApiClient {
     const origin = typeof originOrSignal === 'string' ? originOrSignal : '';
     const signal = isSignal(originOrSignal) ? originOrSignal : maybeSignal;
     return this.get(`/namespaces/${encodeURIComponent(namespace)}/sboms${query({ cluster, page, page_size: pageSize, origin })}`, signal);
+  }
+
+  getKevStatus(signal?: AbortSignal): Promise<KEVStatusResponse> {
+    return this.get('/kev/status', signal);
   }
 }

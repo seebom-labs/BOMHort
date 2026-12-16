@@ -6,10 +6,16 @@ metadata:
     app.kubernetes.io/name: bomhort
     app.kubernetes.io/instance: {{ .Release.Name }}
 data:
+  {{- include "bomhort.clickhouseTLS.validate" . }}
   CLICKHOUSE_HOST: {{ .Values.clickhouse.host | quote }}
   CLICKHOUSE_PORT: {{ .Values.clickhouse.port | quote }}
   CLICKHOUSE_DATABASE: {{ .Values.clickhouse.database | quote }}
   CLICKHOUSE_USER: {{ .Values.clickhouse.user | quote }}
+  CLICKHOUSE_SECURE: {{ .Values.clickhouse.tls.enabled | default false | quote }}
+  CLICKHOUSE_SKIP_VERIFY: {{ .Values.clickhouse.tls.skipVerify | default false | quote }}
+  CLICKHOUSE_CA_FILE: {{ include "bomhort.clickhouseTLS.caFile" . | quote }}
+  CLICKHOUSE_CERT_FILE: {{ include "bomhort.clickhouseTLS.clientCertFile" . | quote }}
+  CLICKHOUSE_KEY_FILE: {{ include "bomhort.clickhouseTLS.clientKeyFile" . | quote }}
   SBOM_DIR: {{ .Values.sbomSource.mountPath | quote }}
   {{- /* Without a sbom-data volume SBOM_DIR is only a path inside each pod.
        Say so, rather than leave the binaries to probe it: the gateway could
@@ -100,6 +106,10 @@ data:
   PROJECT_GROUPS_FILE: ""
   {{- end }}
   LICENSE_POLICY_FILE: {{ .Values.licensePolicy.mountPath | quote }}
+  {{- $rp := .Values.remediationPolicy | default dict }}
+  {{- if $rp.enabled }}
+  REMEDIATION_POLICY_FILE: {{ $rp.mountPath | default "/data/config/remediation-policy.json" | quote }}
+  {{- end }}
   {{- with .Values.licensePolicy.expressionMode }}
   {{- if not (has . (list "strict" "permissive-wins" "off")) }}
   {{- fail (printf "licensePolicy.expressionMode must be one of strict, permissive-wins, off (got %q)" .) }}

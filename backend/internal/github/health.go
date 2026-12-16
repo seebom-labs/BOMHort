@@ -16,7 +16,7 @@ import (
 // "bus factor") risk posture of one GitHub repository. It is computed from
 // the contributors list, the weekly contributor statistics, the latest
 // release, and the repo metadata endpoint, and is persisted in the
-// dependency_health table (migration 043).
+// dependency_health table (migration 045).
 type MaintainerMetrics struct {
 	RepoURL            string
 	TotalContributors  int

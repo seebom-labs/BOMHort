@@ -136,4 +136,58 @@ describe('DashboardComponent', () => {
     expect(failed.nativeElement.querySelectorAll('.crypto-metric').length).toBe(0);
     failed.destroy();
   });
+
+  it('shows overdue SLA KPI card when overdue or due-soon findings exist', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({
+      total_sboms: 1, total_packages: 10, total_vulnerabilities: 3, effective_vulnerabilities: 3,
+      suppressed_by_vex: 0, critical_vulns: 1, high_vulns: 2, medium_vulns: 0, low_vulns: 0,
+      exempted_packages: 0, total_vex_statements: 0, license_breakdown: {},
+      overdue_count: 2, due_within_7d_count: 1,
+    } as unknown as DashboardStats));
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('a.kpi-card.warn[href]') as HTMLAnchorElement;
+    expect(link).toBeTruthy();
+    expect(link.getAttribute('href')).toContain('/vulnerabilities?status=overdue');
+    expect(link.textContent).toContain('2');
+    expect(link.textContent).toContain('1 due in 7d');
+  });
+
+  it('distinguishes unloaded and disabled KEV catalogues from zero KEV findings', () => {
+    const api = TestBed.inject(ApiService);
+    vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({
+      license_breakdown: {}, kev_count: 0,
+    } as unknown as DashboardStats));
+    const kevStatus = vi.spyOn(api, 'getKevStatus').mockReturnValue(of({
+      enabled: true, state: 'missing', sources: [{ source: 'cisa', state: 'missing', entry_count: 0 }],
+    }));
+
+    const missing = TestBed.createComponent(DashboardComponent);
+    missing.detectChanges();
+    const missingCard = missing.nativeElement.querySelector('a.kpi-card[href*="kev=true"]') as HTMLElement;
+    expect(missingCard.textContent).toContain('—');
+    expect(missingCard.textContent).toContain('Catalogue not loaded');
+    missing.destroy();
+
+    kevStatus.mockReturnValue(of({
+      enabled: false, state: 'disabled', sources: [{ source: 'cisa', state: 'disabled', entry_count: 0, last_result: 'skipped' }],
+    }));
+    const disabled = TestBed.createComponent(DashboardComponent);
+    disabled.detectChanges();
+    const disabledCard = disabled.nativeElement.querySelector('a.kpi-card[href*="kev=true"]') as HTMLElement;
+    expect(disabledCard.textContent).toContain('—');
+    expect(disabledCard.textContent).toContain('Sync disabled');
+    disabled.destroy();
+
+    kevStatus.mockReturnValue(of({
+      enabled: true, state: 'ok', sources: [{ source: 'cisa', state: 'ok', entry_count: 1825, last_result: 'loaded' }],
+    }));
+    const loaded = TestBed.createComponent(DashboardComponent);
+    loaded.detectChanges();
+    const loadedCard = loaded.nativeElement.querySelector('a.kpi-card[href*="kev=true"]') as HTMLElement;
+    expect(loadedCard.querySelector('.kpi-value')?.textContent?.trim()).toBe('0');
+    expect(loadedCard.textContent).not.toContain('Catalogue not loaded');
+    loaded.destroy();
+  });
 });

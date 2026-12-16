@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ApiService } from '../../core/api.service';
-import { DashboardStats } from '../../core/api.models';
+import { DashboardStats, KEVStatusResponse } from '../../core/api.models';
 import { CryptoSummary } from '../../core/crypto.models';
 import { SiteConfigService } from '../../core/site-config.service';
 import { DonutChartComponent, DonutSegment } from '../../shared/charts/donut-chart.component';
@@ -57,6 +57,14 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
               <span class="kpi-label">Total Vulns</span>
             }
           </div>
+          <a class="kpi-card kpi-link" [class.warn]="kevCatalogueLoaded && (stats.kev_count ?? 0) > 0"
+             routerLink="/vulnerabilities"
+             [queryParams]="cluster ? { kev: 'true', cluster } : { kev: 'true' }"
+             title="Findings listed in the CISA Known Exploited Vulnerabilities catalogue">
+            <span class="kpi-value">{{ kevCatalogueLoaded ? ((stats.kev_count ?? 0) | number) : '—' }}</span>
+            <span class="kpi-label">CISA KEV</span>
+            <small class="kpi-sub" *ngIf="kevSubLabel">{{ kevSubLabel }}</small>
+          </a>
           <div class="kpi-card ok">
             <span class="kpi-value">{{ stats.suppressed_by_vex | number }}</span>
             <span class="kpi-label">Suppressed by VEX</span>
@@ -84,6 +92,16 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
               <span class="kpi-value">{{ stats.low_quality_sboms | number }}</span>
               <span class="kpi-label">Low Quality (&lt;60)</span>
             </div>
+          }
+          @if ((stats.overdue_count ?? 0) > 0 || (stats.due_within_7d_count ?? 0) > 0) {
+            <a class="kpi-card warn" [routerLink]="['/vulnerabilities']" [queryParams]="{ status: 'overdue', cluster: cluster || null }"
+               title="Findings past their policy-derived SLA target date">
+              <span class="kpi-value">{{ (stats.overdue_count ?? 0) | number }}</span>
+              <span class="kpi-label">Overdue SLA</span>
+              @if ((stats.due_within_7d_count ?? 0) > 0) {
+                <span class="kpi-sub">{{ stats.due_within_7d_count | number }} due in 7d</span>
+              }
+            </a>
           }
         </div>
 
@@ -256,6 +274,10 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
     .kpi-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
     .kpi-card.warn .kpi-value { color: var(--severity-critical); }
     .kpi-card.ok .kpi-value { color: var(--status-success); }
+    a.kpi-card { text-decoration: none; }
+    .kpi-sub { font-size: 0.7rem; color: var(--text); }
+    .kpi-link { text-decoration: none; transition: border-color 0.15s; }
+    .kpi-link:hover { border-color: var(--accent); }
 
     .charts-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
     .charts-row.two-col { grid-template-columns: repeat(2, 1fr); }
@@ -334,6 +356,7 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   stats: DashboardStats | null = null;
+  kevStatus: KEVStatusResponse | null = null;
   certificateCount: number | null = null;
   certificateError = false;
   cryptoSummary: CryptoSummary | null = null;
@@ -354,6 +377,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   clusters: string[] = [];
   cluster = '';
   private request: Subscription | null = null;
+  private kevStatusRequest: Subscription | null = null;
   private certificateRequest: Subscription | null = null;
   private cryptoSummaryRequest: Subscription | null = null;
 
@@ -388,6 +412,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
       },
       error: () => {}, // the selector is optional; the stats still load
     });
+    this.kevStatusRequest = this.api.getKevStatus().subscribe({
+      next: (status) => {
+        this.kevStatus = status;
+        this.cdr.markForCheck();
+      },
+      error: () => {}, // status is advisory; dashboard stats still render
+    });
     this.certificateRequest = this.api.getCryptoCertificates('', false).subscribe({
       next: (result) => {
         this.certificateCount = result.total;
@@ -403,8 +434,33 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.request?.unsubscribe();
+    this.kevStatusRequest?.unsubscribe();
     this.certificateRequest?.unsubscribe();
     this.cryptoSummaryRequest?.unsubscribe();
+  }
+
+  get kevCatalogueLoaded(): boolean {
+    if (!this.kevStatus) return true;
+    const entries = (this.kevStatus.sources ?? []).reduce((sum, s) => sum + (s.entry_count ?? 0), 0);
+    if (this.kevStatus.state === 'missing') return false;
+    if (this.kevStatus.state === 'disabled' && entries === 0) return false;
+    if (this.kevStatus.state === 'sync_failed' && entries === 0) return false;
+    return true;
+  }
+
+  get kevSubLabel(): string {
+    if (!this.kevStatus) return '';
+    const entries = (this.kevStatus.sources ?? []).reduce((sum, s) => sum + (s.entry_count ?? 0), 0);
+    if (this.kevStatus.state === 'disabled') {
+      return entries === 0 ? 'Sync disabled' : 'Sync disabled (cached)';
+    }
+    if (this.kevStatus.state === 'missing') {
+      return 'Catalogue not loaded';
+    }
+    if (this.kevStatus.state === 'sync_failed') {
+      return entries === 0 ? 'Sync failed' : 'Last sync failed';
+    }
+    return '';
   }
 
   setCluster(cluster: string): void {

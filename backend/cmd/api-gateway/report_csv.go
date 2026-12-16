@@ -52,6 +52,9 @@ var vulnerabilityCSVHeader = []string{
 	"exploit_available", "exploit_sources",
 	"action_statement", "action_statement_timestamp", "vex_author",
 	"cvss_score", "cvss_vector", "cvss_version",
+	"sla_status", "due_date", "days_remaining",
+	"epss_score", "epss_percentile", "epss_date", "epss_model_version",
+	"kev_listed", "kev_date_added", "kev_due_date", "kev_ransomware", "kev_sources",
 }
 
 func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
@@ -63,6 +66,15 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 	if v.CVSSScore > 0 {
 		cvssScore = strconv.FormatFloat(float64(v.CVSSScore), 'f', 1, 32)
 	}
+	daysRemaining := ""
+	if v.DaysRemaining != nil {
+		daysRemaining = strconv.Itoa(*v.DaysRemaining)
+	}
+	epssScore, epssPercentile := "", ""
+	if v.EPSSScore != nil && v.EPSSPercentile != nil {
+		epssScore = strconv.FormatFloat(float64(*v.EPSSScore), 'f', -1, 32)
+		epssPercentile = strconv.FormatFloat(float64(*v.EPSSPercentile), 'f', -1, 32)
+	}
 	rec := []string{
 		v.CVEID, v.VulnID, strings.Join(v.Aliases, ";"), v.Severity, v.PURL, v.Summary,
 		v.FixedVersion, v.SourceFile, v.DiscoveredAt,
@@ -71,8 +83,16 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		strconv.FormatBool(v.ExploitAvailable), strings.Join(v.ExploitSources, ";"),
 		v.VEXActionStatement, v.VEXActionStatementTimestamp, v.VEXAuthor,
 		cvssScore, v.CVSSVector, v.CVSSVersion,
+		v.SLAStatus, v.DueDate, daysRemaining,
+		epssScore, epssPercentile, v.EPSSDate, v.EPSSModelVersion,
+		strconv.FormatBool(v.KEVListed), v.KEVDateAdded, v.KEVDueDate,
+		strconv.FormatBool(v.KEVRansomware), strings.Join(v.KEVSources, ";"),
 	}
 	for i := range rec {
+		if vulnerabilityCSVHeader[i] == "days_remaining" {
+			// days_remaining is a signed integer; negative values must stay numeric.
+			continue
+		}
 		rec[i] = csvSafe(rec[i])
 	}
 	return rec
@@ -121,6 +141,11 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
 			return
 		}
+		remStatus, ok := parseRemediationStatus(q.Get("status"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidStatusMsg)
+			return
+		}
 
 		f, status, msg := filter(r)
 		if status != 0 {
@@ -129,6 +154,7 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 		}
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
+		f.Status = remStatus
 
 		rows, err := stream(r.Context(), scope, f)
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
@@ -59,7 +60,10 @@ func sbomVulnerabilitiesQuery(sbomID, scope, reachability, cwe string, opts Vuln
 		scopeAnd += " AND v.cvss_score >= ?"
 		args = append(args, *opts.MinCVSS)
 	}
-	orderBy := "v.severity ASC, v.discovered_at DESC"
+	if opts.KEVOnly {
+		scopeAnd += " AND " + kevPredicateFor("v")
+	}
+	orderBy := "v.severity ASC, if(" + kevPredicateFor("v") + ", 0, 1) ASC, v.discovered_at DESC"
 	if opts.Sort == "cvss_score" {
 		orderBy = "v.cvss_score DESC, " + orderBy
 	}
@@ -181,8 +185,17 @@ func (c *Client) QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows error: %w", err)
 	}
-	if err := c.enrichExploits(ctx, items); err != nil {
+	if err := c.enrichFindings(ctx, items, nil); err != nil {
 		return nil, err
+	}
+	if err := c.enrichKEV(ctx, items); err != nil {
+		return nil, err
+	}
+	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
+	if opts.Sort == "epss_score" {
+		// Scores are looked up after the query, so the order is set here;
+		// the query's own order breaks ties.
+		sortByEPSS(items)
 	}
 	if items == nil {
 		items = []dto.VulnerabilityListItem{}

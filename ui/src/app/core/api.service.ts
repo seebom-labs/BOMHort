@@ -41,9 +41,12 @@ import {
   NamespaceListItem,
   NamespaceStats,
   QualityStatsResponse,
+  EPSSStatusResponse,
+  RemediationPolicy,
   OriginItem,
   SbomListOptions,
   ClusterSbomOptions,
+  KEVStatusResponse,
 } from './api.models';
 
 /** Base URL of the REST API; the app uses the nginx proxy at `/api/v1`, embedded elements point it elsewhere. */
@@ -80,6 +83,10 @@ export class ApiService {
 
   getQualityStats(): Observable<QualityStatsResponse> {
     return this.http.get<QualityStatsResponse>(`${this.baseUrl}/stats/quality`);
+  }
+
+  getEpssStatus(): Observable<EPSSStatusResponse> {
+    return this.http.get<EPSSStatusResponse>(`${this.baseUrl}/epss/status`);
   }
 
   /**
@@ -334,6 +341,10 @@ export class ApiService {
 
   getPrivateVulnerabilities(): Observable<any[]> {
     return this.http.get<any[]>(`${this.baseUrl}/private-vulnerabilities`);
+  }
+
+  getRemediationPolicy(): Observable<RemediationPolicy> {
+    return this.http.get<RemediationPolicy>(`${this.baseUrl}/remediation-policy`);
   }
 
   getArchivedRepos(page = 1, pageSize = 20): Observable<PaginatedResponse<ArchivedRepoGroup>> {
@@ -667,5 +678,9 @@ export class ApiService {
     }
     return this.http.get<PaginatedResponse<SBOMListItem>>(
       `${this.baseUrl}/namespaces/${encodeURIComponent(namespace)}/sboms`, { params });
+  }
+
+  getKevStatus(): Observable<KEVStatusResponse> {
+    return this.http.get<KEVStatusResponse>(`${this.baseUrl}/kev/status`);
   }
 }

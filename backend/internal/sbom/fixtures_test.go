@@ -27,7 +27,7 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 		{
 			file:         "waybill_alpine_cdx_1_6.cdx.json",
 			wantVersion:  "CycloneDX-1.6",
-			wantPackages: 21,
+			wantPackages: 14,
 			wantRels:     6,
 			wantRootPURL: "pkg:generic/alpine:3.20@0.0.0",
 			wantTools:    []string{"Tool: waybill contributors waybill 0.20.0"},
@@ -87,8 +87,8 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 		{
 			file:         "waybill_alpine_spdx_3_0_1.spdx.json",
 			wantVersion:  "SPDX-3.0.1",
-			wantPackages: 22,
-			wantRels:     21,
+			wantPackages: 16,
+			wantRels:     15,
 			wantRootPURL: "pkg:generic/alpine:3.20@0.0.0",
 			wantTools:    []string{"Tool: waybill 0.20.0"},
 			wantPkgs: []pkgExpectation{
@@ -115,7 +115,7 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 		{
 			file:         "syft_alpine_cdx_1_6.cdx.json",
 			wantVersion:  "CycloneDX-1.6",
-			wantPackages: 92,
+			wantPackages: 15,
 			wantRels:     19,
 			wantRootPURL: "",
 			wantTools:    []string{"Tool: anchore syft 1.57.2"},

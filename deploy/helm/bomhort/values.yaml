@@ -154,6 +154,17 @@ clickhouse:
     enabled: false
     secretName: ""
     key: ""
+  # Connect backend workloads to a TLS-enabled ClickHouse service. If custom
+  # trust or mTLS material is needed, store it in an existing Kubernetes Secret
+  # and name its data keys below; private key bytes never belong in values.
+  tls:
+    enabled: false
+    skipVerify: false
+    existingSecret: ""
+    mountPath: /etc/bomhort/clickhouse-tls
+    caKey: ""
+    clientCertKey: ""
+    clientKeyKey: ""
   cluster:
     name: bomhort-cluster
     shardsCount: 1
@@ -408,6 +419,18 @@ licensePolicy:
   existingConfigMap: ""
   # Key inside existingConfigMap that holds the policy JSON.
   existingConfigMapKey: license-policy.json
+
+# Remediation SLA policy – defines query-time due dates and overdue thresholds (ConfigMap, read-only)
+remediationPolicy:
+  enabled: true
+  mountPath: /data/config/remediation-policy.json
+  # Replace the default remediation-policy.json content entirely with a JSON string.
+  # Mutually exclusive with existingConfigMap.
+  custom: ""
+  # Name of a ConfigMap you manage yourself holding remediation-policy.json.
+  existingConfigMap: ""
+  # Key inside existingConfigMap that holds the policy JSON.
+  existingConfigMapKey: remediation-policy.json
 
 # Project groups – which parent (product) a project belongs to.
 #
@@ -722,6 +745,31 @@ cveRefresher:
       nuclei: ""
       metasploit: ""
       exploitdb: ""
+  # CISA Known Exploited Vulnerabilities (KEV) catalogue (#410). The feed is a
+  # single JSON file (~2 MB) downloaded on every run and skipped when
+  # catalogVersion and dateReleased are unchanged.
+  kev:
+    enabled: true
+    # Override the feed URL for internal https:// mirrors or file:// paths on
+    # a mounted volume in air-gapped installs. Empty = CISA's official
+    # cisagov/kev-data GitHub mirror (develop branch).
+    feedUrl: ""
+    # Optional read-only PersistentVolumeClaim mounted into the cve-refresher
+    # CronJob for air-gapped file:// mirrors (the real CISA KEV JSON is ~1.9 MB,
+    # above Kubernetes' 1 MiB ConfigMap limit). When set and feedUrl is empty,
+    # KEV_FEED_URL defaults to file://<mountPath>/<fileName>.
+    existingClaim: ""
+    mountPath: "/data/kev"
+    fileName: "known_exploited_vulnerabilities.json"
+  # EPSS scores (#64): FIRST's daily probability that a CVE is exploited in
+  # the next 30 days (one ~3 MB gzip CSV per run, 30 days kept). Findings
+  # carry epss_score / epss_percentile and the listings accept
+  # ?sort=epss_score.
+  epss:
+    enabled: true
+    # Override the feed, e.g. an internal https:// mirror or file:// on a
+    # mounted volume. Empty = the newest upstream day.
+    url: ""
   resources:
     requests:
       cpu: 100m
@@ -764,3 +812,18 @@ migrations:
 # Set to false to keep Job resources after completion (for debugging, or better visibility in ArgoCD). By default, Jobs are cleaned up after 5 minutes to prevent clutter.
 # Argo CD: set to false. A Job deleted by its TTL is reported missing and recreated by selfHeal, re-running it every few minutes.
 cleanBatchJobs: true
+
+metrics:
+  enabled: false
+  port: 9090
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  podMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  prometheusRule:
+    enabled: false
+    labels: {}

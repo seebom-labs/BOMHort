@@ -241,6 +241,7 @@ empty document, the absence of other algorithms, or post-quantum readiness.
 | `metadata.component.name` | `SBOM.DocumentName` | With version appended; unusable names use the shared fallback above |
 | `metadata.timestamp` | `SBOM.CreationDate` | RFC3339 |
 | `metadata.tools` | `SBOM.CreatorTools` | Accepts both legacy array (`tools[]`) and CycloneDX 1.5+ object (`tools.components[]`, `tools.services[]`); prefixed with `"Tool: "` |
+| `components[].type` | — | `file` components are skipped at any nesting level, with their dependency edges; files are not packages, and their `dependencies` entries do not block root inference. A package reached only through a file (`a → file → b`, or a library nested in a file component) keeps its row but gets depth unknown; no known scanner emits that shape. The protobom backend skips file nodes the same way, including SPDX `files`, but keeps a file that is the described product: Syft types the product of a directory or file scan as `file`. Documents stored before this change keep their file rows until they are re-ingested ([FAQ: Full re-ingestion from scratch](/docs/faq/#full-re-ingestion-from-scratch)); the legacy crypto repair refuses such a document ("stored software package count differs from corrected parse"), and re-ingesting it fixes that as well |
 | `components[].bom-ref` | `PackageSPDXIDs` | Used as node identifier |
 | `components[].name` | `PackageNames` | |
 | `components[].version` | `PackageVersions` | |

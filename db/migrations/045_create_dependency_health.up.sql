@@ -1,4 +1,4 @@
--- 043_create_dependency_health.up.sql
+-- 045_create_dependency_health.up.sql
 -- Maintainer health per GitHub repository (issue 82, lottery factor).
 --
 -- The cve-refresher periodically fetches contributor metrics for repos

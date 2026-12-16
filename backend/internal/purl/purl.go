@@ -84,17 +84,54 @@ var debianCodenames = map[string]string{
 }
 
 var ubuntuCodenames = map[string]string{
-	"bionic": "18.04", "focal": "20.04", "jammy": "22.04", "lunar": "23.04",
-	"mantic": "23.10", "noble": "24.04", "oracular": "24.10", "plucky": "25.04",
-	"resolute": "26.04",
+	"precise": "12.04", "trusty": "14.04", "xenial": "16.04", "yakkety": "16.10",
+	"zesty": "17.04", "artful": "17.10", "bionic": "18.04", "cosmic": "18.10",
+	"disco": "19.04", "eoan": "19.10", "focal": "20.04", "groovy": "20.10",
+	"hirsute": "21.04", "impish": "21.10", "jammy": "22.04", "kinetic": "22.10",
+	"lunar": "23.04", "mantic": "23.10", "noble": "24.04", "oracular": "24.10",
+	"plucky": "25.04", "questing": "25.10", "resolute": "26.04",
+}
+
+// bareDistroNames are qualifiers that name a distribution but no release,
+// such as "distro=ubuntu" or "distro=rocky-linux". They carry no release, so
+// DistroRelease reports none for them: advisory matching then keeps its
+// findings, exactly as it does for a PURL without a distro qualifier. Without
+// this list the name below the last "-" ("ubuntu", "linux") is returned, and
+// matching reads it as a release that matches nothing.
+var bareDistroNames = map[string]struct{}{
+	"almalinux": {}, "alpine": {}, "amazonlinux": {}, "azurelinux": {},
+	"centos": {}, "chainguard": {}, "debian": {}, "fedora": {}, "mageia": {},
+	"openeuler": {}, "opensuse": {}, "oraclelinux": {}, "redhat": {},
+	"rhel": {}, "rocky": {}, "rocky-linux": {}, "sles": {}, "suse": {},
+	"ubuntu": {}, "wolfi": {},
+}
+
+// HasVersion reports whether s carries a non-empty version: an '@' after the
+// last '/' of the path, followed by at least one character. The '@' of an
+// npm scope is not a version separator, so "pkg:npm/@scope/name" has none,
+// and neither has "pkg:npm/name@" (an empty version some generators emit).
+func HasVersion(s string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(s), "pkg:")
+	if !ok {
+		return false
+	}
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	at := strings.LastIndexByte(rest, '@')
+	return at > strings.LastIndexByte(rest, '/') && at < len(rest)-1
 }
 
 // DistroRelease returns the release a distro qualifier names: "12.7" for
 // "debian-12.7", "3.19.1" for "alpine-3.19.1" or "3.19.1", "9.9" for
 // "rhel-9.9", "12" for "bookworm", "22.04" for "jammy". It returns "" for
-// an empty qualifier. Unknown codenames are returned lower-cased as they are.
+// an empty qualifier and for a qualifier that names only a distribution.
+// Unknown codenames are returned lower-cased as they are.
 func DistroRelease(distro string) string {
 	d := strings.ToLower(strings.TrimSpace(distro))
+	if _, ok := bareDistroNames[d]; ok {
+		return ""
+	}
 	if i := strings.LastIndexByte(d, '-'); i >= 0 {
 		d = d[i+1:]
 	}
