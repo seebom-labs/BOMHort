@@ -73,7 +73,7 @@ type SortField = 'projects' | 'name' | 'versions';
                       <div class="ver-projects">
                         <a class="project-tag" *ngFor="let p of v.projects"
                            [routerLink]="['/sboms']"
-                           [queryParams]="{search: p}">{{ p }}</a>
+                           [queryParams]="{project: p}">{{ p }}</a>
                       </div>
                     </div>
                   </div>
