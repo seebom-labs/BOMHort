@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
+	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // SBOMScopeTarget identifies an SBOM matched by product ref together with the
@@ -100,6 +101,40 @@ func (c *Client) ResolveSBOMByProductRef(ctx context.Context, ref string) (strin
 		return "", err
 	}
 	return targets[0].SBOMID, nil
+}
+
+// QueryVEXDocumentStatementsForTarget returns statements for one document and SBOM.
+func (c *Client) QueryVEXDocumentStatementsForTarget(ctx context.Context, documentID, sbomID string) ([]models.VEXStatement, error) {
+	rows, err := c.Conn.Query(ctx, `
+		SELECT document_id, sbom_id, product_ref, product_purl, vuln_id, status,
+		       justification, impact_statement, action_statement,
+		       action_statement_timestamp, vex_timestamp, author, role, tooling,
+		       status_notes
+		FROM vex_statements FINAL
+		WHERE document_id = ? AND sbom_id = ?
+	`, documentID, sbomID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query VEX document %s for SBOM %s: %w", documentID, sbomID, err)
+	}
+	defer rows.Close()
+
+	var statements []models.VEXStatement
+	for rows.Next() {
+		var s models.VEXStatement
+		if err := rows.Scan(
+			&s.DocumentID, &s.SBOMID, &s.ProductRef, &s.ProductPURL, &s.VulnID, &s.Status,
+			&s.Justification, &s.ImpactStatement, &s.ActionStatement,
+			&s.ActionStatementTimestamp, &s.VEXTimestamp, &s.Author, &s.Role, &s.Tooling,
+			&s.StatusNotes,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan VEX document statement: %w", err)
+		}
+		statements = append(statements, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read VEX document statements: %w", err)
+	}
+	return statements, nil
 }
 
 // QuerySBOMVEXStatements lists the VEX statements scoped to one SBOM (#350).
