@@ -1,6 +1,6 @@
 # BOMHort Product Roadmap
 
-> Last updated: 2026-10-17
+> Last updated: 2026-12-17
 > Project Board: https://github.com/orgs/seebom-labs/projects/1
 > Milestones: [v0.8.0](https://github.com/seebom-labs/BOMHort/milestone/5)  [v0.9.0](https://github.com/seebom-labs/BOMHort/milestone/6)  [v1.0.0](https://github.com/seebom-labs/BOMHort/milestone/1)  [v1.1.0](https://github.com/seebom-labs/BOMHort/milestone/2)  [v1.2.0](https://github.com/seebom-labs/BOMHort/milestone/3)  [v2.0.0](https://github.com/seebom-labs/BOMHort/milestone/4)
 
@@ -13,14 +13,14 @@ BOMHort is transitioning from a single-instance SBOM visualization tool into an 
 The roadmap is organised around one hard deadline — the **v1.0.0 schema and API freeze** — and, since 2026-09-25, around one regulatory fact: the **EU Cyber Resilience Act's vulnerability-reporting obligations are in force since 2026-09-11**, and the first customer questionnaires asking for a CRA-grade vulnerability register have arrived. Consequently the CRA scope that Phase 4 had parked in 2027 H1 moves **into 1.0**, and 1.0 is reached in three steps:
 
 1. **v0.8.0 — Contract (Oct 2026):** the consumer-facing contract and chart hygiene that were the 1.0 blockers: MCP server #399 first, project aggregation UI #58, `source_repo` fix #355, `values.yaml` shape (#397, #391, #392, #344-I), perf #344-E — plus the two cheapest register items (#412, #266).
-2. **v0.9.0 — Vulnerability register (Nov 2026):** CRA Annex I Part II made queryable: CVSS #408, CWE #409, KEV #410, EPSS #64, remediation record #413, SLA due dates #411 — the #414 umbrella.
-3. **v1.0.0 — Freeze + CRA dashboard (Jan 2027):** CRA readiness score #141 (re-scoped onto the register), MTTR #7, auditor report bundle #62, crypto-library inventory #419, versioned docs #145. Then freeze.
-4. **v1.1.0 — Automation, Fleet & Cryptography (Apr 2027):** VEXViper epic #338, fleet views, OSV mirror, attestations #143, and the CBOM block #420 (#415–#418).
+2. **v0.9.0 — Vulnerability register (Dec 2026):** ingest correctness and the CRA register shipped, with CVSS #408, CWE #409, KEV #410, remediation #413, SLA due dates #411 and the #414 umbrella. EPSS UI completion (#64) and OSV lifecycle refresh (#511) moved to v1.0.0; CBOM inventory/policy/PQC (#415–#420) shipped early.
+3. **v1.0.0 — Freeze + CRA dashboard (Jan 2027):** CRA readiness score #141 (re-scoped onto the register), MTTR #7, auditor report bundle #62, EPSS UI #64, OSV lifecycle #511 and versioned docs #145. Then freeze.
+4. **v1.1.0 — Automation & Fleet (Apr 2027):** VEXViper epic #338, fleet views, OSV mirror and attestations #143. CBOM inventory/policy/PQC (#415–#420) and crypto-library inventory (#419) shipped early in v0.9.0.
 5. **v1.2.0 — Analytics (Jul 2027):** Scorecard, Lottery Factor, SBOM diff, tree view, blast radius, enriched export.
 
 Two rules drive sequencing. The old one still holds: **if it can't be back-filled, it lands before 1.0; if it's additive, it lands after** — the register work is additive, it lands before 1.0 for *market* reasons, not contract reasons, and the schema register below says so per row. The new one: **issues raised by the consumer side ship first** — @jeefy's #398 (✅ v0.8.0) and #399 open every release they appear in, because they are the questions an external consumer of the contract actually asked.
 
-> **Re-plan 2026-09-25.** Triggered by two customer security questionnaires
+> **Original re-plan, 2026-09-25 (superseded by the v0.9.0 release reconciliation below).** Triggered by two customer security questionnaires
 > (vulnerability register incl. CVE/CWE/CVSS/EPSS/KEV/remediation/due date → **#414**;
 > cryptographic risk management incl. CBOM inventory, crypto policy, PQC → **#420**), each
 > broken into sub-issues (#408–#413, #415–#419). Decisions:
@@ -33,6 +33,8 @@ Two rules drive sequencing. The old one still holds: **if it can't be back-fille
 > CRA-critical; **(4)** #399 is the first item of v0.8.0; **(5)** v1.1.0 → 2027-04-30,
 > v1.2.0 → 2027-07-31. The previous re-plan (2026-09-24) is preserved below where its
 > reasoning still applies.
+>
+> **Release outcome:** #64's EPSS feed/storage shipped, while its UI scope and #511 moved to v1.0.0. The full #415–#420 cryptography scope shipped in v0.9.0, including the SBOM-derived #419 inventory.
 
 ---
 
@@ -84,38 +86,40 @@ Everything that was blocking 1.0 on 2026-09-24, minus the tag. Order within the 
 | ~~#439~~ | ~~License resolution with provenance — deps.dev/Packagist/PyPI resolvers, `unapproved` category, per-package license source~~ | Migration `024` + new endpoint + DTO field | ✅ `license_source` on dependency nodes and `GET /api/v1/licenses/sources` are contract surface, so they land before the freeze. Every heuristic is documented on the License Resolution docs page, which a test keeps in sync with the code. |
 | ~~GHSA-943f-mm2v-j478~~ | ~~UI nginx injected `SERVICE_TOKEN` on write requests — anonymous upload/PATCH through the public UI~~ | nginx config (image + chart) | ✅ Token injected on `GET`/`HEAD` only; shipped in `v0.8.0-rc.3`. Release notes: CI uploads through the UI host need their own credential. Found by the 2026-10-15 audit, like the v0.9.0 ingest-correctness block below. |
 
-**Also shipped, unplanned:** SPDX license expressions (`AND`/`OR`/`WITH`) are evaluated instead of reported as unknown (#402); license exceptions from a ConfigMap, an `https://` URL or `s3://`, reloaded live and applied retroactively without re-ingest (#470); summary mode for `/projects/license-compliance` and bounded archived-packages memory (#475); installable release candidates cut from `release/vX.Y` branches.
+**Also shipped, unplanned:** SPDX license expressions (`AND`/`OR`/`WITH`) are evaluated instead of reported as unknown (#402); license exceptions from a ConfigMap, an `https://` URL or `s3://`, reloaded live and applied retroactively without re-ingest (#470); summary mode for `/projects/license-compliance` and bounded archived-packages memory (#475); installable release candidates cut from `release/vX.Y` branches. CBOM inventory, crypto policy, PQC readiness and crypto-library inventory (#415–#420) also shipped in v0.9.0, ahead of their original v1.0/v1.1 placement.
 
 **Exit criteria:** an MCP client can ask `get_project` and get de-duplicated numbers; every `values.yaml` key 1.0 promises to keep exists; `source_repo` > 90 % on the CNCF corpus; a CSV of findings with CVE ids can be downloaded.
 
-### 2b. v0.9.0 — Vulnerability register (due 2026-11-30)
+### 2b. v0.9.0 — Vulnerability register (reconciled 2026-12-17; RC pending)
+
+The following work is present on `release/v0.9`; the RC tag has not yet been cut.
 
 **First: ingest correctness (2026-10-15 audit).** A register is only as good as the rows under it, and the audit found ways to lose, hide or duplicate those rows silently. These land *before* the register columns, because every register column is computed from the rows they fix — #485's stubs have no `osv_json` for #408/#409 to backfill from, and #480's rows are invisible to every scoped view, including #459's. All are fixes, so each is backported to `release/v0.8` after merge (`make cherry-pick`) and ships as a v0.8.x patch; #446 is the exception (migration).
 
 | # | Issue | Migration | Notes |
 |---|-------|-----------|-------|
-| **#480** | `cve-refresher` writes findings without `cluster`/`namespace`/`project` | none (+ one-off backfill `INSERT … SELECT`) | The newest CVEs are the ones scoped views miss. **Before #459**, which adds more such filters. Brings the first tests for `cmd/cve-refresher`. |
-| **#485** | Un-hydrated OSV entries stored as stubs, never refreshed | none | Precondition for #408/#409 backfill. Moves the duplicated vulnerability builder into `osvutil` — #408/#409 then add their columns in one place, not two. |
-| **#482** + **#487** | Failed jobs leave half-ingested SBOMs that are never retried; watcher queries per file | none | Write `sboms` last (commit marker), defer on shutdown, decide "already queued" on the latest status per job — in one bulk query (#487) instead of N. |
-| **#446** → **#483** | `ingestion_queue.created_at` second resolution; workers claim the same jobs | `0xx` `MODIFY COLUMN created_at DateTime64(3)` on `ingestion_queue` | **Column-type change → must be pre-1.0** (Schema Change Register). #483's "keep only own claims" re-read needs #446's ordering. Not backported (migration). |
-| **#481** + **#489** | Registry resolvers cache transient failures forever; cache plumbing copied 5× | none | #489's shared cache type first, so #481's rule ("cache definite answers only") lives in one place. Plus cleanup of poisoned `registry_license_cache` rows. |
-| **#484** | Rate limit / auth logs trust client `X-Forwarded-For` | none | Small; security. |
-| **#486** | `cve-refresher` scans `sbom_packages` once per new PURL | none | Same binary as the #410/#64 feeds; fix before adding to it. |
-| **#488** | Search pages render results of an older query | none (UI) | Small. |
-| **#493** | CNCF buckets: `ClassifyKey` skips `_cdx.json`/`_spdx3.json`; `_release_*` assets would duplicate a release | none | Consumer-raised (cncf/sbom), so first. Accept CycloneDX and SPDX 3 keys; **skip `_release_*` keys** — one SBOM per release, the per-binary asset is not it. |
-| **#447** | `GET /api/v1/licenses/compliance` unpaginated, cut at 10 MiB by the ingress | none (response shape) | `PaginatedResponse[T]` like every other list. Shape change → before the freeze. Not backported. |
+| ~~**#480**~~ | `cve-refresher` writes findings without `cluster`/`namespace`/`project` | none (+ one-off backfill `INSERT … SELECT`) | ✅ Scoped refresher rows and one-off backfill shipped before #459. |
+| ~~**#485**~~ | Un-hydrated OSV entries stored as stubs, never refreshed | none | ✅ Shared `osvutil` builder; hydrated findings support register backfills. |
+| ~~**#482**~~ + ~~**#487**~~ | Failed jobs leave half-ingested SBOMs that are never retried; watcher queries per file | none | ✅ Commit-marker writes, shutdown deferral and latest-status bulk dedup shipped. |
+| ~~**#446**~~ → ~~**#483**~~ | `ingestion_queue.created_at` second resolution; workers claim the same jobs | `028_ingestion_queue_created_at_datetime64` | ✅ Millisecond queue ordering and ownership-safe claims shipped; column change landed before 1.0. |
+| ~~**#481**~~ + ~~**#489**~~ | Registry resolvers cache transient failures forever; cache plumbing copied 5× | none | ✅ Shared cache; cache only definite answers and remove poisoned rows. |
+| ~~**#484**~~ | Rate limit / auth logs trust client `X-Forwarded-For` | none | ✅ Trusted-proxy-aware client IP handling shipped. |
+| ~~**#486**~~ | `cve-refresher` scans `sbom_packages` once per new PURL | none | ✅ Bulk PURL lookup shipped. |
+| ~~**#488**~~ | Search pages render results of an older query | none (UI) | ✅ Stale search results are cancelled. |
+| ~~**#493**~~ | CNCF buckets: `ClassifyKey` skips `_cdx.json`/`_spdx3.json`; `_release_*` assets would duplicate a release | none | ✅ CycloneDX/SPDX keys supported and release-attached assets skipped. |
+| ~~**#447**~~ | `GET /api/v1/licenses/compliance` unpaginated, cut at 10 MiB by the ingress | none (response shape) | ✅ Paginated response shipped before the contract freeze. |
 
 **Second: runtime-scanner identity (#455–#461, raised 2026-10-13 by a Kubernetes runtime scanner).** A scanner that walks pods needs to say *how* a document was produced, *which image* it describes and *which workload* runs it, and needs to ask "do you already have this digest?" before scanning again. Every column is `ADD COLUMN … DEFAULT ''`, so all of it is additive — it is pre-1.0 because the upload parameters and filters are contract, and because the register's "per deployed version" only means something once a finding can be scoped to a running workload. Order is dependency order; #460 adds the 7th direct Go dependency and is decided separately.
 
 | # | Issue | Migration | Notes |
 |---|-------|-----------|-------|
-| **#459** | Ownership filters (`?cluster=`/`?namespace=`/`?project=`/`?tag=`) on `/vulnerabilities`, per-cluster/namespace vulnerability routes | none | **After #480** — until then the filters would hide every refresher finding. Columns already exist (`012`/`015`). |
-| **#455** | `origin` dimension: `cluster-scan`, `ci`, `registry`, `vendor`, `manual` | `0xx` `ADD COLUMN origin` on the 7 data tables | Fixed vocabulary, `400` on anything else; upload param, per-bucket field, `ORIGIN` default — same plumbing as `cluster`. Prerequisite for #456. |
-| **#458** | Workload identity: `workload_kind`, `workload_name`, `workload_uid` | `0xx` `ADD COLUMN` on `sboms` | Upload params + filters; `project` defaults to `workload_name`. One identity per SBOM — the `sbom_identities` table is a post-1.0 follow-up. |
-| **#457** | Image reference and digest as SBOM identity; `?digest=`, `/images/{digest}`, `HEAD` existence check | `0xx` `ADD COLUMN image_ref, image_digest` on `sboms` (+ skip index), `image_digest` on children | Digest from upload param or `pkg:oci` purl. Digest-based dedup is **opt-in** (`DEDUP_BY_IMAGE_DIGEST`), off by default. |
-| **#461** | CycloneDX 1.6 / SPDX 3.0.1 scanner fixtures; `k8s_*`/`image` identifiers read from the document | `0xx` `ADD COLUMN producer_identifiers Map(String,String)` on `sboms` | Explicit config still outranks the document; extracted values only fill empty dimensions, conflicts are logged and kept auditable. Needs #457/#458 for the target columns. |
-| **#456** | Named, scoped API keys (`API_KEYS_JSON`, `auth.apiKeys[]`): restrict a key to origins/clusters/namespaces/projects | `0xx` `ADD COLUMN uploaded_by` on `sboms` | Flat `API_KEYS` keeps working unchanged. `403` with the key *name*; names in the startup log, never the secrets. Needs #455's `origin`. |
-| **#460** | Prometheus `/metrics` + `ServiceMonitor`/`PodMonitor` in the chart | none | **Needs the dependency decision** (`prometheus/client_golang`). Labels bounded by config (`cluster`, `origin`), never `project`/`sbom_id`. |
+| ~~**#459**~~ | Ownership filters (`?cluster=`/`?namespace=`/`?project=`/`?tag=`) on `/vulnerabilities`, per-cluster/namespace vulnerability routes | none | ✅ Shipped after #480; columns already existed (`012`/`015`). |
+| ~~**#455**~~ | `origin` dimension: `cluster-scan`, `ci`, `registry`, `vendor`, `manual` | `032_image_identity` | ✅ Ownership dimension and validation shipped with image identity. |
+| ~~**#458**~~ | Workload identity: `workload_kind`, `workload_name`, `workload_uid` | `042_add_workload_identity` | ✅ Upload params and filters shipped; project defaults to workload name. |
+| ~~**#457**~~ | Image reference and digest as SBOM identity; `?digest=`, `/images/{digest}`, `HEAD` existence check | `032_image_identity` | ✅ Image identity and opt-in digest dedup shipped. |
+| ~~**#461**~~ | CycloneDX 1.6 / SPDX 3.0.1 scanner fixtures; `k8s_*`/`image` identifiers read from the document | `045_add_producer_identifiers` | ✅ Config remains authoritative; document identifiers fill only empty dimensions. |
+| ~~**#456**~~ | Named, scoped API keys (`API_KEYS_JSON`, `auth.apiKeys[]`): restrict a key to origins/clusters/namespaces/projects | `041_add_uploaded_by` | ✅ Scoped keys shipped; flat `API_KEYS` remains compatible. |
+| ~~**#460**~~ | Prometheus `/metrics` + `ServiceMonitor`/`PodMonitor` in the chart | none | ✅ Metrics shipped with bounded labels and the approved Prometheus dependency. |
 
 **Then the register.**
 
@@ -123,16 +127,18 @@ The **#414** umbrella. CRA Annex I Part II (1)–(2) in one sentence: identify a
 
 | # | Issue | Migration | Notes |
 |---|-------|-----------|-------|
-| **#408** | CVSS score, vector, version (not only the bucket); v4 support | `027` `ADD COLUMN cvss_score, cvss_vector, cvss_version` on `vulnerabilities` | Score is already computed in `osvutil` and discarded. Backfill from `osv_json`. |
-| **#409** | CWE ids from OSV `database_specific.cwe_ids` | `027` `ADD COLUMN cwe_ids Array(String)` (same migration) | Backfill from `osv_json`. Enables CRA/crypto CWE filters (CWE-327/-326/-328/-295/-916). |
-| **#410** | CISA **KEV** catalogue status — plus ENISA's exploited list as a second source and **EUVD** ids in `aliases` | `028_create_kev_catalog` (new table, keyed by CVE, `source` column) + `euvd_aliases` | Daily feed in `cve-refresher`; matched via `aliases`. **CRA Art. 14: actively exploited vulnerabilities must be reported within 24 h** — KEV is the public signal for "actively exploited". Brings an externally set `dueDate`. NIS2 questionnaires ask for the EUVD id next to the CVE; same feed plumbing, one more table. |
-| **#511** | Vulnerability **lifecycle**: the refresher re-hydrates OSV entries modified since the last run; withdrawn entries leave the counts | `0xx` `ADD COLUMN osv_modified, withdrawn_at` on `vulnerabilities` | A register with a fresh `last_refreshed_at` over stale rows is worse than none. After #485 (no stubs) and #486 (bulk refresher query); gives "register freshness" (Success Metrics) its meaning. |
-| **#64** | **EPSS** scores | `029_create_epss_scores` (new table, keyed by CVE) | **Pulled forward from v1.2.0.** Same shape as #410 (daily bulk → side table); the two share refresher plumbing and the triage rule *KEV ∨ EPSS ≥ x ∨ CVSS ≥ 9*. |
-| **#413** | VEX action statement as remediation record; `action_statement_timestamp` | `030` `ADD COLUMN action_statement_timestamp` on `vex_statements` | Surfaces what is stored; the remediation *status* column of the register. |
-| **#411** | Remediation SLA policy → policy-derived `due_date`, `overdue`, `remediation_status` | none (computed at query time from `remediation-policy.json`) | The *estimated resolution date* column. Config-driven like `license-policy.json`; KEV due date overrides. Status vocabulary beyond open/fixed (`under investigation`, `pending upstream fix`, `fix not planned`, `fixed in`, `patched`) fed by #413 and #524. No write API — public frontend. |
-| **#414** | Umbrella: docs page "Using BOMHort as a vulnerability register", `last_refreshed_at` on export and dashboard, #266 column list finalised | — | Closes when the row above is complete. |
+| ~~**#408**~~ | CVSS score, vector, version (not only the bucket); v4 support | `038_add_vulnerability_cvss` | ✅ Persisted, queried, exported and backfilled. |
+| ~~**#409**~~ | CWE ids from OSV `database_specific.cwe_ids` | `035_add_vulnerability_cwe_ids` | ✅ Persisted, queried, exported and backfilled. |
+| ~~**#410**~~ | CISA **KEV** catalogue status and distribution aliases | `043_create_kev_catalog` | ✅ Daily KEV sync and alias-aware findings; feeds drive due-date overrides. |
+| **#511 → v1.0.0** | Vulnerability lifecycle: refresh modified and withdrawn OSV entries | deferred | Moved to v1.0.0; the daily refresher does not yet update existing findings. |
+| **#64 → v1.0.0** | EPSS scores, UI prioritisation and dashboard | `044_create_epss_scores` (backend shipped) | EPSS feed/storage shipped; the remaining issue scope (UI, prioritisation and final register integration) moved to v1.0.0. |
+| ~~**#413**~~ | VEX action statement as remediation record; `action_statement_timestamp` | `036_add_vex_action_statement_timestamp` | ✅ Persisted and surfaced in the register. |
+| ~~**#411**~~ | Remediation SLA policy → policy-derived `due_date`, `overdue`, `remediation_status` | none (computed at query time from `remediation-policy.json`) | ✅ Policy-derived due dates and KEV overrides shipped; no write API. |
+| ~~**#414**~~ | Umbrella: vulnerability-register docs, freshness and final CSV column list | — | ✅ Register docs and export fields shipped; #64 UI and #511 lifecycle explicitly deferred to v1.0. |
 
-**Exit criteria:** `GET /api/v1/projects/{name}/vulnerabilities` and the CSV export carry `cve_id, aliases, cwe_ids, cvss_score, cvss_vector, epss_score, epss_percentile, kev_listed, kev_due_date, vex_status, remediation_status, action_statement, action_statement_timestamp, discovered_at, osv_modified, due_date, last_refreshed_at`; withdrawn findings are excluded by default; the dashboard shows overdue and KEV counts.
+**Also shipped in v0.9.0:** Crypto assets and inspection evidence (#415), fleet inventory (#416), policy evaluation (#417), PQC readiness (#418), and SBOM-derived crypto-library inventory (#419), closing umbrella #420. These were pulled forward from v1.0/v1.1; the v1.0/v1.1 roadmap below records them as delivered, not remaining work.
+
+**Exit criteria (met for v0.9):** Project vulnerability endpoints and CSV carry CVE/aliases, CWE, CVSS, KEV, remediation, action statement, due-date and refresh fields; the dashboard shows overdue and KEV counts. EPSS UI completion (#64) and modified/withdrawn OSV lifecycle (#511) are tracked in v1.0.0, not claimed as v0.9 deliverables.
 
 ### 2c. v1.0.0 — Freeze + CRA dashboard (due 2027-01-31)
 
@@ -141,7 +147,8 @@ The **#414** umbrella. CRA Annex I Part II (1)–(2) in one sentence: identify a
 | **#141** | **CRA compliance dashboard** — readiness score per project/cluster | New endpoint + UI, no migration | **Moved from v1.2.0 and re-scoped.** The 2026-09-24 plan made it wait for #140 (workloads), #143 (attestations) and #62. It no longer does: the score is computed from what v0.9.0 stores — SBOM coverage per project, register completeness (CVSS/CWE present), open KEV findings, overdue findings (#411), VEX coverage, refresh age. #140/#143 become *additional inputs* in v1.1.0, not prerequisites. |
 | **#7** | CVE fix time (MTTR) per project | `031_create_vulnerability_resolutions` (new table) | **Moved from v1.2.0.** CRA "remediate without delay" needs the backwards-looking number next to #411's forward-looking one. Detection in `parsing-worker` (finding disappears between versions) and on VEX `fixed`/`not_affected`. *Stretch: if the December soak needs the time, #7 drops to v1.1.0 — the table is additive.* |
 | **#62** | Auditor report bundle | Endpoint | **Moved from v1.1.0.** 1.0 scope: CSV + JSON bundle per project/fleet with a manifest (`sha256`, `generated_at`, `last_refreshed_at`, policy versions). **PDF only after the `gofpdf` vs `pdfcpu` decision** — not a 1.0 blocker. |
-| **#419** | Cryptographic **library** inventory from existing SBOMs (`crypto-libraries.json`, PURL match) | `032_create_crypto_libraries` (new table) | New. Works on every SBOM already ingested, no CBOM needed; first defensible answer to "cryptographic inventory" (#420) and the CRA "state-of-the-art encryption" evidence. Small. The CBOM block stays in v1.1.0. |
+| **#64** | EPSS UI, prioritisation and final register integration | `044_create_epss_scores` (backend storage/feed shipped) | Complete the API-backed score display, vulnerability prioritisation and dashboard; EPSS data ingestion is already in v0.9.0. |
+| **#511** | Vulnerability lifecycle: refresh modified and withdrawn OSV entries | additive ClickHouse columns (design required) | Keep existing findings current without changing first-discovered timestamps; withdrawn findings leave active counts. |
 | **#512** | **SARIF** export (`?format=sarif`) next to CSV on the same endpoints | Endpoint, no migration | A second serialisation of a frozen shape → decided before the freeze. Same column list as #266; VEX `not_affected` becomes a SARIF suppression. The CI-gating path (#513, #521) consumes it in v1.1.0. |
 | **#531** | Malicious-package findings (`MAL-`) and look-alike names as their own kind | `03x` `ADD COLUMN finding_kind` on `vulnerabilities`, `lookalike_of` on `sbom_packages` | OSV already delivers `MAL-` records; today they sort to the bottom as `UNKNOWN`. Forced `CRITICAL`, never globally VEX-suppressible, dashboard tile. Look-alike via deps.dev `GetSimilarlyNamedPackages`, hint not finding. Small, and the one finding kind that must not wait. |
 | **#537** | SBOM **quality score** per document (NTIA / TR-03183 minimum elements), aggregated by producer tool and origin | `03x` `ADD COLUMN quality_score UInt8, quality_flags Array(LowCardinality(String))` on `sboms` | "Is this SBOM usable at all?" is the first procurement question; #493 observed the problem, this makes it a number. Report-only by default; #517 may gate on it. Parse-time, no new source. |
@@ -149,7 +156,7 @@ The **#414** umbrella. CRA Annex I Part II (1)–(2) in one sentence: identify a
 | **#518** | **Trend over time** — findings, violations, versions as a series per fleet scope and per project | Query-time `GROUP BY toStartOfInterval`; decides the fate of `dashboard_stats_mv` (#344) | "Are we getting better?" is the first question an auditor asks of a register. No new storage; *stretch like #7 — drops to v1.1.0 if the soak needs the time.* Series: count by severity, net-new since previous version, fixed, mean days open; period selector and a second-project comparison line in the UI. |
 | **#519** | SVG status **badges** per project | Endpoint, no migration | Cheap, public, stdlib `text/template`. Reads the project query; cached per TTL. |
 | **#145** | Versioned documentation | Docs infra | Must ship **with** the tag. |
-| — | Migration guide + `values.yaml` stability review | Process | Covers every new key since v0.7: `mcp.*` (#399), `existingConfigMap` (#397), `seedJob` **removed** (#391), `apiGateway.queryLimits.*` (#344-I), image pin (#392), `kev.*`/`epss.*` feed URLs and skips (#410, #64), `remediationPolicy.*` (#411), `cryptoLibraries.*` (#419). |
+| — | Migration guide + `values.yaml` stability review | Process | Covers every new key since v0.7: `mcp.*` (#399), `existingConfigMap` (#397), `seedJob` **removed** (#391), `apiGateway.queryLimits.*` (#344-I), image pin (#392), `kev.*`/`epss.*` feed URLs and skips (#410, #64), `remediationPolicy.*` (#411), crypto settings (#415–#420). |
 | — | `AGENTS.md` dependency list | Docs | 5 → 6 direct dependencies (`modelcontextprotocol/go-sdk >= v1.4.1`). No further dependency for the register: KEV/EPSS are HTTP + JSON/CSV, stdlib. |
 | — | December soak | Process | v0.9.0 runs on the CNCF instance for four weeks before the tag; register numbers are compared against the questionnaire answers given by hand. |
 
@@ -171,8 +178,8 @@ The **#414** umbrella. CRA Annex I Part II (1)–(2) in one sentence: identify a
 - [x] ~~One row per `(vuln_id, purl)` — latest VEX wins (#335)~~ · ~~`cluster` in `SBOMListItem` (#177)~~
 - [x] ~~Project-centric read model + de-duplicated counts (#398)~~
 - [x] **v0.8.0:** ~~MCP server + `mcp.*` (#399)~~ · ~~Aggregated SBOM View (#58)~~ · ~~`source_repo` fallback (#355)~~ · ~~`existingConfigMap` (#397)~~ · ~~seed job (#391)~~ · ~~ClickHouse floor (#392)~~ · ~~perf E + I (#344)~~ · ~~CVE id/aliases (#412)~~ · ~~CSV export (#266)~~ · ~~license provenance (#439)~~ · ~~UI proxy write auth (GHSA-943f-mm2v-j478)~~
-- [ ] **v0.9.0:** ingest correctness (#480, #485, #482, #487, #446, #483, #481, #489, #484, #486, #488) · CVSS (#408) · CWE (#409) · KEV (#410) · EPSS (#64) · remediation record (#413) · SLA due dates (#411) · register docs (#414) · lifecycle (#511)
-- [ ] **v1.0.0:** CRA dashboard (#141) · MTTR (#7, stretch) · report bundle (#62) · crypto-library inventory (#419) · SARIF (#512) · trend (#518, stretch) · badges (#519) · versioned docs (#145) · migration guide + values review
+- [x] **v0.9.0:** ~~ingest correctness (#480, #485, #482, #487, #446, #483, #481, #489, #484, #486, #488)~~ · ~~runtime identity (#455–#461)~~ · ~~CVSS (#408)~~ · ~~CWE (#409)~~ · ~~KEV (#410)~~ · ~~remediation record (#413)~~ · ~~SLA due dates (#411)~~ · ~~register docs (#414)~~ · ~~CBOM/crypto inventory and policy (#415–#420)~~
+- [ ] **v1.0.0:** CRA dashboard (#141) · MTTR (#7, stretch) · report bundle (#62) · EPSS UI (#64; backend feed shipped in v0.9) · OSV lifecycle (#511) · SARIF (#512) · trend (#518, stretch) · badges (#519) · versioned docs (#145) · migration guide + values review
 
 ### Milestone map
 
@@ -181,9 +188,9 @@ Every open issue carries a milestone — "no milestone" is not a valid state.
 | Milestone | Due | Theme | Open issues |
 |-----------|-----|-------|-------------|
 | [v0.8.0](https://github.com/seebom-labs/BOMHort/milestone/5) | ✅ 2026-10-17 | Contract | ~~#399~~, ~~#58~~, ~~#355~~, ~~#397~~, ~~#391~~, ~~#392~~, ~~#344~~ (E+I), ~~#412~~, ~~#266~~, ~~#439~~, ~~GHSA-943f-mm2v-j478~~ |
-| [v0.9.0](https://github.com/seebom-labs/BOMHort/milestone/6) | 2026-11-30 | Ingest correctness + vulnerability register | #480, #485, #482, #487, #446, #483, #481, #489, #484, #486, #488, #408, #409, #410, #64, #511, #413, #411, #414 |
-| [v1.0.0](https://github.com/seebom-labs/BOMHort/milestone/1) | 2027-01-31 | Freeze + CRA dashboard | #141, #7, #62, #419, #512, #531, #537, #536, #518, #519, #145 |
-| [v1.1.0](https://github.com/seebom-labs/BOMHort/milestone/2) | 2027-04-30 | Automation, fleet & cryptography | #338, #336, #333, #337, #334 (UI), #138 (API/UI), #267, #176, #140, #57, #136, #60, #143, #420, #415, #416, #417, #418, #490, #513, #521, #520, #509, #514, #515, #524, #525, #527, #528, #529, #530, #533, #535, #538, #539 |
+| [v0.9.0](https://github.com/seebom-labs/BOMHort/milestone/6) | 2026-12-17 (RC pending) | Ingest correctness + vulnerability register + cryptography | — (0 open issues; #64 UI and #511 lifecycle moved to v1.0.0) |
+| [v1.0.0](https://github.com/seebom-labs/BOMHort/milestone/1) | 2027-01-31 | Freeze + CRA dashboard | #141, #7, #62, #64, #511, #512, #531, #537, #536, #518, #519, #145 |
+| [v1.1.0](https://github.com/seebom-labs/BOMHort/milestone/2) | 2027-04-30 | Automation & fleet | #338, #336, #333, #337, #334 (UI), #138 (API/UI), #267, #176, #140, #57, #136, #60, #143, #490, #513, #521, #520, #509, #514, #515, #524, #525, #527, #528, #529, #530, #533, #535, #538, #539 |
 | [v1.2.0](https://github.com/seebom-labs/BOMHort/milestone/3) | 2027-07-31 | Analytics | #61, #82, #38, #56, #63, #532, #534, #255, #254, #510, #516, #517 |
 | [v2.0.0](https://github.com/seebom-labs/BOMHort/milestone/4) | — | breaking only | #268 |
 
@@ -193,9 +200,9 @@ Every open issue carries a milestone — "no milestone" is not a valid state.
 
 ---
 
-## Phase 3: Automation, Fleet Operations & Cryptography (v1.1.0, due 2027-04-30)
+## Phase 3: Automation & Fleet Operations (v1.1.0, due 2027-04-30)
 
-**Theme:** Make BOMHort a first-class platform for *automated* supply-chain workflows — starting with VEX generation — finish the fleet-scale views, and add the cryptographic dimension the register lacks.
+**Theme:** Make BOMHort a first-class platform for *automated* supply-chain workflows — starting with VEX generation — and finish the fleet-scale views.
 
 ### 3a. Epic #338 — Automated VEX generation (VEXViper integration)
 
@@ -228,17 +235,18 @@ Every open issue carries a milestone — "no milestone" is not a valid state.
 | **#539** | **Reference cluster scanner** (own repository) + scanner conformance list in the docs | Out of tree; docs page in BOMHort | The v0.9.0 identity set (#455–#461) needs one thing that sends it. Generator stays syft/trivy; prefers the image's attestation (#525). Kind-tested against the chart. |
 | **#399** (write tools) | MCP write/mutation tools, if ever wanted | The 1.0 server is read-only by design. |
 
-### 3c. Cryptography — the #420 umbrella (CBOM)
+### 3c. Cryptography — the #420 umbrella (delivered early in v0.9.0)
 
-The second questionnaire: cryptographic inventory, crypto agility, PQC migration, deprecated algorithms. #419 (library inventory from SBOMs) ships in 1.0 as the no-new-input answer; the CBOM-based block lands here. It is CycloneDX 1.6 — same pipeline, three new tables, all additive.
+The second questionnaire covered cryptographic inventory, crypto agility, PQC migration and deprecated algorithms. The complete #415–#420 scope shipped in v0.9.0, ahead of the original v1.1.0 plan. The implementation consumes CycloneDX 1.6 CBOMs and derives a complementary library inventory from existing SBOMs.
 
 | # | Issue | Migration | Notes |
 |---|-------|-----------|-------|
-| **#415** | Ingest CycloneDX 1.6 `cryptographic-asset` components → `crypto_assets` | `03x_create_crypto_assets` | Base. Today a CBOM is mis-filed as packages without PURL. |
-| **#416** | Cryptographic inventory — algorithms, protocols, certificates (expiry), keys per project/fleet | none | Fourth dimension next to packages/vulns/licenses. |
-| **#417** | `crypto-policy.json` + `crypto-exceptions.json` — deprecated/forbidden algorithms, key sizes, protocol versions; BSI TR-02102 / NIST SP 800-131A example profiles | `03x_create_crypto_compliance` | Exact precedent: license policy. |
-| **#418** | PQC readiness — `quantum_vulnerable` / `hybrid` / `pqc` classification, readiness % per project, migration list, trend | reuses `crypto_compliance` | Agility is reported as *indicators* only — see #420 for what is and is not claimed. |
-| **#420** | Umbrella: docs page, exports | — | Closes with #418. |
+| ~~**#415**~~ | Ingest CycloneDX 1.6 `cryptographic-asset` components → `crypto_assets` | `039_create_crypto_assets` | ✅ CBOM ingestion shipped. |
+| ~~**#416**~~ | Cryptographic inventory — algorithms, protocols, certificates (expiry), keys per project/fleet | `040_crypto_endpoint_evidence` | ✅ Fleet inventory and evidence shipped. |
+| ~~**#417**~~ | Crypto policy and exceptions for deprecated/forbidden algorithms, key sizes and protocol versions | `039_create_crypto_assets`, `040_crypto_endpoint_evidence` | ✅ Policy evaluation shipped. |
+| ~~**#418**~~ | PQC readiness — `quantum_vulnerable` / `hybrid` / `pqc` classification, readiness and migration list | `039_create_crypto_assets`, `040_crypto_endpoint_evidence` | ✅ PQC readiness shipped as indicators. |
+| ~~**#419**~~ | Cryptographic library inventory derived from existing SBOMs | query over existing SBOM data | ✅ Shipped; no separate migration required. |
+| ~~**#420**~~ | Umbrella: docs page, exports | — | ✅ Closed with the delivered crypto scope. |
 
 ### 3d. Developer workflow and inventory depth
 
@@ -252,7 +260,7 @@ The register (v0.9.0) answers the auditor; this block answers the developer on a
 | **#509** | Outdated components: latest upstream version + version distance per package (`?outdated=`) | `0xx` `ADD COLUMN package_latest_versions, package_version_distance` on `sbom_packages` | Reuses the registry resolvers and their cache; `version-skew` compares projects with each other, this compares with upstream. Input to #517. |
 | **#514** | First-party / internal component rules (`internal-components.json`): declared license, no public lookups, source `internal` | none (rules file, live-reloaded via `rulesource`, retroactive via `license_recheck`) | Removes the operator's own code from the `unknown` license number and from registry/GitHub rate limits. |
 | **#515** | Private advisories (`private-vulnerabilities.json`, OSV schema) merged with public findings; `source` column | `0xx` `ADD COLUMN source LowCardinality(String) DEFAULT 'osv'` on `vulnerabilities` | Embargoed CVEs and vendor PSIRT bulletins reach the register before OSV does. Client-side OSV range matcher, same vocabulary as #60's mirror. |
-| **#524** | Pluggable OSV-format advisory feeds (`ADVISORY_SOURCES`, PURL-prefix authority) + distro-aware matching: a feed hit suppresses the upstream range match for the same CVE; per-component status vocabulary and location stored | `0xx` `ADD COLUMN advisory_source, advisory_status, component_location` on `vulnerabilities` | Generalises #515 (a private feed is one `s3://`/`file://` entry) and #60 (a mirror is one more `all.json`). Fixes the backport false positives on `pkg:apk`/`deb`/`rpm`. Feed licence is the operator's check, documented. |
+| **#524** | Pluggable OSV-format advisory feeds (`ADVISORY_SOURCES`, PURL-prefix authority) + distro-aware matching: a feed hit suppresses the upstream range match for the same CVE; per-component status vocabulary and location stored | Schema foundation in `029_add_advisory_feeds` (release/v0.9) | Generalises #515 (a private feed is one `s3://`/`file://` entry) and #60 (a mirror is one more `all.json`). Fixes backport false positives on `pkg:apk`/`deb`/`rpm`; remaining issue work stays in v1.1.0. |
 | **#525** | Ingest SBOM attestations from OCI registries by digest (`INGEST_REGISTRY_REFS`, empty-body upload with `?image=`); predicate type, SLSA builder id, EOL predicate, verification state recorded | `0xx` `ADD COLUMN attestation_predicate, attestation_verified, builder_id` on `sboms` | Fourth ingestion source after dir/S3/upload; envelope goes to the document store. Verification failure is recorded, not fatal. **Keyless verification needs sigstore libraries — explicit dependency decision before implementation.** Read side is #143's provenance tab. |
 
 **Enrichment beyond OSV** — the register stores what OSV returns; these rows add the axes OSV does not carry. Every source below is free, pullable in bulk (git or daily dump, no key) and CC0/CC-BY/MIT/BSD — share-alike (CC-BY-SA) and non-redistributable feeds are deliberately not on the list, because stored derived data would inherit their terms.
@@ -260,11 +268,11 @@ The register (v0.9.0) answers the auditor; this block answers the developer on a
 | # | Issue | Migration | Notes |
 |---|-------|-----------|-------|
 | **#527** | Rich CVE record from the CVE List (`cvelistV5`, hourly git): SSVC decision points from the CISA ADP container, ADP CVSS/CWE fallback, `affected[].packageURL` | `03x_create_cve_records` (new table) | The decision axis next to EPSS (#64) and KEV (#410): Track / Attend / Act. CVE JSON 5.2 carries PURLs — long-term the CPE question answers itself. Same loader shape as #60/#524 (`CVELIST_SOURCE=file://` for air-gap). |
-| **#528** | Public exploit-code signal per CVE (Nuclei, Metasploit, Exploit-DB references) | `03x_create_exploit_refs` (new table) + `exploit_available` on `vulnerabilities` | Three git clones, daily, MIT/BSD/GPL-data. The due-date override chain in #411 becomes KEV > exploit available > SSVC Attend/Act > EPSS threshold. |
+| **#528** | Public exploit-code signal per CVE (Nuclei, Metasploit, Exploit-DB references) | Schema foundation in `033_create_exploit_refs` (release/v0.9) | Three git clones, daily, MIT/BSD/GPL-data. Remaining feed/query work stays in v1.1.0; the due-date override chain in #411 can then use KEV > exploit available > SSVC Attend/Act > EPSS threshold. |
 | **#529** | Version publication status: `published_at`, deprecated / yanked / retracted / unlisted, build provenance (SLSA / Sigstore attestation) | `03x` `ADD COLUMN package_published_at, package_version_status, package_provenance` on `sbom_packages` | deps.dev `GetVersionBatch` (≤ 5000/call) + one more field from the packuments the registry resolvers already fetch. Input to #517 `cooldown`, to #516 (provenance judged there) and to a dashboard age histogram. |
-| **#530** | Concluded vs. declared license + attribution NOTICE export (ClearlyDefined resolver, CC0) | `03x` `ADD COLUMN license_discrepancy` on `sbom_packages` | Declared still wins (AGENTS.md rule); a scan-derived disagreement is a flag, not an override. `GET …/notices` is the attribution row of #62. Decision-log entry + golden row before merge. |
+| **#530** | Concluded vs. declared license + attribution NOTICE export (ClearlyDefined resolver, CC0) | Schema foundation in `037_add_license_discrepancy` (release/v0.9) | Declared still wins (AGENTS.md rule); a scan-derived disagreement is a flag, not an override. `GET …/notices` is the attribution row of #62. Decision-log entry + golden row before merge. |
 
-**Exit criteria:** An external tool can discover new findings without polling, push VEX idempotently and see the result; cluster/namespace views exist in the UI; OSV/KEV/EPSS work offline; a CBOM ingested next to an SBOM yields an inventory, policy findings and a PQC readiness figure; **a pull request can be gated on an SBOM without a stored project or a static secret, and first-party packages stop counting as unknown; a distro-backported fix is not an open finding, and an image's signed SBOM is ingested from the registry without a scanner re-generating it; a finding shows SSVC, exploit-code and publication status next to CVSS, and a NOTICE file downloads per project.**
+**Exit criteria:** An external tool can discover new findings without polling, push VEX idempotently and see the result; cluster/namespace views exist in the UI; OSV/KEV/EPSS work offline. CBOM inventory, crypto policy and PQC readiness (#415–#420) are already in the v0.9.0 release branch. Remaining goals: **a pull request can be gated on an SBOM without a stored project or a static secret, and first-party packages stop counting as unknown; a distro-backported fix is not an open finding, and an image's signed SBOM is ingested from the registry without a scanner re-generating it; a finding shows SSVC, exploit-code and publication status next to CVSS, and a NOTICE file downloads per project.**
 
 ---
 
@@ -311,44 +319,45 @@ Everything that touches `db/migrations/` or a frozen response shape, in one plac
 | — (parser only) ✅ | #355 | `documentNamespace` fallback in `extractSourceRepo` | **pre** (v0.8.0) | makes #332 true |
 | — (DTO + query) ✅ | #412 | `cve_id`, `aliases` on finding DTOs; lookups by alias | **pre** (v0.8.0) | market (additive) |
 | — (endpoint) ✅ | #266 | CSV export | **pre** (v0.8.0) | market (additive) |
-| `0xx_ingestion_queue_created_at_datetime64` | #446 | `MODIFY COLUMN created_at DateTime64(3)` on `ingestion_queue` | **pre** (v0.9.0) | **contract** — a column-type change, not allowed after 1.0. Number assigned at merge; the planned numbers below shift if it lands first. |
-| `0xx_add_origin` | #455 | `ADD COLUMN origin LowCardinality(String) DEFAULT ''` on the 7 data tables | **pre** (v0.9.0) | contract (upload param + filter), additive |
-| `0xx_add_workload_identity` | #458 | `ADD COLUMN workload_kind, workload_name, workload_uid` on `sboms` | **pre** (v0.9.0) | contract (upload params), additive |
-| `0xx_add_image_identity` | #457 | `ADD COLUMN image_ref, image_digest` on `sboms` (+ skip index), `image_digest` on `sbom_packages`/`vulnerabilities` | **pre** (v0.9.0) | contract (`/images/{digest}`), additive |
-| `0xx_add_producer_identifiers` | #461 | `ADD COLUMN producer_identifiers Map(String,String)` on `sboms` | **pre** (v0.9.0) | additive (audit trail) |
-| `0xx_add_uploaded_by` | #456 | `ADD COLUMN uploaded_by` on `sboms` | **pre** (v0.9.0) | additive (attribution) |
-| — (response shape) | #447 | `/licenses/compliance` → `PaginatedResponse[T]` | **pre** (v0.9.0) | **contract** — shape change |
-| `027_add_vulnerability_cvss_cwe` | #408, #409 | `ADD COLUMN cvss_score Float32, cvss_vector String, cvss_version LowCardinality(String), cwe_ids Array(String)` on `vulnerabilities` | **pre** (v0.9.0) | market (additive; backfill from `osv_json`) |
-| `028_create_kev_catalog` | #410 | New table keyed by CVE id | **pre** (v0.9.0) | market (additive) |
-| `029_create_epss_scores` | #64 | New table keyed by CVE id | **pre** (v0.9.0) | market (additive) |
-| `0xx_add_vulnerability_lifecycle` | #511 | `ADD COLUMN osv_modified DateTime, withdrawn_at Nullable(DateTime)` on `vulnerabilities` | **pre** (v0.9.0) | correctness (additive; withdrawn rows excluded by default — a read-model change, so before the freeze) |
-| `0xx_create_euvd_aliases` + `kev_catalog.source` | #410 (extension) | New table keyed by CVE; `source` column on `kev_catalog` from the start | **pre** (v0.9.0) | market (additive) |
-| `030_add_vex_action_statement_timestamp` | #413 | `ADD COLUMN action_statement_timestamp` on `vex_statements` | **pre** (v0.9.0) | market — *but* automated VEX producers won't re-send, so capture early |
-| — (query + config) | #411 | `remediation-policy.json`; derived fields, no storage | **pre** (v0.9.0) | market (values: `remediationPolicy.*`) |
+| `027_backfill_vulnerability_ownership` | #480 | One-off ownership backfill for refresher-written findings | ✅ shipped (v0.9.0) | correctness |
+| `028_ingestion_queue_created_at_datetime64` | #446 | `MODIFY COLUMN created_at DateTime64(3)` on `ingestion_queue` | ✅ shipped (v0.9.0) | **contract** — column type changed before 1.0 |
+| `029_add_advisory_feeds` | #524 | Advisory columns and `advisory_records` table | ✅ schema in release/v0.9 | additive; remaining #524 work stays in v1.1.0 |
+| `030_add_sbom_quality_score` | #537 | Quality score and flags on `sboms` | ✅ shipped (v0.9.0) | additive |
+| `031_add_reachability` | #535 | Reachability and evidence columns on `vulnerabilities` | ✅ schema in release/v0.9 | additive; remaining #535 work stays in v1.1.0 |
+| `032_image_identity` | #455, #457 | Origin and image identity fields/indexes | ✅ shipped (v0.9.0) | additive |
+| `033_create_exploit_refs` | #528 | `exploit_refs` snapshot table | ✅ schema in release/v0.9 | additive; remaining #528 work stays in v1.1.0 |
+| `034_create_tea_snapshots` | #534 | TEA snapshots | ✅ shipped (v0.9.0) | additive |
+| `035_add_vulnerability_cwe_ids` | #409 | `ADD COLUMN cwe_ids Array(String)` on `vulnerabilities` | ✅ shipped (v0.9.0) | market (additive; backfilled) |
+| `036_add_vex_action_statement_timestamp` | #413 | `ADD COLUMN action_statement_timestamp` on `vex_statements` | ✅ shipped (v0.9.0) | market |
+| `037_add_license_discrepancy` | #530 | `license_discrepancy` on `sbom_packages` | ✅ schema in release/v0.9 | additive; remaining #530 work stays in v1.1.0 |
+| `038_add_vulnerability_cvss` | #408 | CVSS score, vector and version on `vulnerabilities` | ✅ shipped (v0.9.0) | market (additive; backfilled) |
+| `039_create_crypto_assets` | #415, #417, #418 | Cryptographic asset data | ✅ shipped (v0.9.0) | additive |
+| `040_crypto_endpoint_evidence` | #416–#418 | `evidence_json` on `crypto_documents` | ✅ schema in release/v0.9 | additive |
+| `041_add_uploaded_by` | #456 | Upload attribution on `sboms` | ✅ shipped (v0.9.0) | additive |
+| `042_add_workload_identity` | #458 | Workload kind, name and UID on `sboms` | ✅ shipped (v0.9.0) | additive |
+| `043_create_kev_catalog` | #410 | KEV catalogue | ✅ shipped (v0.9.0) | market (additive) |
+| `044_create_epss_scores` | #64 | EPSS feed and score storage (UI remains for v1.0) | ✅ shipped (v0.9.0) | market (additive) |
+| `045_add_producer_identifiers` | #461 | Producer identifiers on `sboms` | ✅ shipped (v0.9.0) | additive (audit trail) |
+| — (response shape) | #447 | `/licenses/compliance` → `PaginatedResponse[T]` | ✅ shipped (v0.9.0) | **contract** — shape change |
+| — (query + config) | #411 | `remediation-policy.json`; derived fields, no storage | ✅ shipped (v0.9.0) | market (values: `remediationPolicy.*`) |
 | — (endpoint + UI) | #141 | CRA readiness score | **pre** (v1.0.0) | market |
-| `031_create_vulnerability_resolutions` | #7 | New table | **pre** (v1.0.0, stretch) | market (additive) |
+| `04x_create_vulnerability_resolutions` | #7 | New table | **pre** (v1.0.0, stretch) | market (additive) |
 | — (endpoint) | #62 | Report bundle (CSV + JSON + manifest) | **pre** (v1.0.0) | market |
-| `032_create_crypto_libraries` | #419 | New table (or MV over `sbom_packages`) | **pre** (v1.0.0) | market (additive; values: `cryptoLibraries.*`) |
 | — (endpoint) | #512, #519 | SARIF export, SVG badges | **pre** (v1.0.0) | market (additive; `?format=` on a frozen shape is why SARIF is pre) |
 | — (query only, MV decision) | #518 | Trend series; `dashboard_stats_mv` repointed or dropped | **pre** (v1.0.0, stretch) | market |
 | `03x_create_package_index_mv` | #344-C/D/E | MV + skip indexes | post | additive |
 | `03x_add_package_latest_version` | #509 | `ADD COLUMN package_latest_versions Array(String), package_version_distance Array(UInt8)` on `sbom_packages` | post (v1.1.0) | additive |
 | `03x_add_vulnerability_source` | #515 | `ADD COLUMN source LowCardinality(String) DEFAULT 'osv'` on `vulnerabilities` | post (v1.1.0) | additive |
-| `03x_add_advisory_feed_columns` | #524 | `ADD COLUMN advisory_source, advisory_status LowCardinality(String), component_location String` on `vulnerabilities` | post (v1.1.0) | additive; `advisory_source` may replace #515's `source` if #524 lands first |
 | `03x_add_finding_kind` | #531 | `ADD COLUMN finding_kind LowCardinality(String) DEFAULT 'vulnerability'` on `vulnerabilities`, `lookalike_of Array(String)` on `sbom_packages` | post (v1.0.0) | additive |
-| `03x_add_reachability` | #535 | `ADD COLUMN reachability LowCardinality(String), evidence_source, evidence_ref String, evidence_at DateTime` on `vulnerabilities` | post (v1.1.0) | additive |
 | `03x_add_base_image` | #532 | `ADD COLUMN base_image_ref, base_image_digest` on `sboms`, `inherited_from` on `vulnerabilities` | post (v1.2.0) | additive |
 | `03x_create_cve_records` | #527 | new table `cve_records` (cve_id, cna/adp cvss, ssvc_*, cwe_ids, affected_purls, modified) | post (v1.1.0) | new table |
-| `03x_create_exploit_refs` | #528 | new table `exploit_refs` + `ADD COLUMN exploit_available UInt8, exploit_sources Array(String)` on `vulnerabilities` | post (v1.1.0) | additive |
 | `03x_add_version_status` | #529 | `ADD COLUMN package_published_at Array(DateTime), package_version_status, package_provenance Array(LowCardinality(String))` on `sbom_packages` | post (v1.1.0) | additive, parallel arrays |
-| `03x_add_license_discrepancy` | #530 | `ADD COLUMN license_discrepancy Array(String)` on `sbom_packages` | post (v1.1.0) | additive |
 | `03x_add_attestation_columns` | #525 | `ADD COLUMN attestation_predicate, builder_id LowCardinality(String), attestation_verified UInt8` on `sboms` | post (v1.1.0) | additive |
 | `03x_create_eol_cycles` | #510 | New table keyed by product + cycle | post (v1.2.0) | additive |
 | `03x_add_package_integrity` | #516 | `ADD COLUMN package_hashes Map(String,String), package_integrity Array(LowCardinality(String))` on `sbom_packages` | post (v1.2.0) | additive |
 | `03x_create_policy_violations` | #517 | New table, same shape as `license_compliance` | post (v1.2.0) | additive |
 | `03x_create_upload_jobs` | #336 | New table | post | additive |
 | `03x_create_attestations` | #143 | New table | post | additive |
-| `03x_create_crypto_assets`, `03x_create_crypto_compliance` | #415, #417 | New tables | post (v1.1.0) | additive |
 | `03x_*` | #61, #82, #255, #60 | Enrichment / overlay / mirror tables | post | additive |
 | — | #268 | Operator swap (`values.yaml` breaking) | **v2.0** | breaking |
 
@@ -382,16 +391,16 @@ INVENTORY DEPTH (v1.1.0 → v1.2.0):
                                                                                            └── #510 EOL predicate
 #60 (OSV mirror loader) ──┬── #524 feeds ──┬── #527 CVE List (SSVC) ──┐
                           └── #531 MAL-    └── #528 exploit refs ─────┼── #411 due-date chain, #414 register
-#64 EPSS ── #410 KEV ────────────────────────────────────────────────┘
+#410 KEV + #64 EPSS feed/storage (UI remains v1.0) ── register triage
 #338 (generate) ── #535 evidence ── core (manage) ── #533 export ──┬── #534 TEA ── #256 document store
 #538 (upstream VEX) ──┘                                             └── #525 OCI publish (shared dep decision)
 #455–#461 identity ── #539 reference scanner ── #532 base-image attribution ── #518 trend
 #529 (version status) ──┬── #517 cooldown      #530 (ClearlyDefined) ──┬── #62 NOTICE export
                         └── #516 provenance                             └── license decision log
 
-CRYPTO (#420):
-#419 (library inventory, SBOM-only)                         v1.0.0
-#415 (CBOM ingest) ── #416 (inventory) ── #417 (policy) ── #418 (PQC)   v1.1.0
+CRYPTO (#420) — delivered in v0.9.0:
+#415 (CBOM ingest) ── #416 (inventory) ── #417 (policy) ── #418 (PQC)
+                                  #419 (library inventory from SBOMs)
                                                  └── #409 (CWE-327 filter on the register)
 
 INGEST CORRECTNESS (v0.9.0, before the register):
@@ -456,9 +465,9 @@ Consequences, all `values.yaml` shape and therefore 1.0: pin `>= v1.4.1` and add
 
 The rule limits supply-chain exposure in a supply-chain tool. For MCP the hand-rolled alternative would reproduce the advisories above from scratch with nobody auditing it; taking the reviewed SDK on a pinned floor is the safer trade. The register needs **no** new dependency: KEV is one JSON file, EPSS one gzipped CSV, both stdlib; CVSS v3 is already computed in `osvutil`, v4 is a second small table of weights. #62's PDF is the only item that would need one, which is why PDF is gated on a separate decision and not a 1.0 blocker.
 
-### Why is the CBOM block (#415–#418) in 1.1 and not with the rest of the crypto questionnaire?
+### Why was the CBOM block (#415–#418) originally scheduled for 1.1?
 
-Three reasons. It is not CRA-critical — Annex I asks for state-of-the-art encryption, not for a CBOM. It needs input almost nobody produces yet (CBOM generators are young), so shipping it in 1.0 would ship empty pages; #419 covers the same question from SBOMs everyone already has. And it is three new tables that are additive by construction — the exact profile the sequencing rule pushes past the freeze. Doing it in 1.1 also means the policy engine can reuse #411's derived-status pattern instead of inventing a third.
+The original plan deferred it because it is not CRA-critical, CBOM input was expected to be scarce, and the schema was additive. The release branch nevertheless includes the full CBOM and SBOM-derived crypto scope in v0.9.0; this is now historical rationale, not future work.
 
 ### Why did five "housekeeping" issues block a freeze — and still do?
 
@@ -494,9 +503,8 @@ All three are `LowCardinality(String) DEFAULT ''` columns; none is in `ORDER BY`
 | v0.9.0 | Register freshness | `last_refreshed_at` < 24 h on every export; KEV/EPSS feeds refreshed daily |
 | v1.0.0 | CRA readiness (#141) | Score computed for every project with ≥ 1 SBOM; score > 80 % for the managed CNCF instance |
 | v1.0.0 | Round-trip fidelity | 100 % of SBOMs ingested post-1.0 downloadable byte-identical |
-| v1.0.0 | Questionnaire test | Both customer questionnaires (#414, #420 minus CBOM) answerable from the UI/export without a spreadsheet |
+| v1.0.0 | Questionnaire test | Both customer questionnaires (#414 and #420) answerable from the UI/export without a spreadsheet |
 | v1.1.0 | Automated triage | VEXViper `watch` pass over 15 000 SBOMs < 60 s; 0 duplicate VEX rows |
-| v1.1.0 | Cryptography | A cbomkit CBOM ingested next to its SBOM yields inventory, findings and a PQC figure |
 | v1.2.0 | Prioritisation depth | Scorecard + Lottery Factor on every resolved upstream repo |
 
 ---
