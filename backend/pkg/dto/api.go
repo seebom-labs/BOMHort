@@ -616,6 +616,34 @@ type VersionSkewResponse struct {
 	PageSize            uint64            `json:"page_size"`
 }
 
+// LotteryFactorItem is one at-risk package in the lottery factor report
+// (issue 82). LastCommit is a YYYY-MM-DD date string.
+type LotteryFactorItem struct {
+	PackageName       string   `json:"package_name"`
+	RepoURL           string   `json:"repo_url"`
+	LotteryFactor     int      `json:"lottery_factor"`
+	ActiveMaintainers int      `json:"active_maintainers"`
+	TopContributorPct float64  `json:"top_contributor_pct"`
+	LastCommit        string   `json:"last_commit"`
+	UsedByProjects    uint64   `json:"used_by_projects"`
+	RiskFlags         []string `json:"risk_flags"`
+}
+
+// LotteryFactorSummary aggregates the dependency_health table.
+type LotteryFactorSummary struct {
+	TotalPackagesAnalyzed uint64 `json:"total_packages_analyzed"`
+	LotteryFactor1        uint64 `json:"lottery_factor_1"`
+	LotteryFactor2        uint64 `json:"lottery_factor_2"`
+	ArchivedDependencies  uint64 `json:"archived_dependencies"`
+	StaleDependencies     uint64 `json:"stale_dependencies"`
+}
+
+// LotteryFactorResponse wraps the lottery factor statistics response.
+type LotteryFactorResponse struct {
+	AtRiskPackages []LotteryFactorItem  `json:"at_risk_packages"`
+	Summary        LotteryFactorSummary `json:"summary"`
+}
+
 // DependencySearchProject represents a project using a specific package.
 type DependencySearchProject struct {
 	ProjectName string `json:"project_name"`

@@ -277,6 +277,7 @@ S3 project grouping continues to use the source path. See the
 | GET | `/api/v1/stats/dashboard` | Dashboard statistics (incl. VEX effective/suppressed, license breakdown) |
 | GET | `/api/v1/stats/dependencies?limit=N` | Top-N dependencies cross-project with vuln count |
 | GET | `/api/v1/stats/version-skew?page=&page_size=&search=` | Packages with inconsistent versions across projects (paginated, searchable) |
+| GET | `/api/v1/stats/lottery-factor?threshold=&sort_by=` | Single-maintainer risk per dependency repo (issue 82): lottery factor 1 to 5, risk flags, used-by project counts, summary |
 | GET | `/api/v1/sboms?page=&page_size=&search=&digest=&image=` | Paginated SBOM list with package/vuln counts and optional image identity filters |
 | GET | `/api/v1/images` | Image reference/digest inventory with counts, worst severity, and first/last seen |
 | GET/HEAD | `/api/v1/images/{digest}` | SBOMs and ownership tuples for one immutable image digest |
@@ -519,6 +520,7 @@ one bucket is nested and another flat.
 | `epss_sync_status` | ReplacingMergeTree(last_attempt_at) | (source, status) | Newest EPSS sync attempt per outcome (`loaded`, `unchanged`, `failed`, `skipped`) with its error (migration `044`); `GET /api/v1/epss/status` reads it |
 | `github_license_cache` | ReplacingMergeTree | (repo) | Cache for resolved GitHub licenses (avoids API redundancy) |
 | `github_repo_metadata` | ReplacingMergeTree | (repo) | GitHub repo metadata (archived, fork, stars, pushed_at) for dependency health |
+| `dependency_health` | ReplacingMergeTree(fetched_at) | (repo_url) | Maintainer health per GitHub repo (migration `045`, issue 82): contributor counts, lottery factor 1 to 5, stale/archived/bus-factor inputs. Reference data keyed by repo, no ownership columns; refreshed by the cve-refresher for packages in at least two SBOMs, cached 7 days |
 | `registry_license_cache` | ReplacingMergeTree | (registry, package) | Cache for npm/NuGet/deps.dev/Packagist/PyPI resolved licenses; negatives stored as `!<reason>` |
 | `document_store` | ReplacingMergeTree | (sbom_id) | Reference + sha256 of the captured original SBOM bytes (#256); bytes live in the blob store |
 | `data_migrations` | ReplacingMergeTree | (name) | Marker rows of completed one-off data backfills (migration `027`, #480): a backfill's `INSERT … SELECT` is guarded by its own marker, so the migration directory stays re-runnable without re-scanning the big tables |

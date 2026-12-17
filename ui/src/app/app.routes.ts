@@ -100,6 +100,11 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'search/lottery-factor',
+    loadComponent: () =>
+      import('./features/search/lottery-factor.component').then((m) => m.LotteryFactorComponent),
+  },
+  {
     path: 'search',
     loadComponent: () =>
       import('./features/search/global-search-results.component').then(

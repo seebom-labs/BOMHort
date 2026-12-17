@@ -49,6 +49,7 @@ var insertSourceFiles = []string{
 	"queries_registry_cache.go",
 	"tea_snapshots.go",
 	"queries_refresh.go",
+	"dependency_health.go",
 }
 
 // resolveStringExpr flattens a Go string expression into its literal value.
