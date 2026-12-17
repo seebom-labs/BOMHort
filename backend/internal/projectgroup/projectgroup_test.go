@@ -231,6 +231,17 @@ func TestResolveNoSelfParent(t *testing.T) {
 	if _, ok := got["self"]; ok {
 		t.Error("explicit/tag self-parent must be ignored")
 	}
+
+	headless := Resolve([]Signals{
+		{Project: "payments/core", SourceRepo: "https://gitlab.example.com/payments/core/platform"},
+		{Project: "payments/core-api", SourceRepo: "https://gitlab.example.com/payments/core/api"},
+	}, nil)
+	if a, ok := headless["payments/core"]; ok {
+		t.Errorf("headless family self-parent must be ignored: %+v", a)
+	}
+	if a := headless["payments/core-api"]; a.Parent != "payments/core" || a.Source != SourceRepo || a.Owner != "payments/core" {
+		t.Errorf("payments/core-api → %+v, want payments/core via repo", a)
+	}
 }
 
 func TestRulesMatchOwnersAndSuppliers(t *testing.T) {
