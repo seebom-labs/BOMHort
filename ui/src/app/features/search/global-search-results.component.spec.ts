@@ -2,8 +2,10 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { GlobalSearchResultsComponent } from './global-search-results.component';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { provideRouter, Router, ActivatedRoute } from '@angular/router';
-import { BehaviorSubject } from 'rxjs';
+import { provideRouter, ActivatedRoute } from '@angular/router';
+import { BehaviorSubject, Subject } from 'rxjs';
+import { ApiService } from '../../core/api.service';
+import { GlobalSearchResponse } from '../../core/api.models';
 
 describe('GlobalSearchResultsComponent', () => {
   let component: GlobalSearchResultsComponent;
@@ -111,5 +113,83 @@ describe('GlobalSearchResultsComponent', () => {
     expect(component.data!.query).toBe('kubernetes');
     expect(component.data!.total_packages).toBe(7);
     expect(component.loading).toBe(false);
+  });
+
+  it('should ignore stale out-of-order response when newer response resolves first (#488)', () => {
+    vi.useFakeTimers();
+    try {
+      const api = TestBed.inject(ApiService);
+      const first$ = new Subject<GlobalSearchResponse>();
+      const second$ = new Subject<GlobalSearchResponse>();
+      const spy = vi.spyOn(api, 'globalSearch')
+        .mockReturnValueOnce(first$)
+        .mockReturnValueOnce(second$);
+
+      queryParamsSubj.next({ get: (k: string) => k === 'q' ? 'kube' : null });
+      vi.advanceTimersByTime(300);
+      expect(spy).toHaveBeenCalledWith('kube', 50);
+      expect(first$.observed).toBe(true);
+
+      queryParamsSubj.next({ get: (k: string) => k === 'q' ? 'kubernetes' : null });
+      vi.advanceTimersByTime(300);
+      expect(spy).toHaveBeenCalledWith('kubernetes', 50);
+      expect(first$.observed).toBe(false);
+      expect(second$.observed).toBe(true);
+
+      second$.next({
+        query: 'kubernetes',
+        packages: [{ package_name: 'kubernetes', purl: 'pkg:generic/kubernetes', project_count: 7 }],
+        total_packages: 7,
+        projects: [],
+        total_projects: 0,
+        vulnerabilities: [],
+        total_vulnerabilities: 0,
+        licenses: [],
+        total_licenses: 0
+      });
+      second$.complete();
+      fixture.detectChanges();
+
+      // Resolving the stale Subject afterward must not overwrite newer results.
+      first$.next({
+        query: 'kube',
+        packages: [{ package_name: 'kube-stale', purl: 'pkg:generic/kube', project_count: 99 }],
+        total_packages: 99,
+        projects: [],
+        total_projects: 0,
+        vulnerabilities: [],
+        total_vulnerabilities: 0,
+        licenses: [],
+        total_licenses: 0
+      });
+      first$.complete();
+      fixture.detectChanges();
+
+      expect(component.data!.query).toBe('kubernetes');
+      expect(component.data!.total_packages).toBe(7);
+      expect(component.loading).toBe(false);
+      const text = fixture.nativeElement.textContent as string;
+      expect(text).toContain('kubernetes');
+      expect(text).not.toContain('kube-stale');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('should keep the search stream alive after an error and reset loading on short query', () => {
+    queryParamsSubj.next({ get: (k: string) => k === 'q' ? 'kube' : null });
+    httpMock.expectOne('/api/v1/search?q=kube&limit=50').flush('boom', { status: 500, statusText: 'err' });
+    expect(component.data).toBeNull();
+    expect(component.loading).toBe(false);
+
+    queryParamsSubj.next({ get: (k: string) => k === 'q' ? 'kubernetes' : null });
+    const req = httpMock.expectOne('/api/v1/search?q=kubernetes&limit=50');
+    expect(component.loading).toBe(true);
+
+    // Shortening the query cancels the in-flight request and clears loading.
+    queryParamsSubj.next({ get: (k: string) => k === 'q' ? 'k' : null });
+    expect(req.cancelled).toBe(true);
+    expect(component.loading).toBe(false);
+    expect(component.data).toBeNull();
   });
 });
