@@ -573,3 +573,180 @@ func TestParse_OrderabilityWarnings(t *testing.T) {
 		t.Errorf("expected orderability warning for unknown lenient suffix, got:\n%s", logged)
 	}
 }
+
+func TestMatch_BinaryUpstreamRedHatAndEpoch(t *testing.T) {
+	raw := `[
+		{
+			"id": "CORP-DEB-SRC",
+			"affected": [{
+				"package": {"ecosystem": "Debian:12", "name": "openssl"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.0.11-1~deb12u2"}]}]
+			}]
+		},
+		{
+			"id": "CORP-APK-SRC",
+			"affected": [{
+				"package": {"ecosystem": "Alpine:v3.19", "name": "openssl"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.1.4-r2"}]}]
+			}]
+		},
+		{
+			"id": "CORP-REDHAT",
+			"affected": [{
+				"package": {"ecosystem": "Red Hat:enterprise_linux:9::baseos", "name": "expat"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.5.0-2.el9_4"}]}]
+			}]
+		},
+		{
+			"id": "CORP-DEB-EPOCH",
+			"affected": [{
+				"package": {"ecosystem": "Debian:12", "name": "libcap2"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1:2.66-4+deb12u1"}]}]
+			}]
+		},
+		{
+			"id": "CORP-RPM-EPOCH",
+			"affected": [{
+				"package": {"ecosystem": "Red Hat:enterprise_linux:9::baseos", "name": "openssl-libs"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1:3.5.10-1.el9_9"}]}]
+			}]
+		},
+		{
+			"id": "CORP-DEB-BIN",
+			"affected": [{
+				"package": {"purl": "pkg:deb/debian/libssl3", "ecosystem": "Debian:12"},
+				"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.0.12-1"}]}]
+			}]
+		}
+	]`
+	idx, err := Parse([]byte(raw), "private.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	gotIDs := func(purl string) map[string]bool {
+		out := map[string]bool{}
+		for _, f := range idx.Match([]string{purl}) {
+			out[f.Entry.ID] = true
+		}
+		return out
+	}
+
+	// Binary deb package with ?upstream= matches both binary-keyed and source-keyed advisories.
+	debOpen := "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12.7&upstream=openssl"
+	if got := gotIDs(debOpen); !got["CORP-DEB-SRC"] || !got["CORP-DEB-BIN"] || len(got) != 2 {
+		t.Errorf("Match(%q) = %v, want CORP-DEB-SRC and CORP-DEB-BIN", debOpen, got)
+	}
+
+	// Binary source version in ?upstream=name@ver overrides the binary version for source advisories.
+	debSrcFixed := "pkg:deb/debian/libssl3@1.0?distro=debian-12.7&upstream=openssl%403.0.11-1~deb12u2"
+	if got := gotIDs(debSrcFixed); got["CORP-DEB-SRC"] || !got["CORP-DEB-BIN"] {
+		t.Errorf("Match(%q) = %v, want only CORP-DEB-BIN (CORP-DEB-SRC fixed by upstream version)", debSrcFixed, got)
+	}
+
+	// Alpine binary ?upstream= package matches Alpine source advisory while respecting distro release.
+	apkOpen := "pkg:apk/alpine/libcrypto3@3.1.4-r1?distro=alpine-3.19.1&upstream=openssl"
+	if got := gotIDs(apkOpen); !got["CORP-APK-SRC"] || len(got) != 1 {
+		t.Errorf("Match(%q) = %v, want only CORP-APK-SRC", apkOpen, got)
+	}
+	apkOtherRel := "pkg:apk/alpine/libcrypto3@3.1.4-r1?distro=alpine-3.18.4&upstream=openssl"
+	if got := gotIDs(apkOtherRel); len(got) != 0 {
+		t.Errorf("Match(%q) = %v, want empty (wrong Alpine release)", apkOtherRel, got)
+	}
+
+	// RHEL/CentOS RPM PURLs match Red Hat ecosystem advisories.
+	rhelOpen := "pkg:rpm/rhel/expat@2.5.0-1.el9?distro=rhel-9.2"
+	if got := gotIDs(rhelOpen); !got["CORP-REDHAT"] || len(got) != 1 {
+		t.Errorf("Match(%q) = %v, want only CORP-REDHAT", rhelOpen, got)
+	}
+	rhelFixed := "pkg:rpm/rhel/expat@2.5.0-2.el9_4?distro=rhel-9.2"
+	if got := gotIDs(rhelFixed); len(got) != 0 {
+		t.Errorf("Match(%q) = %v, want empty (fixed)", rhelFixed, got)
+	}
+	centosWrongRel := "pkg:rpm/centos/expat@2.5.0-1.el8?distro=centos-8"
+	if got := gotIDs(centosWrongRel); len(got) != 0 {
+		t.Errorf("Match(%q) = %v, want empty (RHEL 9 advisory must not hit centos-8)", centosWrongRel, got)
+	}
+
+	// Debian ?epoch= qualifier is folded in so patched epoch=1 packages are not falsely flagged.
+	debEpochFixed := "pkg:deb/debian/libcap2@2.66-4+deb12u3+b1?distro=debian-12&epoch=1"
+	if got := gotIDs(debEpochFixed); len(got) != 0 {
+		t.Errorf("Match(%q) = %v, want empty (epoch=1 fixed)", debEpochFixed, got)
+	}
+	debEpochOpen := "pkg:deb/debian/libcap2@2.66-1?distro=debian-12&epoch=1"
+	if got := gotIDs(debEpochOpen); !got["CORP-DEB-EPOCH"] || len(got) != 1 {
+		t.Errorf("Match(%q) = %v, want only CORP-DEB-EPOCH", debEpochOpen, got)
+	}
+
+	// RPM ?epoch= qualifier is folded in alongside rhel -> redhat normalization.
+	rpmEpochOpen := "pkg:rpm/rhel/openssl-libs@3.5.9-1.el9_9?distro=rhel-9.9&epoch=1"
+	if got := gotIDs(rpmEpochOpen); !got["CORP-RPM-EPOCH"] || len(got) != 1 {
+		t.Errorf("Match(%q) = %v, want only CORP-RPM-EPOCH", rpmEpochOpen, got)
+	}
+	rpmEpochFixed := "pkg:rpm/rhel/openssl-libs@3.5.10-1.el9_9?distro=rhel-9.9&epoch=1"
+	if got := gotIDs(rpmEpochFixed); len(got) != 0 {
+		t.Errorf("Match(%q) = %v, want empty (epoch=1 fixed)", rpmEpochFixed, got)
+	}
+}
+
+func TestMatch_ExactVersionsWithEpoch(t *testing.T) {
+	raw := `[
+		{
+			"id": "CORP-VER-EPOCH",
+			"affected": [{
+				"package": {"ecosystem": "Debian:12", "name": "libcap2"},
+				"versions": ["1:2.66-1"]
+			}]
+		},
+		{
+			"id": "CORP-VER-RAW",
+			"affected": [{
+				"package": {"ecosystem": "Debian:12", "name": "libcap2"},
+				"versions": ["2.66-1"]
+			}]
+		}
+	]`
+	idx, err := Parse([]byte(raw), "private.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	got := map[string]bool{}
+	for _, f := range idx.Match([]string{"pkg:deb/debian/libcap2@2.66-1?distro=debian-12&epoch=1"}) {
+		got[f.Entry.ID] = true
+	}
+	if !got["CORP-VER-EPOCH"] || !got["CORP-VER-RAW"] || len(got) != 2 {
+		t.Fatalf("Match exact versions with epoch = %v, want both CORP-VER-EPOCH and CORP-VER-RAW", got)
+	}
+}
+
+func TestMatch_BinaryAndSourceInSameAdvisoryPrecedenceAndDedup(t *testing.T) {
+	raw := `[
+		{
+			"id": "CORP-BIN-AND-SRC",
+			"affected": [
+				{
+					"package": {"purl": "pkg:deb/debian/libssl3", "ecosystem": "Debian:12"},
+					"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.0.11-1~deb12u2"}]}]
+				},
+				{
+					"package": {"ecosystem": "Debian:12", "name": "openssl"},
+					"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.0.11-1~deb12u9"}]}]
+				}
+			]
+		}
+	]`
+	idx, err := Parse([]byte(raw), "private.json")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	p := "pkg:deb/debian/libssl3@3.0.11-1~deb12u1?distro=debian-12.7&upstream=openssl"
+	got := idx.Match([]string{p})
+	if len(got) != 1 {
+		t.Fatalf("Match(%q) returned %d findings (%+v), want 1 deduplicated finding", p, len(got), got)
+	}
+	if got[0].Entry.ID != "CORP-BIN-AND-SRC" || got[0].FixedVersion != "3.0.11-1~deb12u2" {
+		t.Fatalf("got finding = %+v, want CORP-BIN-AND-SRC with binary fixed version 3.0.11-1~deb12u2", got[0])
+	}
+}

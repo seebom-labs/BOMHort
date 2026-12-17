@@ -138,6 +138,7 @@ The GitHub Actions workflow (`.github/workflows/release.yml`) triggers on any `v
 4. **Packages the Helm chart** with `version` and `appVersion` set to the release version, so the chart deploys exactly the images of its own release
 5. **Pushes the Helm chart** as an OCI artifact to `oci://ghcr.io/seebom-labs/bomhort/charts`
 6. **Publishes the npm packages** `@bomhort/api-client`, `@bomhort/elements`, `@bomhort/react` to npmjs.org with the release version stamped in (the repo keeps `0.0.0`) and npm provenance. Final releases get the `latest` dist-tag, pre-releases `next`. Auth is npm **trusted publishing** (OIDC, no token secret): the `@bomhort` org on npmjs.com must list this repo + `release.yml` as trusted publisher for each package — a one-time setup per package, done by hand (the first publish of a new package also has to be manual, trusted publishing only covers existing packages).
+   The npm job uses Node 24 with npm 11 (trusted publishing requires npm >= 11.5.1; Node 22's bundled npm 10 cannot authenticate via OIDC). Each package's `repository` metadata identifies `seebom-labs/BOMHort`. Configure that exact owner/repository and `release.yml` on npmjs.com, allow direct `npm publish`, and leave the environment field empty because this job declares no environment. Signing provenance alone does not prove npm publish authorization.
 7. **Creates a GitHub Release** with:
    - Release notes generated against the **previous final release** (not the previous tag), so `v0.8.0` lists everything since `v0.7.1`, not only what changed since `v0.8.0-rc.2`
    - `helm install` / `helm upgrade` and `docker pull` commands for all 6 images
@@ -343,4 +344,3 @@ Or build + push locally:
 ```bash
 make images-push REGISTRY=my-registry.example.com REPO=my-org/bomhort TAG=0.6.0
 ```
-

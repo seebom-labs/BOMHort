@@ -4,13 +4,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // resolverFunc adapts a function to the sbomResolver interface.
-type resolverFunc func(ctx context.Context, ref string) (string, error)
+type resolverFunc func(ctx context.Context, ref string) ([]clickhouse.SBOMScopeTarget, error)
 
-func (f resolverFunc) ResolveSBOMByProductRef(ctx context.Context, ref string) (string, error) {
+func (f resolverFunc) ResolveSBOMsByProductRef(ctx context.Context, ref string) ([]clickhouse.SBOMScopeTarget, error) {
 	return f(ctx, ref)
 }
 
@@ -25,11 +26,11 @@ func TestProductWideBecomesWildcardWhenResolved(t *testing.T) {
 		VulnID:      "CVE-2020-8203",
 	}}
 
-	resolver := resolverFunc(func(_ context.Context, ref string) (string, error) {
-		return "7298e78d-1fc7-577e-a19c-3b211be17aa6", nil
+	resolver := resolverFunc(func(_ context.Context, ref string) ([]clickhouse.SBOMScopeTarget, error) {
+		return []clickhouse.SBOMScopeTarget{{SBOMID: "7298e78d-1fc7-577e-a19c-3b211be17aa6"}}, nil
 	})
 
-	scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
+	stmts = scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
 
 	if stmts[0].SBOMID != "7298e78d-1fc7-577e-a19c-3b211be17aa6" {
 		t.Errorf("SBOMID = %q, want the resolved SBOM", stmts[0].SBOMID)
@@ -52,11 +53,11 @@ func TestComponentShapeKeepsItsPURL(t *testing.T) {
 	}}
 
 	// A component purl matches no SBOM.
-	resolver := resolverFunc(func(_ context.Context, _ string) (string, error) {
-		return "", nil
+	resolver := resolverFunc(func(_ context.Context, _ string) ([]clickhouse.SBOMScopeTarget, error) {
+		return nil, nil
 	})
 
-	scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
+	stmts = scopeVEXStatements(context.Background(), resolver, models.IngestionJob{}, stmts)
 
 	if stmts[0].ProductPURL != "pkg:npm/lodash@4.17.15" {
 		t.Errorf("ProductPURL = %q, want the component purl untouched", stmts[0].ProductPURL)
@@ -74,13 +75,13 @@ func TestExplicitTargetAppliesWildcard(t *testing.T) {
 		{ProductRef: "whatever", ProductPURL: "pkg:npm/lodash@4.17.15", ProductWide: false},
 	}
 
-	resolver := resolverFunc(func(_ context.Context, _ string) (string, error) {
+	resolver := resolverFunc(func(_ context.Context, _ string) ([]clickhouse.SBOMScopeTarget, error) {
 		t.Error("resolver must not be consulted when TargetSBOMID is set")
-		return "", nil
+		return nil, nil
 	})
 
 	job := models.IngestionJob{TargetSBOMID: "11111111-1111-1111-1111-111111111111"}
-	scopeVEXStatements(context.Background(), resolver, job, stmts)
+	stmts = scopeVEXStatements(context.Background(), resolver, job, stmts)
 
 	if stmts[0].ProductPURL != models.VEXProductWide {
 		t.Errorf("product-wide statement: ProductPURL = %q, want %q", stmts[0].ProductPURL, models.VEXProductWide)

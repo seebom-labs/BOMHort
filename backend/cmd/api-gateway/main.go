@@ -2040,7 +2040,10 @@ type uploadStore interface {
 	FindPendingImageJob(ctx context.Context, digest, imageRef, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error)
 	FindSBOMByHash(ctx context.Context, hash string) (*clickhouse.ImageSBOMRef, error)
 	FindSBOMByID(ctx context.Context, sbomID string) (*clickhouse.ImageSBOMRef, error)
-	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error)
+	CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, contentKey, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error)
+	VEXTargetHashExists(ctx context.Context, hash, sbomID string) (bool, error)
+	FindSBOMByHashOwner(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*clickhouse.ImageSBOMRef, error)
+	FindPendingSBOMJob(ctx context.Context, hash, cluster, namespace, project, origin, workloadKind, workloadName, workloadUID string) (*models.IngestionJob, error)
 	EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error
 }
 
@@ -2111,6 +2114,9 @@ func resolveUploadStorage(cfg *config.Config, s3Available bool) (pushBucket conf
 	localWritable = cfg.HasLocalSBOMDir() && isDirWritable(filepath.Join(cfg.SBOMDir, "pushed"))
 	return pushBucket, useS3Push, localWritable
 }
+
+// localHashLock serialises content-hash dedup when no Lease-backed lock exists.
+var localHashLock = claimlock.LocalKeyed()
 
 // uploadDeps bundles uploadHandler's runtime dependencies and the storage-
 // routing decision resolved once at startup (see resolveUploadStorage),
@@ -2348,9 +2354,8 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 
 		hash := hex.EncodeToString(hasher.Sum(nil))
 		process := func(w http.ResponseWriter, r *http.Request) {
-			// Dedup: skip re-ingesting content BOMHort has already processed. This
-			// is checked before content validation so repeat pushes of a file
-			// that's already been ingested don't pay the parse cost again.
+			// Load the queue's content-hash state before ownership-aware reuse.
+			// VEX duplicates are checked after explicit target authorization.
 			//
 			// For non-image uploads this check is not atomic with EnqueueJobs; the
 			// worker's SBOMExists/VEXDocumentExists guards make a duplicate harmless.
@@ -2358,15 +2363,6 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			if err != nil {
 				logRequestErrorf(r, "ERROR: upload hash check for %s: %v", sanitizeLogParam(filename), err)
 				writeError(w, http.StatusInternalServerError, "Failed to check for duplicate upload")
-				return
-			}
-			if exists && !(cfg.DedupByImageDigest && imageDigest != "") {
-				recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
-				writeJSON(w, http.StatusOK, map[string]string{
-					"status":      "duplicate",
-					"sha256_hash": hash,
-					"message":     "Content already ingested, skipping",
-				})
 				return
 			}
 
@@ -2423,7 +2419,6 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					return
 				}
 			}
-
 			// Ownership dimensions: query params override this instance's configured
 			// defaults. Deliberately query params rather than headers, matching the
 			// existing ?cluster= contract (#131) -- a pushing CI job names where the
@@ -2519,6 +2514,26 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 				}
 			}
 
+			if fileType == models.JobTypeVEX {
+				if targetSBOMID != "" {
+					exists, err = store.VEXTargetHashExists(r.Context(), hash, targetSBOMID)
+					if err != nil {
+						logRequestErrorf(r, "ERROR: VEX target hash check: %v", err)
+						writeError(w, http.StatusInternalServerError, "Failed to check for duplicate VEX upload")
+						return
+					}
+				}
+				if exists {
+					recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
+					writeJSON(w, http.StatusOK, map[string]string{
+						"status":      "duplicate",
+						"sha256_hash": hash,
+						"message":     "Content already ingested for this VEX target, skipping",
+					})
+					return
+				}
+			}
+
 			// Source attribution (#332): headers rather than query params, matching
 			// X-Filename — these describe the uploaded artifact itself, not where it
 			// belongs. Rejected (not silently dropped) when malformed: the caller is
@@ -2583,20 +2598,22 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 					writeError(w, http.StatusInternalServerError, "Failed to look up existing image")
 					return
 				}
-				if existingImage == nil && exists {
-					existingImage, err = store.FindSBOMByHash(r.Context(), hash)
-					if err != nil {
-						logRequestErrorf(r, "ERROR: source SBOM lookup for image reuse: %v", err)
-						writeError(w, http.StatusInternalServerError, "Failed to look up existing SBOM")
-						return
-					}
-					if existingImage == nil {
-						writeError(w, http.StatusConflict, "Identical SBOM content is already queued; retry the image upload after ingestion completes")
-						return
+				if existingImage == nil {
+					if exists {
+						existingImage, err = store.FindSBOMByHash(r.Context(), hash)
+						if err != nil {
+							logRequestErrorf(r, "ERROR: source SBOM lookup for image reuse: %v", err)
+							writeError(w, http.StatusInternalServerError, "Failed to look up existing SBOM")
+							return
+						}
+						if existingImage == nil {
+							writeError(w, http.StatusConflict, "Identical SBOM content is already queued; retry the image upload after ingestion completes")
+							return
+						}
 					}
 				}
 				if existingImage != nil {
-					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
+					sbomID, err := store.CloneImageSBOM(r.Context(), *existingImage, imageDigest, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
 					if err != nil {
 						logRequestErrorf(r, "ERROR: clone image SBOM: %v", err)
 						writeError(w, http.StatusInternalServerError, "Failed to reuse existing image SBOM")
@@ -2610,6 +2627,64 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 						"sbom_id":      sbomID,
 						"image_digest": imageDigest,
 					})
+					return
+				}
+			} else if fileType != models.JobTypeVEX {
+				matchingOwner, err := store.FindSBOMByHashOwner(r.Context(), hash, cluster, namespace, project, uploadOrigin, workloadKind, workloadName, workloadUID)
+				if err != nil {
+					logRequestErrorf(r, "ERROR: upload hash check for %s: %v", sanitizeLogParam(filename), err)
+					writeError(w, http.StatusInternalServerError, "Failed to check for duplicate upload")
+					return
+				}
+				if matchingOwner != nil {
+					recordUploadMetric(deps.metrics, uploadOrigin, "duplicate", r.ContentLength)
+					writeJSON(w, http.StatusOK, map[string]string{
+						"status":      "duplicate",
+						"sha256_hash": hash,
+						"sbom_id":     matchingOwner.SBOMID.String(),
+						"message":     "Content already ingested, skipping",
+					})
+					return
+				}
+				pendingJob, err := store.FindPendingSBOMJob(r.Context(), hash, cluster, namespace, project, uploadOrigin, workloadKind, workloadName, workloadUID)
+				if err != nil {
+					logRequestErrorf(r, "ERROR: pending SBOM job lookup for %s: %v", sanitizeLogParam(filename), err)
+					writeError(w, http.StatusInternalServerError, "Failed to check for a pending upload")
+					return
+				}
+				if pendingJob != nil {
+					writeJSON(w, http.StatusAccepted, map[string]string{
+						"status":      "pending",
+						"job_id":      pendingJob.JobID.String(),
+						"sha256_hash": hash,
+					})
+					return
+				}
+				existingSBOM, err := store.FindSBOMByHash(r.Context(), hash)
+				if err != nil {
+					logRequestErrorf(r, "ERROR: source SBOM lookup for content reuse: %v", err)
+					writeError(w, http.StatusInternalServerError, "Failed to look up existing SBOM")
+					return
+				}
+				if existingSBOM != nil {
+					sbomID, err := store.CloneImageSBOM(r.Context(), *existingSBOM, hash, imageDigest, imageRef, sourceRepoHdr, sourceRefHdr, cluster, namespace, project, parent, uploadOrigin, uploadedBy, uploadTags, workloadKind, workloadName, workloadUID)
+					if err != nil {
+						logRequestErrorf(r, "ERROR: clone SBOM by content hash: %v", err)
+						writeError(w, http.StatusInternalServerError, "Failed to reuse existing SBOM")
+						return
+					}
+					recordUploadMetric(deps.metrics, uploadOrigin, "reused", r.ContentLength)
+					writeJSON(w, http.StatusOK, map[string]any{
+						"status":      "reused",
+						"duplicate":   false,
+						"reused":      true,
+						"sbom_id":     sbomID,
+						"sha256_hash": hash,
+					})
+					return
+				}
+				if exists {
+					writeError(w, http.StatusConflict, "Identical SBOM content is already queued; retry the upload after ingestion completes")
 					return
 				}
 			}
@@ -2734,16 +2809,25 @@ func uploadHandler(deps uploadDeps) http.HandlerFunc {
 			writeJSON(w, http.StatusAccepted, respMap)
 		}
 
-		if !cfg.DedupByImageDigest || len(r.URL.Query()["image"]) == 0 {
-			process(w, r)
-			return
+		imagePath := cfg.DedupByImageDigest && imageDigest != ""
+		lock, lockKey := deps.imageDedupLock, imageDigest
+		if !imagePath {
+			if fileType == models.JobTypeVEX {
+				process(w, r)
+				return
+			}
+			// Serialise per content hash in-process so concurrent identical uploads
+			// cannot both enqueue a job; cross-replica races are resolved by
+			// deferring the later job in the parsing worker.
+			lock = localHashLock
+			lockKey = "sha256:" + hash
 		}
-		if deps.imageDedupLock == nil {
+		if lock == nil {
 			writeError(w, http.StatusServiceUnavailable, "Image deduplication lock is unavailable")
 			return
 		}
 		recorder := httptest.NewRecorder()
-		lockErr := deps.imageDedupLock.WithKey(r.Context(), imageDigest, func(ctx context.Context) error {
+		lockErr := lock.WithKey(r.Context(), lockKey, func(ctx context.Context) error {
 			process(recorder, r.WithContext(ctx))
 			return nil
 		})

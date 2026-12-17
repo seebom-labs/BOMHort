@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 
+	"github.com/google/uuid"
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/internal/sourcerepo"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -12,7 +14,37 @@ import (
 // sbomResolver is the lookup surface scopeVEXStatements needs; satisfied by
 // *clickhouse.Client and mockable in tests.
 type sbomResolver interface {
-	ResolveSBOMByProductRef(ctx context.Context, ref string) (string, error)
+	ResolveSBOMsByProductRef(ctx context.Context, ref string) ([]clickhouse.SBOMScopeTarget, error)
+}
+
+func deriveScopedVEXID(baseID uuid.UUID, sbomID string) uuid.UUID {
+	if sbomUUID, err := uuid.Parse(sbomID); err == nil {
+		return uuid.NewSHA1(sbomUUID, baseID[:])
+	}
+	return uuid.NewSHA1(uuid.NameSpaceURL, append([]byte(sbomID+":"), baseID[:]...))
+}
+
+// A changed decision must be re-issued with a new document ID.
+func withoutExistingVEXStatements(statements, existing []models.VEXStatement) []models.VEXStatement {
+	type key struct {
+		document, sbom, product, purl, vulnerability string
+	}
+	identity := func(s models.VEXStatement) key {
+		return key{s.DocumentID, s.SBOMID, s.ProductRef, s.ProductPURL, s.VulnID}
+	}
+	seen := make(map[key]struct{}, len(existing))
+	for _, s := range existing {
+		seen[identity(s)] = struct{}{}
+	}
+
+	out := make([]models.VEXStatement, 0, len(statements))
+	for _, s := range statements {
+		if _, ok := seen[identity(s)]; ok {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // scopeVEXStatements assigns each parsed VEX statement to the SBOM whose
@@ -41,74 +73,89 @@ type sbomResolver interface {
 // *is* the vulnerable purl: only the sboms table knows whether a ref names a
 // product. A ref that resolves is a product, so the statement covers every
 // component of it and ProductPURL becomes models.VEXProductWide.
-func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.IngestionJob, stmts []models.VEXStatement) {
+func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.IngestionJob, stmts []models.VEXStatement) []models.VEXStatement {
 	if job.TargetSBOMID != "" {
-		for i := range stmts {
-			stmts[i].SBOMID = job.TargetSBOMID
+		out := make([]models.VEXStatement, len(stmts))
+		copy(out, stmts)
+		for i := range out {
+			out[i].SBOMID = job.TargetSBOMID
+			out[i].VEXID = deriveScopedVEXID(stmts[i].VEXID, job.TargetSBOMID)
 			// An explicit ?sbom_id= names the product outright, so a statement
 			// without subcomponents covers that product as a whole.
-			if stmts[i].ProductWide {
-				stmts[i].ProductPURL = models.VEXProductWide
+			if out[i].ProductWide {
+				out[i].ProductPURL = models.VEXProductWide
 			}
 		}
-		return
+		return out
 	}
 
-	cache := make(map[string]string)
+	cache := make(map[string][]clickhouse.SBOMScopeTarget)
 	unresolved := make(map[string]struct{})
-	resolve := func(ref string) string {
-		if sbomID, seen := cache[ref]; seen {
-			return sbomID
+	resolve := func(ref string) []clickhouse.SBOMScopeTarget {
+		if targets, seen := cache[ref]; seen {
+			return targets
 		}
-		sbomID, err := resolver.ResolveSBOMByProductRef(ctx, ref)
+		targets, err := resolver.ResolveSBOMsByProductRef(ctx, ref)
 		if err != nil {
 			log.Printf("  WARNING: VEX %s: failed to resolve product %q: %v", sanitize.LogParamLimit(job.SourceFile, 0), ref, err)
-			sbomID = ""
+			targets = nil
 		}
 		// Retry with the normalised repo-URL form: product IRIs like
 		// "git+https://host/org/repo.git@v1.2.3" should match the
 		// source_repo column, which stores the normalised URL (#332).
-		if sbomID == "" {
+		if len(targets) == 0 {
 			if norm, _ := sourcerepo.Normalize(ref); norm != "" && norm != ref {
-				sbomID, err = resolver.ResolveSBOMByProductRef(ctx, norm)
+				targets, err = resolver.ResolveSBOMsByProductRef(ctx, norm)
 				if err != nil {
 					log.Printf("  WARNING: VEX %s: failed to resolve product %q: %v", sanitize.LogParamLimit(job.SourceFile, 0), norm, err)
-					sbomID = ""
+					targets = nil
 				}
 			}
 		}
-		cache[ref] = sbomID
-		return sbomID
+		cache[ref] = targets
+		return targets
 	}
 
-	for i := range stmts {
-		ref := stmts[i].ProductRef
+	out := make([]models.VEXStatement, 0, len(stmts))
+	for _, stmt := range stmts {
+		ref := stmt.ProductRef
 		if ref == "" {
+			out = append(out, stmt)
 			continue
 		}
-		sbomID := resolve(ref)
+		targets := resolve(ref)
 		// The product ref is the product's @id. A product without
 		// subcomponents may also carry a purl identifier (it is then the
 		// ProductPURL); try that too, as it was the only ref tried before
 		// the @id was kept separately.
-		if sbomID == "" && stmts[i].ProductWide && stmts[i].ProductPURL != "" && stmts[i].ProductPURL != ref {
-			sbomID = resolve(stmts[i].ProductPURL)
+		if len(targets) == 0 && stmt.ProductWide && stmt.ProductPURL != "" && stmt.ProductPURL != ref {
+			targets = resolve(stmt.ProductPURL)
 		}
-		if sbomID == "" {
+		if len(targets) == 0 {
 			unresolved[ref] = struct{}{}
+			out = append(out, stmt)
 			continue
 		}
-		stmts[i].SBOMID = sbomID
-		// The ref names a product, so a statement carrying no subcomponents
-		// applies to every component of that product. Left as the raw ref when
-		// unresolved: it is inert either way, and keeping the original value
-		// makes the warning above actionable.
-		if stmts[i].ProductWide {
-			stmts[i].ProductPURL = models.VEXProductWide
+		for _, target := range targets {
+			scoped := stmt
+			scoped.SBOMID = target.SBOMID
+			scoped.VEXID = deriveScopedVEXID(stmt.VEXID, target.SBOMID)
+			scoped.Cluster = target.Cluster
+			scoped.Namespace = target.Namespace
+			scoped.Project = target.Project
+			// The ref names a product, so a statement carrying no subcomponents
+			// applies to every component of that product. Left as the raw ref when
+			// unresolved: it is inert either way, and keeping the original value
+			// makes the warning above actionable.
+			if scoped.ProductWide {
+				scoped.ProductPURL = models.VEXProductWide
+			}
+			out = append(out, scoped)
 		}
 	}
 
 	for ref := range unresolved {
 		log.Printf("  WARNING: VEX %s: product %q matches no SBOM — statements stored unscoped and will not suppress any findings. Map explicitly with ?sbom_id= on upload.", sanitize.LogParamLimit(job.SourceFile, 0), ref)
 	}
+	return out
 }

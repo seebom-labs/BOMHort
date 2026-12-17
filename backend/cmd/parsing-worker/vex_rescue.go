@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
 	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
@@ -58,21 +59,28 @@ func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string)
 
 	// Same resolution rules as ingest (memoised per ref, sourcerepo-normalised
 	// retry); an empty job means no explicit ?sbom_id= mapping.
-	scopeVEXStatements(ctx, store, models.IngestionJob{}, stmts)
+	scoped := scopeVEXStatements(ctx, store, models.IngestionJob{}, stmts)
 
+	stillUnscoped := make(map[uuid.UUID]struct{})
 	var rescued []models.VEXStatement
-	var oldIDs []string
 	now := time.Now()
-	for i := range stmts {
-		if stmts[i].SBOMID == "" {
+	for i := range scoped {
+		if scoped[i].SBOMID == "" {
+			stillUnscoped[scoped[i].VEXID] = struct{}{}
 			continue
 		}
-		stmts[i].IngestedAt = now
-		rescued = append(rescued, stmts[i])
-		oldIDs = append(oldIDs, stmts[i].VEXID.String())
+		scoped[i].IngestedAt = now
+		rescued = append(rescued, scoped[i])
 	}
 	if len(rescued) == 0 {
 		return
+	}
+
+	var oldIDs []string
+	for i := range stmts {
+		if _, unresolved := stillUnscoped[stmts[i].VEXID]; !unresolved {
+			oldIDs = append(oldIDs, stmts[i].VEXID.String())
+		}
 	}
 
 	if err := store.InsertVEXStatements(ctx, rescued); err != nil {

@@ -164,8 +164,9 @@ while IFS=$'\t' read -r ref digest namespace project; do
   # Generate once per digest.
   [[ -f "$sbom" ]] || syft "$ref" -q -o spdx-json > "$sbom"
 
-  # Only needed with DEDUP_BY_IMAGE_DIGEST=false: keeps the document unique
-  # per ownership tuple (see Known limitations).
+  # Only needed when two different ownership tuples upload the same image
+  # concurrently before the first upload completes: keeps each documentNamespace
+  # distinct so parallel uploads do not receive 409 Conflict.
   doc="$WORK/upload.spdx.json"
   jq --arg cluster "$CLUSTER_NAME" --arg namespace "$namespace" --arg project "$project" '
     if (.documentNamespace | type) != "string" or .documentNamespace == "" then
@@ -270,13 +271,22 @@ gateway (Helm: `apiGateway.dedupByImageDigest`, default `false`):
   origin or ownership, BOMHort copies the parsed SBOM and answers `200` with
   `"reused": true`. While the first upload is still pending, a different
   ownership may instead be enqueued for parsing separately.
-- **`false`:** deduplication is by the document's content hash. Uploading the
-  *same bytes* for a second namespace is a `200` duplicate and the second
-  ownership is not recorded. That is why the minimal scanner rewrites
-  `documentNamespace` (CycloneDX: `serialNumber`) per ownership tuple: both
-  are meant to be unique per document anyway.
+- **`false`:** deduplication is ownership-aware by the document's content hash.
+  Once the content has been ingested, uploading the *same bytes* with the same
+  origin, cluster, namespace, project and workload returns `200` with
+  `"status": "duplicate"`. Uploading the same bytes for a different ownership
+  tuple clones the parsed SBOM and answers `200` with `"reused": true` without
+  re-parsing, or returns `409 Conflict` while the first upload is still queued.
+  The minimal scanner rewrites `documentNamespace` (CycloneDX: `serialNumber`)
+  so concurrent uploads before the first ingest finishes do not need to wait
+  or retry on `409`.
 
 ## Known limitations today
+
+In content-hash mode, image metadata does not merge different SBOM contents:
+two documents with the same image digest but different bytes retain separate
+identities. Explicit VEX mappings use the target SBOM as part of deduplication,
+so a scanner can upload the same statement for each recorded copy.
 
 What a cluster scanner wants but BOMHort does not accept yet. The conformance
 list already accounts for each one.

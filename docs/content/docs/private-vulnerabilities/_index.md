@@ -141,6 +141,31 @@ Private advisories support three matching strategies in `affected`:
    comparators are used. For language ecosystems outside apk/deb/rpm (such as npm,
    PyPI, Maven, Go, or NuGet), ranges are compared with SemVer-like ordering.
 
+### Distribution Package Matching
+
+For distribution packages (`apk`, `deb`, `rpm`), private advisories follow the same
+matching rules as [advisory feeds](/docs/advisory-feeds/#how-findings-are-decided):
+
+- **Release scoping:** An entry whose `ecosystem` includes a release (such as
+  `Debian:12`, `Alpine:v3.19`, or `Red Hat:enterprise_linux:9::baseos`) matches
+  only PURLs whose `distro` qualifier agrees; a PURL without a `distro`
+  qualifier matches every release.
+- **Source package names and namespaces:** Binary `deb` and `apk` PURLs that
+  carry Syft's `upstream` qualifier match both exact binary-package advisories
+  (for example `libssl3`) and source-package advisories (such as `Debian:12` /
+  `openssl`), using the source version when `upstream` carries `@<version>`.
+  Trivy PURLs carry no `upstream` qualifier, so they still require an advisory
+  with the binary package name when binary and source names differ. When a single
+  advisory lists both a binary entry and a source entry for the same package, the
+  exact binary match takes precedence. `pkg:rpm/rhel` and `pkg:rpm/centos` PURLs
+  also match `Red Hat` (`rpm/redhat`) advisories.
+- **Epochs:** For `deb` and `rpm` packages, any `epoch` qualifier on the PURL
+  is folded into the version (`<epoch>:<version>`) before evaluating `ECOSYSTEM`
+  ranges under dpkg or rpm ordering. Advisory `ranges` events and `versions`
+  entries should include the epoch when the package has one (for example
+  `1:4.13+dfsg1-2`); exact `versions` entries also match the raw PURL version
+  without the epoch prefix.
+
 ### Version Comparison Ordering and Limits
 
 When evaluating `SEMVER` ranges or non-distro `ECOSYSTEM` ranges:
