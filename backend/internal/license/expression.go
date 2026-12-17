@@ -132,15 +132,15 @@ func ParenthesizeCompound(expr string) string {
 	if expr == "" {
 		return ""
 	}
-	if !hasOperator(tokenize(expr)) || isFullyEnclosed(expr) {
+	if !hasOperator(tokenize(expr)) || IsFullyEnclosed(expr) {
 		return expr
 	}
 	return "(" + expr + ")"
 }
 
-// isFullyEnclosed reports whether s is enclosed by a single matching pair of
+// IsFullyEnclosed reports whether s is enclosed by a single matching pair of
 // outer parentheses spanning the entire string.
-func isFullyEnclosed(s string) bool {
+func IsFullyEnclosed(s string) bool {
 	if len(s) < 2 || !strings.HasPrefix(s, "(") || !strings.HasSuffix(s, ")") {
 		return false
 	}
