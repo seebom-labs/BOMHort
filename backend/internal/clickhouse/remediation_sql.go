@@ -3,18 +3,40 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 )
+
+// kevDueJoinSQL attaches one deadline per finding. Normalizing both sides
+// matches the CVE lookup performed by attachKEV for the returned list rows.
+func kevDueJoinSQL(p remediation.Policy, scopeSQL, findingAlias string, keys ...string) string {
+	if !p.KEVOverridesSLA {
+		return ""
+	}
+	var groupKeys, joinKeys []string
+	for _, key := range keys {
+		groupKeys = append(groupKeys, "m."+key)
+		joinKeys = append(joinKeys, "kd."+key+" = "+findingAlias+"."+key)
+	}
+	return fmt.Sprintf(`LEFT JOIN (
+		SELECT %s, minIf(k.due_date, k.due_date > toDate('1970-01-01')) AS kev_due
+		FROM (
+			SELECT DISTINCT %s,
+				arrayJoin(arrayDistinct(arrayMap(id -> upper(trimBoth(id)), arrayConcat([vuln_id], aliases)))) AS match_id
+			FROM (%s)
+		) AS m
+		INNER JOIN %s AS k ON upper(trimBoth(k.cve_id)) = m.match_id
+		GROUP BY %s
+	) AS kd ON %s`, strings.Join(groupKeys, ", "), strings.Join(keys, ", "), scopeSQL,
+		currentKEVCatalog, strings.Join(groupKeys, ", "), strings.Join(joinKeys, " AND "))
+}
 
 // remediationStatusSQL builds a ClickHouse expression that computes the
 // query-time sla_status for a finding row matching remediation.Evaluate.
 // Every policy threshold is passed as a bound parameter.
 func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionCol string) (string, []any) {
-	dueExpr := fmt.Sprintf(
-		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
-		discCol, sevCol, sevCol, sevCol, vexCol,
-	)
+	dueExpr, dueArgs := remediationDueSQL(p, discCol, sevCol, vexCol)
 	baseExpr := fmt.Sprintf(
 		"multiIf(lower(%s) = 'not_affected', 'not_affected', lower(%s) = 'fixed', 'fixed', lower(%s) = 'under_investigation', 'in_progress', lower(%s) = 'affected' AND trimBoth(%s) != '', 'in_progress', 'open')",
 		vexCol, vexCol, vexCol, vexCol, actionCol,
@@ -27,30 +49,30 @@ func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionC
 	if paused == nil {
 		paused = []string{}
 	}
+	args := append([]any{paused}, dueArgs...)
+	return expr, args
+}
+
+// remediationDueSQL builds the effective due timestamp from the SLA and, when
+// enabled, the earliest KEV due date. KEV dates are due through 23:59:59 UTC.
+func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol string) (string, []any) {
+	expr := fmt.Sprintf(
+		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
+		discCol, sevCol, sevCol, sevCol, vexCol,
+	)
+	if p.KEVOverridesSLA {
+		expr = fmt.Sprintf("if(kd.kev_due > toDate('1970-01-01'), least(%s, addSeconds(toDateTime(kd.kev_due, 'UTC'), 86399)), %s)", expr, expr)
+	}
 	args := []any{
-		paused,
 		p.SLADays.Critical,
 		p.SLADays.High,
 		p.SLADays.Medium,
 		p.SLADays.Low,
 		p.UnderInvestigationGraceDays,
 	}
-	return expr, args
-}
-
-// remediationDueSQL builds a ClickHouse expression for the finding's SLA due
-// timestamp using the active remediation policy.
-func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol string) (string, []any) {
-	expr := fmt.Sprintf(
-		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
-		discCol, sevCol, sevCol, sevCol, vexCol,
-	)
-	args := []any{
-		p.SLADays.Critical,
-		p.SLADays.High,
-		p.SLADays.Medium,
-		p.SLADays.Low,
-		p.UnderInvestigationGraceDays,
+	if p.KEVOverridesSLA {
+		// The SLA expression appears twice in the if() SQL above.
+		args = append(args, args...)
 	}
 	return expr, args
 }
@@ -74,9 +96,10 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 			countIf(` + statusExpr + ` = 'overdue') AS overdue_cnt,
 			countIf(` + statusExpr + ` IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` < addDays(now('UTC'), 8)) AS due7_cnt
 		FROM (
-			SELECT sbom_id, vuln_id, purl, severity, discovered_at
+			SELECT sbom_id, vuln_id, purl, severity, discovered_at, aliases
 			FROM vulnerabilities FINAL` + ownerWhereSQL + `
 		) AS v
+		` + kevDueJoinSQL(p, "SELECT sbom_id, vuln_id, purl, aliases FROM vulnerabilities FINAL"+ownerWhereSQL, "v", "sbom_id", "vuln_id", "purl") + `
 		LEFT JOIN (
 			SELECT
 				toString(f.sbom_id) AS sbom_id, f.vuln_id AS vuln_id, f.purl AS purl,
@@ -99,13 +122,16 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 			AND vx.sbom_id = toString(v.sbom_id)
 	`
 
-	args := make([]any, 0, 2*len(statusArgs)+1+2*len(dueArgs)+2*len(ownerArgs))
+	args := make([]any, 0, 2*len(statusArgs)+1+2*len(dueArgs)+3*len(ownerArgs))
 	args = append(args, statusArgs...)
 	args = append(args, statusArgs...)
 	args = append(args, paused)
 	args = append(args, dueArgs...)
 	args = append(args, dueArgs...)
 	args = append(args, ownerArgs...)
+	if p.KEVOverridesSLA {
+		args = append(args, ownerArgs...)
+	}
 	args = append(args, ownerArgs...)
 
 	if err := c.Conn.QueryRow(ctx, query, args...).Scan(&overdue, &due7d); err != nil {
@@ -137,11 +163,13 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 				v.vuln_id AS vuln_id,
 				v.purl AS purl,
 				argMax(v.severity, multiIf(v.severity = 'CRITICAL', 4, v.severity = 'HIGH', 3, v.severity = 'MEDIUM', 2, v.severity = 'LOW', 1, 0)) AS severity,
-				min(v.discovered_at) AS discovered_at
-			FROM (SELECT sbom_id, vuln_id, purl, severity, discovered_at FROM vulnerabilities FINAL) AS v
+				min(v.discovered_at) AS discovered_at,
+				arrayDistinct(arrayFlatten(groupArray(v.aliases))) AS aliases
+			FROM (SELECT sbom_id, vuln_id, purl, severity, discovered_at, aliases FROM vulnerabilities FINAL) AS v
 			INNER JOIN scope AS sc ON sc.sbom_id = v.sbom_id
 			GROUP BY v.vuln_id, v.purl
 		) AS f
+		%s
 		LEFT JOIN (
 			SELECT
 				m.vuln_id AS vuln_id, m.purl AS purl,
@@ -159,7 +187,8 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 			WHERE st.product_purl = m.purl OR st.product_purl = '*'
 			GROUP BY m.vuln_id, m.purl
 		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
-	`, projectSBOMs, statusExpr, statusExpr, dueExpr, dueExpr)
+	`, projectSBOMs, statusExpr, statusExpr, dueExpr, dueExpr,
+		kevDueJoinSQL(p, "SELECT vuln_id, purl, aliases FROM vulnerabilities FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)", "f", "vuln_id", "purl"))
 
 	args := make([]any, 0, 2+2*len(statusArgs)+2*len(dueArgs))
 	args = append(args, name)

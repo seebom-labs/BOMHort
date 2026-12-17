@@ -1,4 +1,4 @@
-import { dueBadgeClass, formatDueRelative, formatRemediationStatus, showDueBadge } from './remediation-sla';
+import { dueBadgeClass, dueBadgeTitle, formatDueRelative, formatRemediationStatus, showDueBadge } from './remediation-sla';
 import { VulnerabilityListItem } from '../core/api.models';
 
 describe('remediation-sla helpers', () => {
@@ -32,6 +32,12 @@ describe('remediation-sla helpers', () => {
     expect(showDueBadge({ ...base, sla_status: 'fixed', due_date: '2026-12-01', days_remaining: -10 })).toBe(false);
     expect(showDueBadge({ ...base, sla_status: 'not_affected', due_date: '2026-12-01', days_remaining: -10 })).toBe(false);
     expect(showDueBadge({ ...base, sla_status: 'mitigated', due_date: '2026-12-01', days_remaining: -10 })).toBe(false);
+  });
+
+  it('identifies a KEV deadline in the due badge tooltip', () => {
+    const base = { vuln_id: 'CVE-1', severity: 'HIGH', purl: 'pkg:npm/a@1', due_date: '2026-12-20' } as VulnerabilityListItem;
+    expect(dueBadgeTitle({ ...base, due_date_source: 'kev' })).toBe('Target due date: 2026-12-20 (KEV deadline, earlier than SLA target)');
+    expect(dueBadgeTitle({ ...base, due_date_source: 'sla' })).toBe('Target due date: 2026-12-20');
   });
 });
 

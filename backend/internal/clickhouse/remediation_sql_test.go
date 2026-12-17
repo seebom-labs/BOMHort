@@ -43,4 +43,24 @@ func TestRemediationStatusSQL_ClausesAndBoundArgs(t *testing.T) {
 	if slice, ok := argsEmpty[0].([]string); !ok || slice == nil || len(slice) != 0 {
 		t.Errorf("paused arg for nil slice = %#v, want non-nil empty []string", argsEmpty[0])
 	}
+
+	p.KEVOverridesSLA = true
+	kevExpr, kevArgs := remediationStatusSQL(p, "d", "s", "v", "a")
+	for _, needle := range []string{"kd.kev_due", "toDate('1970-01-01')", "86399"} {
+		if !strings.Contains(kevExpr, needle) {
+			t.Errorf("KEV status expression missing %q:\n%s", needle, kevExpr)
+		}
+	}
+	if got, want := len(kevArgs), 11; got != want {
+		t.Errorf("KEV args length = %d, want %d", got, want)
+	}
+	join := kevDueJoinSQL(p, "SELECT sbom_id, vuln_id, purl, aliases FROM vulnerabilities FINAL", "v", "sbom_id", "vuln_id", "purl")
+	for _, needle := range []string{"LEFT JOIN", "minIf(k.due_date", "upper(trimBoth(id))", "upper(trimBoth(k.cve_id))", "kd.sbom_id = v.sbom_id"} {
+		if !strings.Contains(join, needle) {
+			t.Errorf("KEV join missing %q:\n%s", needle, join)
+		}
+	}
+	if kevDueJoinSQL(remediation.Policy{}, "", "v", "vuln_id") != "" || strings.Contains(join, "mapFromArrays") {
+		t.Error("KEV deadline join must be conditional and must not build a catalogue map")
+	}
 }
