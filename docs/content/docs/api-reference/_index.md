@@ -2193,7 +2193,7 @@ Faceted search across packages, projects, vulnerabilities, and licenses in a sin
 | `q` | string | ✅ | Search query, minimum 2 characters (case-insensitive substring match) |
 | `limit` | uint64 | — | Max results per facet (default 5, max 50) |
 
-Vulnerabilities match on the vulnerability ID, any of its OSV aliases (#412) and the summary text; each result carries `cve_id` and `aliases`. Projects match on the derived project key (`org/repo` for S3 sources, document name otherwise).
+Vulnerabilities match on the vulnerability ID, any of its OSV aliases (#412) and the summary text; each result carries `cve_id` and `aliases`. Projects are listed under the same project key as `GET /api/v1/projects`: the configured `project` label when set, otherwise `org/repo` for S3 sources and the document name for the rest. A project matches on that key or on the document name of any of its SBOMs.
 
 **Response:** `200 OK`
 ```json
