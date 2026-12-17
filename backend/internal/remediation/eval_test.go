@@ -155,6 +155,7 @@ func TestEvaluateKEVOverride(t *testing.T) {
 		{"earlier KEV date already past", DefaultPolicy(), "", true, "2026-10-18", StatusOverdue, "2026-10-18", "kev", intPtr(-2)},
 		{"KEV date today remains due today", DefaultPolicy(), "", true, "2026-10-20", StatusOpen, "2026-10-20", "kev", intPtr(0)},
 		{"later KEV date keeps SLA", DefaultPolicy(), "", true, "2026-11-05", StatusOpen, "2026-10-29", "sla", intPtr(9)},
+		{"under investigation grace yields to earlier KEV date", DefaultPolicy(), "under_investigation", true, "2026-10-18", StatusOverdue, "2026-10-18", "kev", intPtr(-2)},
 		{"unlisted finding keeps SLA", DefaultPolicy(), "", false, "2026-10-18", StatusOpen, "2026-10-29", "sla", intPtr(9)},
 		{"missing KEV date keeps SLA", DefaultPolicy(), "", true, "", StatusOpen, "2026-10-29", "sla", intPtr(9)},
 		{"placeholder KEV date keeps SLA", DefaultPolicy(), "", true, "1970-01-01", StatusOpen, "2026-10-29", "sla", intPtr(9)},

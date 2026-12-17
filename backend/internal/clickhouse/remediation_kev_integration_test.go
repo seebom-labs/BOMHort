@@ -54,6 +54,7 @@ func TestKEVRemediationSeeded(t *testing.T) {
 		{SBOMID: sbomID, SourceFile: source, Project: project, VulnID: "CVE-2099-88902", Severity: "CRITICAL", PURL: "pkg:golang/example.com/late@v1", DiscoveredAt: now.AddDate(0, 0, -5)},
 		{SBOMID: sbomID, SourceFile: source, Project: project, VulnID: "CVE-2099-88903", Severity: "CRITICAL", PURL: "pkg:golang/example.com/private@v1", DiscoveredAt: now.AddDate(0, 0, -5)},
 		{SBOMID: sbomID, SourceFile: source, Project: project, VulnID: "CVE-2099-88904", Severity: "CRITICAL", PURL: "pkg:golang/example.com/soon@v1", DiscoveredAt: now.AddDate(0, 0, -5)},
+		{SBOMID: sbomID, SourceFile: source, Project: project, VulnID: "GHSA-889-grace", Aliases: []string{"CVE-2099-99999", " cve-2099-88905 "}, Severity: "CRITICAL", PURL: "pkg:golang/example.com/grace@v1", DiscoveredAt: now.AddDate(0, 0, -5)},
 	}
 	if err := c.InsertVulnerabilities(ctx, findings); err != nil {
 		t.Fatal(err)
@@ -63,6 +64,7 @@ func TestKEVRemediationSeeded(t *testing.T) {
 		{Entry: kev.Entry{Source: kevSource2, CVEID: "CVE-2099-88901", DueDate: yesterday}, FetchedAt: now},
 		{Entry: kev.Entry{Source: kevSource1, CVEID: "CVE-2099-88902", DueDate: late}, FetchedAt: now},
 		{Entry: kev.Entry{Source: kevSource1, CVEID: "CVE-2099-88904", DueDate: tomorrow}, FetchedAt: now},
+		{Entry: kev.Entry{Source: kevSource1, CVEID: "CVE-2099-88905", DueDate: yesterday}, FetchedAt: now},
 	}
 	if err := c.InsertKEVEntries(ctx, rows); err != nil {
 		t.Fatal(err)
@@ -71,6 +73,10 @@ func TestKEVRemediationSeeded(t *testing.T) {
 		IngestedAt: now, VEXID: uuid.New(), DocumentID: project, SourceFile: source + ".openvex.json",
 		SBOMID: sbomID.String(), Project: project, ProductPURL: findings[2].PURL,
 		VulnID: findings[2].VulnID, Status: "not_affected", VEXTimestamp: now,
+	}, {
+		IngestedAt: now, VEXID: uuid.New(), DocumentID: project, SourceFile: source + ".openvex.json",
+		SBOMID: sbomID.String(), Project: project, ProductPURL: findings[4].PURL,
+		VulnID: findings[4].VulnID, Status: "under_investigation", VEXTimestamp: now,
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +85,8 @@ func TestKEVRemediationSeeded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list.Total != 4 {
-		t.Fatalf("total = %d, want 4", list.Total)
+	if list.Total != 5 {
+		t.Fatalf("total = %d, want 5", list.Total)
 	}
 	for _, item := range list.Data {
 		switch item.VulnID {
@@ -99,6 +105,10 @@ func TestKEVRemediationSeeded(t *testing.T) {
 		case "CVE-2099-88904":
 			if item.SLAStatus != remediation.StatusOpen || item.DueDateSource != "kev" || item.DueDate != tomorrow.Format("2006-01-02") {
 				t.Errorf("due soon KEV finding: %+v", item)
+			}
+		case "GHSA-889-grace":
+			if item.SLAStatus != remediation.StatusOverdue || item.DueDateSource != "kev" || item.DueDate != yesterday.Format("2006-01-02") {
+				t.Errorf("under investigation with normalized KEV alias: %+v", item)
 			}
 		default:
 			t.Errorf("unexpected finding %s", item.VulnID)
@@ -125,7 +135,7 @@ func TestKEVRemediationSeeded(t *testing.T) {
 			t.Errorf("due soon counts: dashboard=%d project=%d, want %d", stats.DueWithin7DCount, detail.DueWithin7DCount, wantDueSoon)
 		}
 	}
-	assertCounts(1, 1)
+	assertCounts(2, 1)
 	if api := os.Getenv("BOMHORT_E2E_API"); api != "" {
 		client := &http.Client{Timeout: 15 * time.Second}
 		response, err := client.Get(api + "/api/v1/vulnerabilities?project=" + project + "&status=overdue")
@@ -137,8 +147,17 @@ func TestKEVRemediationSeeded(t *testing.T) {
 		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if response.StatusCode != http.StatusOK || body.Total != 1 || len(body.Data) != 1 || body.Data[0].DueDateSource != "kev" {
+		if response.StatusCode != http.StatusOK || body.Total != 2 || len(body.Data) != 2 || body.Data[0].DueDateSource != "kev" || body.Data[1].DueDateSource != "kev" {
 			t.Errorf("HTTP overdue response: status=%d body=%+v", response.StatusCode, body)
+		}
+		var foundGrace bool
+		for _, item := range body.Data {
+			if item.VulnID == "GHSA-889-grace" {
+				foundGrace = item.VEXStatus == "under_investigation" && item.DueDate == yesterday.Format("2006-01-02")
+			}
+		}
+		if !foundGrace {
+			t.Errorf("HTTP overdue response missing under-investigation KEV deadline: %+v", body.Data)
 		}
 		csvResponse, err := client.Get(api + "/api/v1/reports/vulnerabilities?format=csv&project=" + project + "&status=overdue")
 		if err != nil {
@@ -149,7 +168,7 @@ func TestKEVRemediationSeeded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if csvResponse.StatusCode != http.StatusOK || len(csvRows) != 2 || !strings.Contains(strings.Join(csvRows[0], ","), "due_date_source") || !strings.Contains(strings.Join(csvRows[1], ","), ",kev,") {
+		if csvResponse.StatusCode != http.StatusOK || len(csvRows) != 3 || !strings.Contains(strings.Join(csvRows[0], ","), "due_date_source") || !strings.Contains(strings.Join(csvRows[1], ","), ",kev,") || !strings.Contains(strings.Join(csvRows[2], ","), ",kev,") {
 			t.Errorf("HTTP CSV response: status=%d rows=%v", csvResponse.StatusCode, csvRows)
 		}
 	}
@@ -167,8 +186,8 @@ func TestKEVRemediationSeeded(t *testing.T) {
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if len(streamed) != 1 || streamed[0] != "GHSA-889-early" {
-		t.Errorf("filtered CSV stream findings = %v, want the early KEV finding", streamed)
+	if len(streamed) != 2 || !(streamed[0] == "GHSA-889-early" || streamed[1] == "GHSA-889-early") || !(streamed[0] == "GHSA-889-grace" || streamed[1] == "GHSA-889-grace") {
+		t.Errorf("filtered CSV stream findings = %v, want both early KEV findings", streamed)
 	}
 	off := remediation.DefaultPolicy()
 	off.KEVOverridesSLA = false
