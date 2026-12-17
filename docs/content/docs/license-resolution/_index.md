@@ -306,10 +306,13 @@ it off, and which test pins it.
 
 - **Decision:** A CycloneDX component can list several licenses; they are joined
   with `AND`. A `license.name` is free text, so when the component has more than
-  one entry and the name is not an expression leaf even after normalization
-  (`REGCOMP,` with a trailing comma, `Public Domain` with a space), it goes
+  one entry, the name is recovered only when it does not parse as an expression
+  on its own after normalization (`REGCOMP,` with a trailing comma, `Public
+  Domain` with a space, `(MIT` with an unbalanced parenthesis). It then goes
   through `license.Recover` like a registry name (D4): it becomes a `LicenseRef-…`
-  and the other entries still decide the category. Not touched: a
+  and the other entries still decide the category. Comma-separated SPDX IDs
+  (`MIT, GPL-2.0-only`) parse, with the comma read as `AND`, so they are left to
+  the expression parser and each ID keeps its own category. Not touched: a
   component with a single entry (the name is kept verbatim, as in
   [Normalization examples](#normalization-examples)), `license.id` and
   `expression` entries (D1), names that normalization recognizes

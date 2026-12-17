@@ -665,11 +665,21 @@ func extractLicense(lics []CDXLicense) string {
 	var parts []string
 	for _, e := range entries {
 		text := e.text
-		if e.isName && !license.LooksLikeSPDX(license.Normalize(text)) {
-			// Recover yields "" for a URL or a "no license" marker; those
-			// keep their declared text, as before.
+		if e.isName && !license.ParsesAsExpression(license.Normalize(text)) {
+			// A name that parses on its own once normalised ("MIT,
+			// GPL-2.0-only") is left to the expression parser. Anything
+			// else is free text that would make the joined expression
+			// unparseable. Recover yields "" for a URL or a "no license"
+			// marker; those keep their declared text.
 			if rec := license.Recover(text); rec != "" {
-				text = rec
+				// Recover passes an unbalanced "(MIT" through unchanged;
+				// such a result would still break the join.
+				if !license.ParsesAsExpression(rec) {
+					rec = license.LicenseRef(text)
+				}
+				if rec != "" {
+					text = rec
+				}
 			}
 		}
 		parts = append(parts, text)

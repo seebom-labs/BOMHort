@@ -421,6 +421,33 @@ func TestExtractLicense_FreeTextNameInMultiEntry(t *testing.T) {
 			wantCategory: license.CategoryUnapproved,
 		},
 		{
+			name: "unbalanced parenthesis in a name next to a copyleft ID",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{Name: "(MIT"}},
+				{License: &CDXLicenseID{ID: "GPL-2.0-only"}},
+			},
+			want:         "LicenseRef-MIT AND GPL-2.0-only",
+			wantCategory: license.CategoryCopyleft,
+		},
+		{
+			name: "comma-separated SPDX IDs in a name are left to the parser",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{Name: "MIT, GPL-2.0-only"}},
+				{License: &CDXLicenseID{ID: "Apache-2.0"}},
+			},
+			want:         "(MIT, GPL-2.0-only) AND Apache-2.0",
+			wantCategory: license.CategoryCopyleft,
+		},
+		{
+			name: "single-word name without a comma next to a copyleft ID",
+			lics: []CDXLicense{
+				{License: &CDXLicenseID{ID: "GPL-2.0-only"}},
+				{License: &CDXLicenseID{Name: "REGCOMP"}},
+			},
+			want:         "GPL-2.0-only AND REGCOMP",
+			wantCategory: license.CategoryCopyleft,
+		},
+		{
 			name: "declared SPDX IDs are never rewritten",
 			lics: []CDXLicense{
 				{License: &CDXLicenseID{ID: "GPL-2.0-only"}},
