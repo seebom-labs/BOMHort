@@ -274,8 +274,8 @@ func (c *Client) QueryUpstreamBackfillKeysPage(ctx context.Context, after *CVSSB
 // long PURLs split automatically.
 const maxCVSSKeyBatchSQLBytes = 180 * 1024
 
-// QueryVulnerabilitiesByKeys fetches full 27-column vulnerability rows (with
-// non-empty osv_json) for the given primary-key tuples so re-inserting updated
+// QueryVulnerabilitiesByKeys fetches full 27-column vulnerability rows for
+// the given primary-key tuples so re-inserting updated
 // rows into the ReplacingMergeTree preserves every column.
 func (c *Client) QueryVulnerabilitiesByKeys(ctx context.Context, keys []CVSSBackfillKey) ([]models.Vulnerability, error) {
 	if len(keys) == 0 {
@@ -313,7 +313,6 @@ func (c *Client) QueryVulnerabilitiesByKeys(ctx context.Context, keys []CVSSBack
 				reachability, evidence_source, evidence_ref, evidence_at
 			FROM vulnerabilities FINAL
 			WHERE (sbom_id, vuln_id, purl) IN (?)
-				AND osv_json != ''
 		`, tuples)
 		if err != nil {
 			return nil, fmt.Errorf("failed to query vulnerabilities by keys for CVSS backfill: %w", err)
