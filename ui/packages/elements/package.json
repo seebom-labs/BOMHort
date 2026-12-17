@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "description": "BOMHort UI as framework-independent web components (charts, scope badge/matrix, <bomhort-page> for every route)",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seebom-labs/BOMHort.git",
+    "directory": "ui/packages/elements"
+  },
   "type": "module",
   "main": "./dist/browser/main.js",
   "files": [
