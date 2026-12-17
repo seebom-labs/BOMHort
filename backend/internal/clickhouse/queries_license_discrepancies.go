@@ -30,17 +30,22 @@ func (c *Client) QueryLicenseDiscrepancies(ctx context.Context, sbomID, project,
 		innerConditions = append(innerConditions, "sbom_id = ?")
 		args = append(args, sbomID)
 	}
+	// Ownership is resolved from the SBOM like every other filtered view, so
+	// a project without an explicit label matches by its derived name, the
+	// one GET /api/v1/projects lists (#701).
+	var owner VulnFilter
 	if project != "" {
-		innerConditions = append(innerConditions, "project = ?")
-		args = append(args, project)
+		owner.Projects = []string{project}
 	}
 	if cluster != "" {
-		innerConditions = append(innerConditions, "cluster = ?")
-		args = append(args, cluster)
+		owner.Clusters = []string{cluster}
 	}
 	if namespace != "" {
-		innerConditions = append(innerConditions, "namespace = ?")
-		args = append(args, namespace)
+		owner.Namespaces = []string{namespace}
+	}
+	if pred, ownerArgs := ownerPredicate(owner, false); pred != "" {
+		innerConditions = append(innerConditions, pred)
+		args = append(args, ownerArgs...)
 	}
 
 	whereClause := ""
@@ -86,11 +91,13 @@ func (c *Client) QueryLicenseDiscrepancies(ctx context.Context, sbomID, project,
 			discrepancies AS disc,
 			srcs AS src
 		LEFT JOIN (
-			SELECT sbom_id, document_name FROM sboms FINAL
+			SELECT s.sbom_id AS sbom_id, s.document_name AS document_name,
+			       %s AS project_name
+			FROM (SELECT * FROM sboms FINAL) AS s
 		) AS s ON p.sbom_id = s.sbom_id
 		WHERE disc != ''
 		  %s
-	`, whereClause, searchWhere)
+	`, whereClause, projectKeyExpr, searchWhere)
 
 	countArgs := append([]any(nil), args...)
 	countArgs = append(countArgs, searchArgs...)
@@ -105,7 +112,7 @@ func (c *Client) QueryLicenseDiscrepancies(ctx context.Context, sbomID, project,
 		SELECT
 			toString(p.sbom_id) AS sbom_id,
 			coalesce(s.document_name, '') AS document_name,
-			p.project AS project,
+			if(s.project_name != '', s.project_name, p.project) AS project,
 			p.cluster AS cluster,
 			p.namespace AS namespace,
 			name,
