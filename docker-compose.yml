@@ -314,6 +314,7 @@ services:
       KEV_FEED_URL: ${KEV_FEED_URL:-}
       SKIP_EPSS: ${SKIP_EPSS:-false}
       EPSS_FEED_URL: ${EPSS_FEED_URL:-https://epss.empiricalsecurity.com/epss_scores-current.csv.gz}
+      SKIP_SCORECARD: ${SKIP_SCORECARD:-false}
     volumes:
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro

@@ -103,6 +103,7 @@ cp .env.example .env
 | `SKIP_NPM_RESOLVE` | `false` | Skip npm registry license resolution |
 | `SKIP_NUGET_RESOLVE` | `false` | Skip NuGet license resolution |
 | `SKIP_DEPSDEV_RESOLVE` | `false` | Skip deps.dev fallback license resolution |
+| `SKIP_SCORECARD` | `false` | cve-refresher: skip the weekly OpenSSF Scorecard lookup of upstream GitHub repositories |
 | `SKIP_PACKAGIST_RESOLVE` | `false` | Skip Packagist (Composer) license resolution |
 | `SKIP_PYPI_RESOLVE` | `false` | Skip PyPI license resolution |
 | `CLICKHOUSE_MAX_EXECUTION_TIME` | `30` | API gateway only: seconds one ClickHouse query may run (`0` = unset). See [Deployment → Query limits](/docs/deployment/#query-limits) |

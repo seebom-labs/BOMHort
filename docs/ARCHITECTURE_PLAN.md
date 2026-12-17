@@ -98,6 +98,7 @@ bomhort/
 │   │   │   ├── queries_refresh.go # CVE Refresh: PURL dedup, reverse-lookup, refresh log
 │   │   │   ├── queries_exploit.go # Public exploit code: snapshot write, per-finding lookup, ?exploit filter
 │   │   │   ├── queries_epss.go    # EPSS scores: day write and prune, per-finding lookup, ?sort=epss_score
+│   │   │   ├── queries_scorecard.go # OpenSSF Scorecard: corpus repos, result write, per-package lookup
 │   │   │   ├── queries_github_cache.go # GitHub license cache read/write
 │   │   │   └── queries_license_recheck.go # Stored compliance rows + latest recheck job
 │   │   ├── github/            # GitHub API client for license resolution (PURL→license)
@@ -107,6 +108,7 @@ bomhort/
 │   │   ├── advisory/          # OSV-format advisory feeds (ADVISORY_SOURCES): sync, apk/dpkg/rpm version order, feed-first matching
 │   │   ├── exploit/           # Public exploit-code indexes (Nuclei, Metasploit, Exploit-DB): fetch, parse, snapshot sync
 │   │   ├── epss/              # FIRST EPSS daily feed: parse the gzip CSV, store one day, keep 30
+│   │   ├── scorecard/         # OpenSSF Scorecard per GitHub repository: deps.dev batch, api.scorecard.dev fallback, weekly sync
 │   │   ├── s3/                # S3-compatible bucket client (AWS S3, MinIO, GCS)
 │   │   ├── license/           # License compliance + externalized policy + exceptions (+ Reevaluate)
 │   │   ├── rulesource/        # Rules documents from file / https / s3, polled with last-known-good
@@ -299,6 +301,7 @@ S3 project grouping continues to use the source path. See the
 | GET | `/api/v1/packages/archived/repos` | Same findings grouped by repository, paginated over repos (what the UI page renders) |
 | GET | `/api/v1/packages/search?q=&page=&page_size=` | Fuzzy package name search across all SBOMs (ILIKE, paginated) |
 | GET | `/api/v1/packages/detail?name=&page=&page_size=` | All projects using a specific package (paginated) |
+| GET | `/api/v1/packages/scorecard?name=` | OpenSSF Scorecard of the package's upstream GitHub repository, with a status (`ok`, `not-found`, `not-fetched`, `not-applicable`) |
 | GET | `/api/v1/search?q=&limit=` | Global faceted search across packages, projects, vulnerabilities, licenses |
 | GET | `/api/v1/clusters` | List all clusters with summary stats (SBOM count, packages, vulns) |
 | GET | `/api/v1/clusters/{name}/stats` | Per-cluster dashboard statistics |
@@ -517,6 +520,7 @@ one bucket is nested and another flat.
 | `exploit_refs` | ReplacingMergeTree(last_seen) | (source, cve_id, ref) | Public exploit code per CVE (migration `033`): Nuclei templates, Metasploit modules, Exploit-DB entries. Reference data keyed by CVE, no ownership columns; each source is a snapshot (rows of its newest `last_seen` are current) |
 | `epss_scores` | ReplacingMergeTree, partitioned by day | (score_date, cve_id) | EPSS score and percentile per CVE and day (migration `044`, #64) with the EPSS `model_version`. Reference data keyed by CVE, no ownership columns; readers use the newest day, the refresher keeps 30 |
 | `epss_sync_status` | ReplacingMergeTree(last_attempt_at) | (source, status) | Newest EPSS sync attempt per outcome (`loaded`, `unchanged`, `failed`, `skipped`) with its error (migration `044`); `GET /api/v1/epss/status` reads it |
+| `scorecard_results` | ReplacingMergeTree(fetched_at) | (repo) | OpenSSF Scorecard per GitHub repository (migration `045`): status (`ok` / `not-found`), score, checks as parallel arrays, Scorecard date and version. Reference data keyed by repository, no ownership columns; packages are mapped to it at query time |
 | `github_license_cache` | ReplacingMergeTree | (repo) | Cache for resolved GitHub licenses (avoids API redundancy) |
 | `github_repo_metadata` | ReplacingMergeTree | (repo) | GitHub repo metadata (archived, fork, stars, pushed_at) for dependency health |
 | `registry_license_cache` | ReplacingMergeTree | (registry, package) | Cache for npm/NuGet/deps.dev/Packagist/PyPI resolved licenses; negatives stored as `!<reason>` |
@@ -643,6 +647,8 @@ Moved to Section 10 for comprehensive coverage including exemptions and visual r
 The signal is **not** copied onto `vulnerabilities`. Finding listings look it up at query time — one `cve_id IN (…)` lookup per page (per 500 rows for the CSV stream), matching `vuln_id` and every alias — and `?exploit=available` is a row-local predicate: each row's `vuln_id` and aliases are probed against the current exploit CVE set, built once per query, so a scoped listing reads only its own rows and the count query does not rescan `vulnerabilities`. A new template therefore shows on findings ingested long ago without rewriting them, and the remediation SLA policy can read the same table when it lands.
 
 **EPSS scores.** Next, the refresher downloads FIRST's daily EPSS feed (one ~3 MB gzip CSV, ~420k CVEs) and writes it to `epss_scores` as one day in one batch, unless that day is already stored or the feed fails its checks (a day ahead of the clock or older than the stored one, fewer than half the stored day's scores, above 32 MiB or 750,000 scores), and records the outcome in `epss_sync_status` for `GET /api/v1/epss/status`. It then deletes every day outside the 30-day window that ends at the newest stored one, so a stalled feed never empties the table. Like exploit references, scores are looked up per page at query time by `vuln_id` and every alias, never copied onto `vulnerabilities`; the CSV export loads the scores of every CVE the findings name once, before its first row, instead of per batch. `?sort=epss_score` first queries the highest score per `vuln_id` and sends it with the paged listing or export as an external table that its `ORDER BY` joins (only for that sort), so the sorted listing costs what the default order costs; the per-SBOM and per-project listings, which are assembled in full, are sorted after the lookup.
+
+**OpenSSF Scorecard (#61).** Also before the OSV pass, and bounded to 15 minutes, the refresher maps the corpus' `golang`/`github` purls to GitHub repositories with `github.ExtractGitHubRepo` (the archived-repo mapping) and fetches the Scorecard of every repository without a result or with one older than seven days, at most 5,000 per run. deps.dev's `projectbatch` is asked first, 100 repositories per call; `api.scorecard.dev` only for the repositories deps.dev has no Scorecard for. A failed lookup writes no row and is retried on the next run; only a definite miss from both sources is stored as `not-found`, so an outage is never remembered as "no Scorecard". `GET /api/v1/packages/scorecard?name=` maps a package to its repository at query time and reports `not-fetched` or `not-applicable` (no GitHub repository) instead of an empty score. `SKIP_SCORECARD` turns the lookup off.
 
 **Shared Helpers:** `internal/osvutil` package (extracted from parsing-worker) for `ClassifySeverity`, `ExtractFixedVersion`, `ExtractAffectedVersions`.
 
