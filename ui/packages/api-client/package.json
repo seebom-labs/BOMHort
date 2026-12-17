@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "description": "Framework-free, read-only TypeScript client and types for the BOMHort REST API",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seebom-labs/BOMHort.git",
+    "directory": "ui/packages/api-client"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
