@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/google/uuid"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
@@ -579,7 +580,7 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 	}
 	return `
 		SELECT
-			v.vuln_id AS vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
+			v.vuln_id AS vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl AS purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
 			v.dependency_depth, v.aliases AS aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
@@ -593,7 +594,8 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 			ifNull(vx.vex_author, '') AS vex_author,
 			ifNull(vx.vex_tooling, '') AS vex_tooling,
 			ifNull(q.has_no_dep_graph, 0) AS has_no_dep_graph,
-			v.reachability, v.evidence_source, v.evidence_ref, v.evidence_at
+			v.reachability, v.evidence_source, v.evidence_ref, v.evidence_at,
+			v.sbom_id AS sbom_id
 		FROM (SELECT * FROM vulnerabilities FINAL` + scopeWhere + `) AS v
 		LEFT JOIN (
 			SELECT sbom_id, has(quality_flags, 'no-dependency-graph') AS has_no_dep_graph
@@ -632,6 +634,22 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 `
 }
 
+// A status filter wraps the listing in another SELECT. Apply the requested
+// ordering again after the KEV join, because ClickHouse does not preserve the
+// subquery's order across a JOIN.
+func vulnerabilityStatusListSQL(listSQL, statusExpr, sortBy string, policy remediation.Policy) string {
+	query := "SELECT filtered.* FROM (" + listSQL + ") AS filtered " +
+		kevDueJoinSQL(policy, "SELECT sbom_id, vuln_id, purl, aliases FROM vulnerabilities FINAL", "filtered", "sbom_id", "vuln_id", "purl")
+	orderBy := "filtered.severity ASC, if(" + kevPredicateFor("filtered") + ", 0, 1) ASC, filtered.discovered_at DESC, filtered.vuln_id ASC, filtered.purl ASC, filtered.sbom_id ASC"
+	if sortBy == "cvss_score" {
+		orderBy = "filtered.cvss_score DESC, " + orderBy
+	} else if sortBy == "epss_score" {
+		query += " LEFT JOIN " + epssSortTable + " AS sort_ep ON sort_ep.vuln_id = filtered.vuln_id"
+		orderBy = "sort_ep.epss_score DESC, " + orderBy
+	}
+	return query + " WHERE " + statusExpr + " = ? ORDER BY " + orderBy
+}
+
 // scanVulnerabilityListRow scans one row of vulnerabilityListSQL.
 func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, error) {
 	var item dto.VulnerabilityListItem
@@ -640,6 +658,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	var aliases []string
 	var components string
 	var hasNoDepGraph uint8
+	var sbomID uuid.UUID
 	if err := rows.Scan(
 		&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL,
 		&item.Summary, &item.FixedVersion, &item.SourceFile,
@@ -655,7 +674,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 		&item.VEXAuthor,
 		&item.VEXTooling,
 		&hasNoDepGraph,
-		&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt,
+		&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt, &sbomID,
 	); err != nil {
 		return item, fmt.Errorf("failed to scan vulnerability row: %w", err)
 	}
@@ -715,8 +734,8 @@ func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f Vuln
 	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
 	if f.Status != "" {
 		policy := remediation.GetPolicy()
-		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement", "filtered.vuln_id", "filtered.aliases")
-		listSQL = "SELECT filtered.* FROM (" + listSQL + ") AS filtered " + kevMapJoinSQL(policy) + " WHERE " + statusExpr + " = ?"
+		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement")
+		listSQL = vulnerabilityStatusListSQL(listSQL, statusExpr, f.Sort, policy)
 		args = append(args, statusArgs...)
 		args = append(args, f.Status)
 	}
@@ -832,8 +851,8 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 		}
 	} else {
 		policy := remediation.GetPolicy()
-		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement", "filtered.vuln_id", "filtered.aliases")
-		listSQL = "SELECT filtered.* FROM (" + listSQL + ") AS filtered " + kevMapJoinSQL(policy) + " WHERE " + statusExpr + " = ?"
+		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement")
+		listSQL = vulnerabilityStatusListSQL(listSQL, statusExpr, f.Sort, policy)
 		listArgs = make([]any, 0, len(args)+len(statusArgs)+1)
 		listArgs = append(listArgs, args...)
 		listArgs = append(listArgs, statusArgs...)
