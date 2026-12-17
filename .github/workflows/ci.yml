@@ -217,6 +217,13 @@ jobs:
           CLICKHOUSE_DATABASE: bomhort
         run: go test ./internal/clickhouse/ -count=1 -run 'TestQueriesExecute|TestSBOMDetailProjectionMatchesScan|TestSBOMVulnerabilitiesVEXJoin|TestClusterSBOMsQuery|TestProjectRowsUsePrimaryKey|TestQueryLimitsReachTheServer|TestFindingsCarryCVEAndAliases|TestAffectedProjectsByAnyAlias|TestVEXStatementsAndSearchCarryAliases|TestStreamVulnerabilitiesMatchesPagedListing|TestVulnerabilityOwnershipFilter|TestAffectedProjectsAndDashboardOwnership|TestLicenseRecheckQueries|TestConcurrentClaimJobs|TestTransitionsOutrankPreviousRow|TestClaimJobsReleasesOwnAbandonedClaims|TestCloneImageSBOMCopiesRelatedRowsAndIsIdempotent|TestProjectBadgeStatsSeeded|Seeded' -v
 
+      - name: Run scoped VEX worker integration tests
+        env:
+          CLICKHOUSE_HOST: 127.0.0.1
+          CLICKHOUSE_PORT: "9000"
+          CLICKHOUSE_DATABASE: bomhort
+        run: go test ./cmd/parsing-worker/ -count=1 -run '^TestVEXExplicitCopiesAndRetrySeeded$' -v
+
       - name: Run CBOM ClickHouse integration tests
         env:
           CLICKHOUSE_HOST: 127.0.0.1

@@ -40,6 +40,83 @@ func TestScopeVEXStatements_ExplicitMapping(t *testing.T) {
 	}
 }
 
+func TestScopeVEXStatements_ExplicitCopiesHaveDistinctStableIDs(t *testing.T) {
+	baseID := uuid.New()
+	stmts := []models.VEXStatement{{VEXID: baseID, ProductRef: "app", ProductWide: true}}
+	first := models.IngestionJob{TargetSBOMID: uuid.New().String()}
+	second := models.IngestionJob{TargetSBOMID: uuid.New().String()}
+	r := &fakeSBOMResolver{}
+	a := scopeVEXStatements(context.Background(), r, first, stmts)
+	b := scopeVEXStatements(context.Background(), r, second, stmts)
+	retry := scopeVEXStatements(context.Background(), r, second, stmts)
+	if a[0].VEXID == b[0].VEXID || b[0].VEXID != retry[0].VEXID {
+		t.Fatalf("explicit scope IDs are not distinct and stable: %s %s %s", a[0].VEXID, b[0].VEXID, retry[0].VEXID)
+	}
+	if stmts[0].VEXID != baseID || a[0].ProductPURL != models.VEXProductWide {
+		t.Fatal("scoping mutated the source or lost product-wide matching")
+	}
+}
+
+func TestWithoutExistingVEXStatements(t *testing.T) {
+	existing := models.VEXStatement{
+		DocumentID: "doc", SBOMID: "target", ProductRef: "app", ProductPURL: "*",
+		VulnID: "CVE-2024-0001", Status: "not_affected", Justification: "component_not_present",
+		VEXTimestamp: time.UnixMilli(1234), ActionStatementTimestamp: time.Unix(0, 0),
+	}
+	cloned := existing
+	cloned.VEXID = uuid.New()
+	cloned.IngestedAt = time.Now()
+	cloned.SourceFile = "clone.openvex.json"
+	cloned.Cluster = "cluster"
+	cloned.Namespace = "other-namespace"
+	cloned.Project = "other-project"
+
+	duplicate := existing
+	duplicate.VEXID = uuid.New()
+	duplicate.ActionStatementTimestamp = time.Time{}
+	changed := duplicate
+	changed.Status = "affected"
+	other := duplicate
+	other.VulnID = "CVE-2024-0002"
+
+	got := withoutExistingVEXStatements([]models.VEXStatement{duplicate, changed, other}, []models.VEXStatement{cloned})
+	if len(got) != 1 || got[0].VulnID != "CVE-2024-0002" {
+		t.Fatalf("remaining statements = %+v, want unrelated statement only", got)
+	}
+	later := duplicate
+	later.VEXTimestamp = existing.VEXTimestamp.Add(time.Hour)
+	got = withoutExistingVEXStatements([]models.VEXStatement{later}, []models.VEXStatement{cloned})
+	if len(got) != 0 {
+		t.Fatal("a timestamp-only update must not change the existing decision")
+	}
+	newDocument := changed
+	newDocument.DocumentID = "new-document"
+	if got := withoutExistingVEXStatements([]models.VEXStatement{newDocument}, []models.VEXStatement{cloned}); len(got) != 1 {
+		t.Fatal("a new document ID must allow a changed decision")
+	}
+	for _, timestamp := range []time.Time{
+		time.Unix(1234, 0),
+		time.Unix(1234, 123456789).In(time.FixedZone("offset", 7200)),
+		time.Unix(1234, 123000000),
+	} {
+		incoming := duplicate
+		incoming.VEXTimestamp = timestamp
+		incoming.ActionStatementTimestamp = time.Unix(1234, 500000000)
+		stored := cloned
+		stored.VEXTimestamp = timestamp.UTC().Truncate(time.Second)
+		stored.ActionStatementTimestamp = incoming.ActionStatementTimestamp.Truncate(time.Second)
+		if got := withoutExistingVEXStatements([]models.VEXStatement{incoming}, []models.VEXStatement{stored}); len(got) != 0 {
+			t.Fatalf("stored DateTime precision must deduplicate %s: %+v", timestamp, got)
+		}
+	}
+	incoming := duplicate
+	incoming.IngestedAt = time.Now()
+	incoming.VEXTimestamp = incoming.IngestedAt
+	if got := withoutExistingVEXStatements([]models.VEXStatement{incoming}, []models.VEXStatement{cloned}); len(got) != 0 {
+		t.Fatal("an inferred timestamp must not create a duplicate on retry")
+	}
+}
+
 func TestScopeVEXStatements_AutoResolve(t *testing.T) {
 	stmts := []models.VEXStatement{
 		{VEXID: uuid.New(), ProductRef: "https://github.com/example-org/example-app"},

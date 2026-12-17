@@ -24,6 +24,29 @@ func deriveScopedVEXID(baseID uuid.UUID, sbomID string) uuid.UUID {
 	return uuid.NewSHA1(uuid.NameSpaceURL, append([]byte(sbomID+":"), baseID[:]...))
 }
 
+// A changed decision must be re-issued with a new document ID.
+func withoutExistingVEXStatements(statements, existing []models.VEXStatement) []models.VEXStatement {
+	type key struct {
+		document, sbom, product, purl, vulnerability string
+	}
+	identity := func(s models.VEXStatement) key {
+		return key{s.DocumentID, s.SBOMID, s.ProductRef, s.ProductPURL, s.VulnID}
+	}
+	seen := make(map[key]struct{}, len(existing))
+	for _, s := range existing {
+		seen[identity(s)] = struct{}{}
+	}
+
+	out := make([]models.VEXStatement, 0, len(statements))
+	for _, s := range statements {
+		if _, ok := seen[identity(s)]; ok {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // scopeVEXStatements assigns each parsed VEX statement to the SBOM whose
 // product it describes (#350).
 //
@@ -56,6 +79,7 @@ func scopeVEXStatements(ctx context.Context, resolver sbomResolver, job models.I
 		copy(out, stmts)
 		for i := range out {
 			out[i].SBOMID = job.TargetSBOMID
+			out[i].VEXID = deriveScopedVEXID(stmts[i].VEXID, job.TargetSBOMID)
 			// An explicit ?sbom_id= names the product outright, so a statement
 			// without subcomponents covers that product as a whole.
 			if out[i].ProductWide {

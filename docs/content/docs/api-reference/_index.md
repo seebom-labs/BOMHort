@@ -510,6 +510,18 @@ Unlike the bucket/directory ingestion path, the server cannot infer these from a
 
 Content deduplication is ownership-aware: an upload returns `200` with `"status": "duplicate"` if the identical content hash already exists for the same cluster, namespace, project, origin, and workload identity, and `202` with `"status": "pending"` and the existing `job_id` if that same ownership already has a queued job (concurrent identical uploads are serialised per content hash in-process, and concurrent cross-replica worker jobs defer until the first ingest finishes). For a different ownership tuple, BOMHort clones the existing parsed SBOM data and returns `200` with `"status": "reused"` and `"reused": true` without storing or parsing the document again. If identical content is still queued in the ingestion pipeline but has not yet been ingested, the upload returns `409` and can be retried once ingestion completes.
 
+With `DEDUP_BY_IMAGE_DIGEST=false`, distinct content hashes stay distinct even
+when their image metadata has the same digest. The gateway and worker use the
+content hash for the copy's identity, not the image digest.
+
+Explicit VEX uploads (`?sbom_id=`) deduplicate by both content hash and target
+SBOM. The same bytes can therefore be mapped to another SBOM copy; repeating
+the same mapping returns `200 duplicate`. Each target has a separate stable
+statement ID, so storing or retrying one mapping cannot replace the other.
+If the target already holds a cloned statement, mapping the same document,
+product and vulnerability adds no row, regardless of status or timestamps.
+Re-issue changed decisions with a new document `@id`, as described in the FAQ.
+
 With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, default `false`), an upload with `?image=<ref>@sha256:<digest>` performs this deduplication and reuse keyed by container image digest.
 
 **Errors:**

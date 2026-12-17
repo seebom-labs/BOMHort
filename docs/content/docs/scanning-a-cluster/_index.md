@@ -283,6 +283,11 @@ gateway (Helm: `apiGateway.dedupByImageDigest`, default `false`):
 
 ## Known limitations today
 
+In content-hash mode, image metadata does not merge different SBOM contents:
+two documents with the same image digest but different bytes retain separate
+identities. Explicit VEX mappings use the target SBOM as part of deduplication,
+so a scanner can upload the same statement for each recorded copy.
+
 What a cluster scanner wants but BOMHort does not accept yet. The conformance
 list already accounts for each one.
 
