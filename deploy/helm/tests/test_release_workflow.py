@@ -13,6 +13,7 @@ Run with python3 -m unittest discover -s deploy/helm/tests -v.
 """
 
 from pathlib import Path
+import json
 import re
 import unittest
 
@@ -48,6 +49,21 @@ def makefile_images():
 
 
 class ReleaseWorkflowTest(unittest.TestCase):
+    def test_npm_uses_a_trusted_publishing_capable_runtime(self):
+        npm_job = WORKFLOW.read_text().split("\n  npm:\n", 1)[1].split("\n  github-release:", 1)[0]
+        self.assertRegex(npm_job, r"node-version: 24\b")
+        self.assertIn("id-token: write", npm_job)
+
+    def test_npm_packages_identify_the_publishing_repository(self):
+        for name in ("api-client", "elements", "react"):
+            with self.subTest(package=name):
+                package = json.loads((ROOT / "ui/packages" / name / "package.json").read_text())
+                self.assertEqual(package["repository"], {
+                    "type": "git",
+                    "url": "git+https://github.com/seebom-labs/BOMHort.git",
+                    "directory": f"ui/packages/{name}",
+                })
+
     def test_chart_images_found(self):
         # Guard against the regex silently matching nothing.
         self.assertIn("api-gateway", chart_images())
@@ -102,5 +118,4 @@ class ReleaseWorkflowTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
 

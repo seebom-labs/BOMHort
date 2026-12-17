@@ -6,6 +6,11 @@
   "main": "src/index.tsx",
   "types": "src/index.tsx",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seebom-labs/BOMHort.git",
+    "directory": "ui/packages/react"
+  },
   "peerDependencies": { "react": ">=18" },
   "files": ["src", "README.md"]
 }
