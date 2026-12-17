@@ -80,17 +80,19 @@ func TestWithoutExistingVEXStatements(t *testing.T) {
 	other.VulnID = "CVE-2024-0002"
 
 	got := withoutExistingVEXStatements([]models.VEXStatement{duplicate, changed, other}, []models.VEXStatement{cloned})
-	if len(got) != 2 || got[0].Status != "affected" || got[1].VulnID != "CVE-2024-0002" {
-		t.Fatalf("remaining statements = %+v, want changed and unrelated statements only", got)
-	}
-	if got[0].VEXID != cloned.VEXID {
-		t.Fatal("changed statement must replace the existing clone ID")
+	if len(got) != 1 || got[0].VulnID != "CVE-2024-0002" {
+		t.Fatalf("remaining statements = %+v, want unrelated statement only", got)
 	}
 	later := duplicate
 	later.VEXTimestamp = existing.VEXTimestamp.Add(time.Hour)
 	got = withoutExistingVEXStatements([]models.VEXStatement{later}, []models.VEXStatement{cloned})
-	if len(got) != 1 || got[0].VEXID != cloned.VEXID {
-		t.Fatal("a timestamp-only update must replace the existing clone ID")
+	if len(got) != 0 {
+		t.Fatal("a timestamp-only update must not change the existing decision")
+	}
+	newDocument := changed
+	newDocument.DocumentID = "new-document"
+	if got := withoutExistingVEXStatements([]models.VEXStatement{newDocument}, []models.VEXStatement{cloned}); len(got) != 1 {
+		t.Fatal("a new document ID must allow a changed decision")
 	}
 	for _, timestamp := range []time.Time{
 		time.Unix(1234, 0),

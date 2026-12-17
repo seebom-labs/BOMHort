@@ -513,9 +513,9 @@ Explicit VEX uploads (`?sbom_id=`) deduplicate by both content hash and target
 SBOM. The same bytes can therefore be mapped to another SBOM copy; repeating
 the same mapping returns `200 duplicate`. Each target has a separate stable
 statement ID, so storing or retrying one mapping cannot replace the other.
-If the target already holds a cloned statement, an identical mapping adds no
-row; a changed decision for the same document, product and vulnerability
-replaces that target's existing statement, even when its timestamp is unchanged.
+If the target already holds a cloned statement, mapping the same document,
+product and vulnerability adds no row, regardless of status or timestamps.
+Re-issue changed decisions with a new document `@id`, as described in the FAQ.
 
 With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, default `false`), an upload with `?image=<ref>@sha256:<digest>` performs this deduplication and reuse keyed by container image digest.
 

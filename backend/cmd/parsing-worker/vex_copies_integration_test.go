@@ -49,7 +49,7 @@ func TestVEXExplicitCopiesAndRetrySeeded(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			doc := `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"` + docID + `",` + shape.documentTime + `"statements":[{` + shape.statementTime + shape.actionTime + `"vulnerability":{"name":"CVE-2024-0001"},"products":[{"@id":"https://example.com/app"}],"status":"not_affected","justification":"vulnerable_code_not_present"}]}`
+			doc := `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"` + docID + `",` + shape.documentTime + `"statements":[{` + shape.statementTime + shape.actionTime + `"vulnerability":{"name":"CVE-2024-0001"},"products":[{"@id":"https://example.com/app"}],"status":"not_affected","justification":"vulnerable_code_not_in_execute_path"}]}`
 			open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(doc)), nil }
 			for _, target := range []string{a} {
 				job := models.IngestionJob{SourceFile: "app.openvex.json", TargetSBOMID: target}
@@ -85,7 +85,6 @@ func TestVEXExplicitCopiesAndRetrySeeded(t *testing.T) {
 				t.Fatalf("explicit VEX copies after retry = %d rows/%d targets, want 2/2", count, targets)
 			}
 			// Keep the persisted statement but simulate a crash before evidence application.
-			doc = strings.Replace(doc, `"justification":"vulnerable_code_not_present"`, `"justification":"vulnerable_code_not_in_execute_path"`, 1)
 			jobB := models.IngestionJob{SourceFile: "app.openvex.json", TargetSBOMID: b}
 			if err := processVEXJob(ctx, cfg, c, open, jobB); err != nil {
 				t.Fatal(err)
@@ -104,6 +103,7 @@ func TestVEXExplicitCopiesAndRetrySeeded(t *testing.T) {
 				t.Fatalf("retry did not repair reachability: %q", reachability)
 			}
 			doc = strings.Replace(doc, `"status":"not_affected"`, `"status":"affected"`, 1)
+			doc = strings.Replace(doc, `"justification":"vulnerable_code_not_in_execute_path"`, `"impact_statement":"reachability: reachable"`, 1)
 			for _, target := range []string{a, b} {
 				if err := processVEXJob(ctx, cfg, c, open, models.IngestionJob{SourceFile: "app.openvex.json", TargetSBOMID: target}); err != nil {
 					t.Fatal(err)
@@ -113,8 +113,32 @@ func TestVEXExplicitCopiesAndRetrySeeded(t *testing.T) {
 			if err := c.Conn.QueryRow(ctx, "SELECT count(), countIf(status = 'affected') FROM vex_statements FINAL WHERE document_id = ?", docID).Scan(&count, &affected); err != nil {
 				t.Fatal(err)
 			}
-			if count != 2 || affected != 2 {
-				t.Fatalf("updated document = %d rows/%d affected, want 2/2", count, affected)
+			if count != 2 || affected != 0 {
+				t.Fatalf("same-ID update = %d rows/%d affected, want 2/0", count, affected)
+			}
+			if err := c.Conn.QueryRow(ctx, "SELECT reachability FROM vulnerabilities FINAL WHERE sbom_id = ?", b).Scan(&reachability); err != nil {
+				t.Fatal(err)
+			}
+			if reachability != models.ReachabilityNotReachable {
+				t.Fatal("ignored update changed reachability")
+			}
+			newDocID := docID + "/new"
+			doc = strings.Replace(doc, docID, newDocID, 1)
+			t.Cleanup(func() {
+				if err := c.DeleteVEXDocument(ctx, newDocID); err != nil {
+					t.Error(err)
+				}
+			})
+			for _, target := range []string{a, b} {
+				if err := processVEXJob(ctx, cfg, c, open, models.IngestionJob{SourceFile: "app.openvex.json", TargetSBOMID: target}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := c.Conn.QueryRow(ctx, "SELECT countIf(status = 'affected') FROM vex_statements FINAL WHERE document_id = ?", newDocID).Scan(&affected); err != nil {
+				t.Fatal(err)
+			}
+			if affected != 2 {
+				t.Fatalf("new document ID = %d affected, want 2", affected)
 			}
 			hash := strings.Repeat("f", 64)
 			job := models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), JobType: models.JobTypeVEX, SHA256Hash: hash, TargetSBOMID: a}

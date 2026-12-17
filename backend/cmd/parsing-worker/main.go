@@ -498,6 +498,7 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 			return err
 		}
 		result.Statements = withoutExistingVEXStatements(result.Statements, existing)
+		reachabilityStatements = append(existing, result.Statements...)
 	}
 
 	// Replace before insert: vex_ids are deterministic, but product_purl is

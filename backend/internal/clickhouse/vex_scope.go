@@ -106,7 +106,7 @@ func (c *Client) ResolveSBOMByProductRef(ctx context.Context, ref string) (strin
 // QueryVEXDocumentStatementsForTarget returns statements for one document and SBOM.
 func (c *Client) QueryVEXDocumentStatementsForTarget(ctx context.Context, documentID, sbomID string) ([]models.VEXStatement, error) {
 	rows, err := c.Conn.Query(ctx, `
-		SELECT vex_id, document_id, sbom_id, product_ref, product_purl, vuln_id, status,
+		SELECT document_id, sbom_id, product_ref, product_purl, vuln_id, status,
 		       justification, impact_statement, action_statement,
 		       action_statement_timestamp, vex_timestamp, author, role, tooling,
 		       status_notes
@@ -122,7 +122,7 @@ func (c *Client) QueryVEXDocumentStatementsForTarget(ctx context.Context, docume
 	for rows.Next() {
 		var s models.VEXStatement
 		if err := rows.Scan(
-			&s.VEXID, &s.DocumentID, &s.SBOMID, &s.ProductRef, &s.ProductPURL, &s.VulnID, &s.Status,
+			&s.DocumentID, &s.SBOMID, &s.ProductRef, &s.ProductPURL, &s.VulnID, &s.Status,
 			&s.Justification, &s.ImpactStatement, &s.ActionStatement,
 			&s.ActionStatementTimestamp, &s.VEXTimestamp, &s.Author, &s.Role, &s.Tooling,
 			&s.StatusNotes,
