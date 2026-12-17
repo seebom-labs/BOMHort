@@ -68,19 +68,50 @@ func TestWithoutExistingVEXStatements(t *testing.T) {
 	cloned.IngestedAt = time.Now()
 	cloned.SourceFile = "clone.openvex.json"
 	cloned.Cluster = "cluster"
+	cloned.Namespace = "other-namespace"
+	cloned.Project = "other-project"
 
 	duplicate := existing
 	duplicate.VEXID = uuid.New()
 	duplicate.ActionStatementTimestamp = time.Time{}
 	changed := duplicate
 	changed.Status = "affected"
-	changed.VEXTimestamp = existing.VEXTimestamp.Add(time.Second)
 	other := duplicate
 	other.VulnID = "CVE-2024-0002"
 
 	got := withoutExistingVEXStatements([]models.VEXStatement{duplicate, changed, other}, []models.VEXStatement{cloned})
 	if len(got) != 2 || got[0].Status != "affected" || got[1].VulnID != "CVE-2024-0002" {
 		t.Fatalf("remaining statements = %+v, want changed and unrelated statements only", got)
+	}
+	if got[0].VEXID != cloned.VEXID {
+		t.Fatal("changed statement must replace the existing clone ID")
+	}
+	later := duplicate
+	later.VEXTimestamp = existing.VEXTimestamp.Add(time.Hour)
+	got = withoutExistingVEXStatements([]models.VEXStatement{later}, []models.VEXStatement{cloned})
+	if len(got) != 1 || got[0].VEXID != cloned.VEXID {
+		t.Fatal("a timestamp-only update must replace the existing clone ID")
+	}
+	for _, timestamp := range []time.Time{
+		time.Unix(1234, 0),
+		time.Unix(1234, 123456789).In(time.FixedZone("offset", 7200)),
+		time.Unix(1234, 123000000),
+	} {
+		incoming := duplicate
+		incoming.VEXTimestamp = timestamp
+		incoming.ActionStatementTimestamp = time.Unix(1234, 500000000)
+		stored := cloned
+		stored.VEXTimestamp = timestamp.UTC().Truncate(time.Second)
+		stored.ActionStatementTimestamp = incoming.ActionStatementTimestamp.Truncate(time.Second)
+		if got := withoutExistingVEXStatements([]models.VEXStatement{incoming}, []models.VEXStatement{stored}); len(got) != 0 {
+			t.Fatalf("stored DateTime precision must deduplicate %s: %+v", timestamp, got)
+		}
+	}
+	incoming := duplicate
+	incoming.IngestedAt = time.Now()
+	incoming.VEXTimestamp = incoming.IngestedAt
+	if got := withoutExistingVEXStatements([]models.VEXStatement{incoming}, []models.VEXStatement{cloned}); len(got) != 0 {
+		t.Fatal("an inferred timestamp must not create a duplicate on retry")
 	}
 }
 

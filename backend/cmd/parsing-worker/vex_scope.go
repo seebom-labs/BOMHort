@@ -41,22 +41,36 @@ func vexStatementContent(s models.VEXStatement) models.VEXStatement {
 	if s.VEXTimestamp.IsZero() {
 		s.VEXTimestamp = time.Unix(0, 0)
 	}
-	s.ActionStatementTimestamp = s.ActionStatementTimestamp.UTC().Truncate(time.Millisecond)
-	s.VEXTimestamp = s.VEXTimestamp.UTC().Truncate(time.Millisecond)
+	s.ActionStatementTimestamp = s.ActionStatementTimestamp.UTC().Truncate(time.Second)
+	s.VEXTimestamp = s.VEXTimestamp.UTC().Truncate(time.Second)
 	return s
 }
 
 func withoutExistingVEXStatements(statements, existing []models.VEXStatement) []models.VEXStatement {
-	seen := make(map[models.VEXStatement]struct{}, len(existing))
+	type key struct {
+		document, sbom, product, purl, vulnerability string
+	}
+	identity := func(s models.VEXStatement) key {
+		return key{s.DocumentID, s.SBOMID, s.ProductRef, s.ProductPURL, s.VulnID}
+	}
+	seen := make(map[key]models.VEXStatement, len(existing))
 	for _, s := range existing {
-		seen[vexStatementContent(s)] = struct{}{}
+		seen[identity(s)] = s
 	}
 
 	out := make([]models.VEXStatement, 0, len(statements))
 	for _, s := range statements {
-		if _, ok := seen[vexStatementContent(s)]; !ok {
-			out = append(out, s)
+		if previous, ok := seen[identity(s)]; ok {
+			// The parser uses ingestion time when no timestamp was supplied.
+			if s.VEXTimestamp.Equal(s.IngestedAt) {
+				s.VEXTimestamp = previous.VEXTimestamp
+			}
+			if vexStatementContent(s) == vexStatementContent(previous) {
+				continue
+			}
+			s.VEXID = previous.VEXID
 		}
+		out = append(out, s)
 	}
 	return out
 }

@@ -491,6 +491,7 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 	// describes (#350, #637): explicit ?sbom_id= mapping first, then
 	// product-@id resolution across all copies, global fallback with a warning.
 	result.Statements = scopeVEXStatements(ctx, chClient, job, result.Statements)
+	reachabilityStatements := result.Statements
 	if exists && job.TargetSBOMID != "" && len(result.Statements) > 0 {
 		existing, err := chClient.QueryVEXDocumentStatementsForTarget(ctx, result.DocumentID, job.TargetSBOMID)
 		if err != nil {
@@ -512,8 +513,8 @@ func processVEXJob(ctx context.Context, cfg *config.Config, chClient *clickhouse
 		if err := chClient.InsertVEXStatements(ctx, result.Statements); err != nil {
 			return err
 		}
-		applyVEXReachabilityStatements(ctx, chClient, result.Statements)
 	}
+	applyVEXReachabilityStatements(ctx, chClient, reachabilityStatements)
 
 	return nil
 }
