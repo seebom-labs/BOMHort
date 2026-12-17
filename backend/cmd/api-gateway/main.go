@@ -1193,10 +1193,8 @@ func main() {
 			return
 		}
 
-		sourceFile, err := chClient.QuerySBOMSourceFile(r.Context(), sbomID)
-		if err != nil || sourceFile == "" {
-			logRequestErrorf(r, "ERROR: sbom download lookup for %s: %v", sanitizeLogParam(sbomID), err)
-			writeError(w, http.StatusNotFound, "SBOM not found")
+		sourceFile, ok := downloadSourceFile(w, r, chClient, sbomID)
+		if !ok {
 			return
 		}
 
@@ -2870,6 +2868,31 @@ func serveLocalDownload(w http.ResponseWriter, cfg *config.Config, sbomID, sourc
 // storedDocumentQuerier abstracts stored document lookups for testing.
 type storedDocumentQuerier interface {
 	QueryStoredDocument(ctx context.Context, sbomID string) (*models.StoredDocument, error)
+}
+
+// sourceFileQuerier is the lookup the download starts with; an interface so
+// tests exercise the status mapping without a database.
+type sourceFileQuerier interface {
+	QuerySBOMSourceFile(ctx context.Context, sbomID string) (string, error)
+}
+
+// downloadSourceFile resolves where the SBOM's file lives. When there is
+// nothing to serve it writes the response itself and returns false: 404 for
+// an unknown SBOM or one without a source file, 500 when the lookup failed.
+// A failed lookup must not read as "SBOM not found": clients treat a 404 as
+// final and an outage would not show up as a 5xx (#758).
+func downloadSourceFile(w http.ResponseWriter, r *http.Request, q sourceFileQuerier, sbomID string) (string, bool) {
+	sourceFile, err := q.QuerySBOMSourceFile(r.Context(), sbomID)
+	if err != nil && !errors.Is(err, clickhouse.ErrSBOMNotFound) {
+		logRequestErrorf(r, "ERROR: sbom download lookup for %s: %v", sanitizeLogParam(sbomID), err)
+		writeError(w, http.StatusInternalServerError, "Failed to look up SBOM")
+		return "", false
+	}
+	if sourceFile == "" {
+		writeError(w, http.StatusNotFound, "SBOM not found")
+		return "", false
+	}
+	return sourceFile, true
 }
 
 // serveStoredOriginal streams the captured original for sbomID if one exists

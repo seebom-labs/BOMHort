@@ -1094,6 +1094,7 @@ Download the original SBOM JSON file. Streams the file from S3 or local filesyst
 **Errors:**
 - `400` — Invalid UUID format
 - `404` — SBOM not found or source file no longer available in storage
+- `500` — The SBOM could not be looked up (for example, ClickHouse is unavailable); the request can be retried
 - `503` — S3 not configured (source is S3 but API Gateway has no S3 credentials)
 
 **Example:**
