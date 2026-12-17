@@ -1,6 +1,6 @@
 // Package sbom provides multi-format SBOM parsing with automatic format detection.
 // Supported formats: SPDX 2.x JSON (plain + in-toto envelopes), SPDX 3 JSON-LD
-// (always via protobom), CycloneDX JSON.
+// (always via protobom), CycloneDX JSON (plain + in-toto envelopes).
 //
 // Two parser backends are available:
 //   - Built-in (default): Lightweight, high-performance parsers using goccy/go-json.
@@ -61,7 +61,8 @@ type formatProbe struct {
 	BomFormat   string `json:"bomFormat"`
 	SPDXVersion string `json:"spdxVersion"`
 	// in-toto envelope detection
-	PredicateType string `json:"predicateType"`
+	PredicateType string          `json:"predicateType"`
+	Predicate     json.RawMessage `json:"predicate"`
 	// SPDX 3 JSON-LD detection: "@context" is a string or an array of strings.
 	Context json.RawMessage `json:"@context"`
 }
@@ -92,7 +93,7 @@ func isSPDX3Context(raw json.RawMessage) bool {
 //   - SPDX JSON (plain documents)
 //   - SPDX JSON wrapped in in-toto attestation envelopes
 //   - SPDX 3 JSON-LD (@context https://spdx.org/rdf/3.x/...) via protobom
-//   - CycloneDX JSON (bomFormat: "CycloneDX")
+//   - CycloneDX JSON (bomFormat: "CycloneDX", plain or wrapped in in-toto envelopes)
 //
 // If USE_PROTOBOM=true, all parsing is delegated to protobom for maximum format coverage.
 func Parse(r io.Reader, sourceFile, sha256Hash string) (*ParseResult, error) {
@@ -126,6 +127,13 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 	// Detect format by probing JSON fields.
 	var probe formatProbe
 	_ = json.Unmarshal(data, &probe)
+
+	if probe.BomFormat == "" {
+		if innerData, isCDX := unwrapInTotoCycloneDX(probe); isCDX {
+			data = innerData
+			probe.BomFormat = "CycloneDX"
+		}
+	}
 
 	if probe.BomFormat == "CycloneDX" {
 		if !UseProtobom() {
@@ -174,12 +182,32 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 	case probe.SPDXVersion != "":
 		return parseSPDX(data, sourceFile, sha256Hash)
 	case probe.PredicateType != "":
-		// Likely an in-toto envelope wrapping SPDX or CycloneDX.
+		// Remaining in-toto envelopes wrap SPDX documents.
 		return parseSPDX(data, sourceFile, sha256Hash)
 	default:
 		// Fall back to SPDX parser (handles unknown gracefully).
 		return parseSPDX(data, sourceFile, sha256Hash)
 	}
+}
+
+// unwrapInTotoCycloneDX extracts the wrapped CycloneDX predicate bytes from an
+// in-toto statement when predicateType or predicate.bomFormat indicates CycloneDX.
+func unwrapInTotoCycloneDX(probe formatProbe) ([]byte, bool) {
+	if probe.PredicateType == "" || len(probe.Predicate) == 0 {
+		return nil, false
+	}
+	isCDXType := strings.Contains(strings.ToLower(probe.PredicateType), "cyclonedx")
+	var inner formatProbe
+	if err := json.Unmarshal(probe.Predicate, &inner); err != nil {
+		if isCDXType {
+			return probe.Predicate, true
+		}
+		return nil, false
+	}
+	if inner.BomFormat == "CycloneDX" || isCDXType {
+		return probe.Predicate, true
+	}
+	return nil, false
 }
 
 // parseSPDX delegates to the existing SPDX parser.
