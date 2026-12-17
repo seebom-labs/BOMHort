@@ -14,6 +14,7 @@ import (
 
 	"github.com/seebom-labs/bomhort/backend/internal/config"
 	"github.com/seebom-labs/bomhort/backend/internal/metrics"
+	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // Client wraps the ClickHouse connection.
@@ -183,6 +184,19 @@ func (c *Client) HashExists(ctx context.Context, hash string) (bool, error) {
 		"SELECT count() FROM ("+latestJobs("WHERE job_id IN (SELECT job_id FROM ingestion_queue WHERE sha256_hash = ?)")+") WHERE latest_status != 'failed'", hash).Scan(&count)
 	if err != nil {
 		return false, fmt.Errorf("failed to check hash existence: %w", err)
+	}
+	return count > 0, nil
+}
+
+// VEXTargetHashExists checks the latest queue state for the same VEX bytes
+// and explicit target; another copy of the SBOM needs its own statements.
+func (c *Client) VEXTargetHashExists(ctx context.Context, hash, sbomID string) (bool, error) {
+	var count uint64
+	err := c.Conn.QueryRow(ctx,
+		"SELECT count() FROM ("+latestJobs("WHERE job_id IN (SELECT job_id FROM ingestion_queue WHERE sha256_hash = ?)")+") WHERE latest_status != 'failed' AND job_type = ? AND target_sbom_id = ?",
+		hash, models.JobTypeVEX, sbomID).Scan(&count)
+	if err != nil {
+		return false, fmt.Errorf("failed to check VEX target hash existence: %w", err)
 	}
 	return count > 0, nil
 }

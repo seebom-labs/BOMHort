@@ -81,12 +81,33 @@ func TestPrepareSBOMTarget(t *testing.T) {
 		}
 	}
 
+	t.Run("image key is opt-in", func(t *testing.T) {
+		hash := strings.Repeat("a", 64)
+		digest := "sha256:" + strings.Repeat("b", 64)
+		baseID := uuid.NewSHA1(uuid.NameSpaceDNS, []byte(hash))
+		for _, enabled := range []bool{false, true} {
+			result := &sbom.ParseResult{SBOM: models.SBOM{SBOMID: baseID, SHA256Hash: hash, ImageRef: "app:1"}, Packages: models.SBOMPackages{SBOMID: baseID}}
+			own := ownership{project: "second"}
+			store := &fakeSBOMDedupStore{existing: map[uuid.UUID]bool{baseID: true}}
+			job := models.IngestionJob{ImageDigest: digest}
+			skip, _, err := prepareSBOMTarget(context.Background(), store, job, own, result, enabled)
+			key := hash
+			if enabled {
+				key = digest
+			}
+			want, idErr := clickhouse.DeterministicCloneID(key, result.SBOM.ImageRef, "", "", own.project, "", "", "", "")
+			if err != nil || idErr != nil || skip || result.SBOM.SBOMID != want {
+				t.Fatalf("image dedup enabled=%v: skip=%v id=%s want=%s err=%v/%v", enabled, skip, result.SBOM.SBOMID, want, err, idErr)
+			}
+		}
+	})
+
 	t.Run("first ingest keeps base hash UUID", func(t *testing.T) {
 		res := newResult()
 		store := &fakeSBOMDedupStore{existing: map[uuid.UUID]bool{}}
 		own := ownership{cluster: "prod", namespace: "team", project: "api", origin: "ci"}
 
-		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res)
+		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -105,7 +126,7 @@ func TestPrepareSBOMTarget(t *testing.T) {
 		}
 		own := ownership{cluster: "prod", namespace: "team", project: "worker", origin: "ci"}
 
-		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res)
+		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res, false)
 		var dErr *deferError
 		if !errors.As(err, &dErr) {
 			t.Fatalf("expected *deferError, got err=%v (skip=%v cloneVEXFrom=%s)", err, skip, cloneVEXFrom)
@@ -124,7 +145,7 @@ func TestPrepareSBOMTarget(t *testing.T) {
 		}
 		store := &fakeSBOMDedupStore{existing: map[uuid.UUID]bool{baseID: true}}
 
-		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res)
+		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -161,7 +182,7 @@ func TestPrepareSBOMTarget(t *testing.T) {
 			existing: map[uuid.UUID]bool{baseID: true, existingCloneID: true},
 		}
 
-		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res)
+		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -182,7 +203,7 @@ func TestPrepareSBOMTarget(t *testing.T) {
 			existing: map[uuid.UUID]bool{baseID: true, cloneID: true},
 		}
 
-		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res)
+		skip, cloneVEXFrom, err := prepareSBOMTarget(context.Background(), store, models.IngestionJob{JobID: uuid.New(), CreatedAt: time.Now(), SHA256Hash: hash}, own, res, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

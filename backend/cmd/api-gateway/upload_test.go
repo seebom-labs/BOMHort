@@ -32,6 +32,7 @@ type fakeUploadStore struct {
 	findPendingHook        func()
 	hashExists             bool
 	hashExistsErr          error
+	vexTargetHashExists    bool
 	enqueueErr             error
 	enqueuedJobs           []models.IngestionJob
 	imageOwner             *clickhouse.ImageSBOMRef
@@ -39,6 +40,7 @@ type fakeUploadStore struct {
 	pendingJob             *models.IngestionJob
 	targetSBOMs            map[string]*clickhouse.ImageSBOMRef
 	clonedBy               string
+	clonedContentKey       string
 	clonedCluster          string
 	clonedNamespace        string
 	clonedProject          string
@@ -120,8 +122,9 @@ func (f *fakeUploadStore) FindPendingImageJob(ctx context.Context, digest, image
 	return nil, nil
 }
 
-func (f *fakeUploadStore) CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error) {
+func (f *fakeUploadStore) CloneImageSBOM(ctx context.Context, source clickhouse.ImageSBOMRef, contentKey, digest, imageRef, sourceRepo, sourceRef, cluster, namespace, project, parent, origin, uploadedBy string, tags []string, workloadKind, workloadName, workloadUID string) (string, error) {
 	f.clonedBy = uploadedBy
+	f.clonedContentKey = contentKey
 	f.clonedCluster = cluster
 	f.clonedNamespace = namespace
 	f.clonedProject = project
@@ -138,6 +141,10 @@ func (f *fakeUploadStore) CloneImageSBOM(ctx context.Context, source clickhouse.
 
 func (f *fakeUploadStore) HashExists(ctx context.Context, hash string) (bool, error) {
 	return f.hashExists, f.hashExistsErr
+}
+
+func (f *fakeUploadStore) VEXTargetHashExists(ctx context.Context, hash, sbomID string) (bool, error) {
+	return f.vexTargetHashExists, f.hashExistsErr
 }
 
 func (f *fakeUploadStore) EnqueueJobs(ctx context.Context, jobs []models.IngestionJob) error {
@@ -846,6 +853,45 @@ func TestUploadHandler_DuplicateVEX_Returns200(t *testing.T) {
 		t.Errorf("duplicate VEX must not enqueue a job, got %d", len(store.enqueuedJobs))
 	}
 	assertNoFilesInPushedDir(t, cfg)
+}
+
+func TestUploadHandler_VEXDuplicateIsScopedToExplicitTarget(t *testing.T) {
+	for _, duplicate := range []bool{false, true} {
+		name := "new target"
+		if duplicate {
+			name = "same target"
+		}
+		t.Run(name, func(t *testing.T) {
+			cfg := testUploadConfig(t)
+			store := &fakeUploadStore{hashExists: true, vexTargetHashExists: duplicate}
+			target := uuid.New().String()
+			doc := `{"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://example.com/vex/1","statements":[{"vulnerability":{"name":"CVE-2024-0001"},"products":[{"@id":"https://example.com/app"}],"status":"not_affected","justification":"vulnerable_code_not_present"}]}`
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?sbom_id="+target, strings.NewReader(doc))
+			req.Header.Set("X-Filename", "app.openvex.json")
+			rec := httptest.NewRecorder()
+			localUploadHandler(cfg, store).ServeHTTP(rec, req)
+			if duplicate {
+				if rec.Code != http.StatusOK || len(store.enqueuedJobs) != 0 {
+					t.Fatalf("same-target duplicate = %d %s, jobs=%d", rec.Code, rec.Body.String(), len(store.enqueuedJobs))
+				}
+			} else if rec.Code != http.StatusAccepted || len(store.enqueuedJobs) != 1 || store.enqueuedJobs[0].TargetSBOMID != target {
+				t.Fatalf("new-target upload = %d %s, jobs=%+v", rec.Code, rec.Body.String(), store.enqueuedJobs)
+			}
+		})
+	}
+}
+
+func TestUploadHandler_ContentReuseDoesNotUseImageKey(t *testing.T) {
+	cfg := testUploadConfig(t)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	store := &fakeUploadStore{sbomOwner: &clickhouse.ImageSBOMRef{SBOMID: uuid.New(), Project: "other", ImageDigest: digest}}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sboms/upload?image=example.com/app@"+digest, strings.NewReader(`{}`))
+	req.Header.Set("X-Filename", "app.spdx.json")
+	rec := httptest.NewRecorder()
+	localUploadHandler(cfg, store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(store.clonedContentKey) != 64 || store.clonedContentKey == digest {
+		t.Fatalf("content clone = %d %s, key=%q", rec.Code, rec.Body.String(), store.clonedContentKey)
+	}
 }
 
 func TestUploadHandler_KnownContentDifferentCluster_Reused(t *testing.T) {
