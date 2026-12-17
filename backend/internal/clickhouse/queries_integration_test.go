@@ -222,15 +222,17 @@ func TestQueriesExecute(t *testing.T) {
 		{"QueryNamespaceStats", func() error { _, err := c.QueryNamespaceStats(ctx, "payments", ""); return err }},
 		{"QueryNamespaceSBOMs", func() error { _, err := c.QueryNamespaceSBOMs(ctx, "payments", "", "", 1, 10); return err }},
 		{"QueryFleetTree", func() error { _, err := c.QueryFleetTree(ctx, ""); return err }},
-		{"QueryProjects", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "", ""); return err }},
-		{"QueryProjects/tag", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "sandbox", ""); return err }},
-		{"QueryProjects/origin", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "", "ci"); return err }},
+		{"QueryProjects", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "", "", ""); return err }},
+		{"QueryProjects/tag", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "sandbox", "", ""); return err }},
+		{"QueryProjects/origin", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "", "ci", ""); return err }},
+		{"QueryProjects/cluster", func() error { _, err := c.QueryProjects(ctx, 1, 10, "", "", "", "prod-eu"); return err }},
 		{"QueryTags", func() error { _, err := c.QueryTags(ctx); return err }},
 		// Parent grouping (internal/projectgroup).
 		{"QueryProjectSignals", func() error { _, err := c.QueryProjectSignals(ctx); return err }},
-		{"QueryProjectGroups", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "", "", ""); return err }},
-		{"QueryProjectGroups/search+tag", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "argo", "sandbox", ""); return err }},
-		{"QueryProjectGroups/origin", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "", "", "ci"); return err }},
+		{"QueryProjectGroups", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "", "", "", ""); return err }},
+		{"QueryProjectGroups/search+tag", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "argo", "sandbox", "", ""); return err }},
+		{"QueryProjectGroups/origin", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "", "", "ci", ""); return err }},
+		{"QueryProjectGroups/cluster", func() error { _, err := c.QueryProjectGroups(ctx, nil, 1, 10, "", "", "", "prod-eu"); return err }},
 		// Project read model (#398). The detail query returns ErrSBOMNotFound
 		// for an unknown name, which isEmptyResult accepts.
 		{"QueryProjectDetail", func() error { _, err := c.QueryProjectDetail(ctx, "no-such-project"); return err }},

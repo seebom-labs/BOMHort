@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { vi } from 'vitest';
 import { App, shouldRetryChunkNavigation } from './app';
+import { CLUSTER_STORAGE_KEY, ClusterService } from './core/cluster.service';
 import { LoadingService } from './core/loading.service';
 
 describe('App', () => {
@@ -18,12 +19,13 @@ describe('App', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
-    // Ensure localStorage is available in test env
     if (typeof localStorage === 'undefined' || !localStorage.getItem) {
       Object.defineProperty(globalThis, 'localStorage', {
         value: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
         writable: true,
       });
+    } else {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
     }
     // Ensure matchMedia is available in test env
     if (typeof window !== 'undefined' && !window.matchMedia) {
@@ -40,6 +42,9 @@ describe('App', () => {
 
   afterEach(() => {
     httpMock.verify();
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
   });
 
   /**
@@ -179,5 +184,35 @@ describe('App', () => {
     const alert = (fixture.nativeElement as HTMLElement).querySelector('.navigation-error[role=alert]');
     expect(alert?.textContent).toContain('Could not open this page');
     expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/does-not-exist');
+  });
+
+  it('hides the navbar cluster picker when 0 or 1 cluster buckets exist and shows it for 2+', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    flushClusters(['prod-eu']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.cluster-select')).toBeFalsy();
+
+    TestBed.inject(ClusterService).load(true);
+    flushClusters(['prod-eu', 'prod-us']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const select = (fixture.nativeElement as HTMLElement).querySelector('.cluster-select') as HTMLSelectElement;
+    expect(select).toBeTruthy();
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'prod-eu', 'prod-us']);
+
+    const navSpy = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    select.value = 'prod-eu';
+    select.dispatchEvent(new Event('change'));
+    expect(TestBed.inject(ClusterService).selectedCluster()).toBe('prod-eu');
+    expect(navSpy).toHaveBeenCalledWith([], { queryParams: { cluster: 'prod-eu' }, queryParamsHandling: 'merge', replaceUrl: true });
+
+    select.value = '';
+    select.dispatchEvent(new Event('change'));
+    expect(TestBed.inject(ClusterService).selectedCluster()).toBe('');
+    expect(navSpy).toHaveBeenLastCalledWith([], { queryParams: { cluster: null }, queryParamsHandling: 'merge', replaceUrl: true });
   });
 });

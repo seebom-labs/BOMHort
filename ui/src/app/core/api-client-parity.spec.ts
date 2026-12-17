@@ -35,8 +35,8 @@ const calls: Record<string, unknown[]> = {
   getArchivedRepos: [2, 20],
   searchPackages: ['net', 2, 10],
   getPackageDetail: ['golang.org/x/net', 1, 50],
-  getProjects: [1, 50, '', 'sandbox'],
-  getProjectGroups: [1, 50, 'api', ''],
+  getProjects: [1, 50, '', 'sandbox', 'ci', 'prod-eu'],
+  getProjectGroups: [1, 50, 'api', '', 'cluster-scan', 'prod-eu'],
   getTags: [],
   getOrigins: [],
   getProjectDetail: ['org/project'],
@@ -204,6 +204,10 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     expect(capturedUrl).toBe('/api/v1/projects?page=1&page_size=50&origin=ci');
     expect(capturedSignal).toBe(controller.signal);
 
+    await client.getProjects(1, 50, '', '', 'ci', 'prod-eu', controller.signal);
+    expect(capturedUrl).toBe('/api/v1/projects?page=1&page_size=50&origin=ci&cluster=prod-eu');
+    expect(capturedSignal).toBe(controller.signal);
+
     // 5. getProjectGroups(..., controller.signal)
     await client.getProjectGroups(1, 50, '', '', controller.signal);
     expect(capturedUrl).toBe('/api/v1/projects?group_by=parent&page=1&page_size=50');
@@ -211,6 +215,10 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
 
     await client.getProjectGroups(1, 50, '', '', 'ci', controller.signal);
     expect(capturedUrl).toBe('/api/v1/projects?group_by=parent&page=1&page_size=50&origin=ci');
+    expect(capturedSignal).toBe(controller.signal);
+
+    await client.getProjectGroups(1, 50, '', '', 'ci', 'prod-eu', controller.signal);
+    expect(capturedUrl).toBe('/api/v1/projects?group_by=parent&page=1&page_size=50&origin=ci&cluster=prod-eu');
     expect(capturedSignal).toBe(controller.signal);
 
     // 6. getClusterSboms(..., controller.signal)

@@ -6,11 +6,15 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { provideLocationMocks } from '@angular/common/testing';
 import { ProjectListComponent } from './project-list.component';
 import { TagListItem } from '../../core/api.models';
+import { CLUSTER_STORAGE_KEY, ClusterService } from '../../core/cluster.service';
 
 describe('ProjectListComponent', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
     // RouterTestingHarness instantiates the module, and an instantiated
     // module cannot be reconfigured — so it is reset explicitly rather than
     // relying on the automatic teardown between tests.
@@ -34,6 +38,9 @@ describe('ProjectListComponent', () => {
 
   afterEach(() => {
     httpMock.verify();
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
   });
 
   /** Navigates to the route and returns the component under test. */
@@ -359,6 +366,43 @@ describe('ProjectListComponent', () => {
 
     expect(component.activeTagIsProject).toBe(false);
     expect(harness.routeNativeElement!.querySelector('.parent-banner')).toBeNull();
+  });
+
+  it('filters projects by ?cluster= and reloads when navbar ClusterService changes', async () => {
+    const { harness, component } = await open('/projects?cluster=prod-eu');
+    const initReq = httpMock.expectOne((r) => r.url.includes('/api/v1/projects'));
+    expect(initReq.request.params.get('cluster')).toBe('prod-eu');
+    initReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
+    flushTags();
+    harness.detectChanges();
+
+    expect(component.activeCluster).toBe('prod-eu');
+    const banner = harness.routeNativeElement!.querySelector('.cluster-banner');
+    expect(banner?.textContent).toContain('prod-eu');
+
+    TestBed.inject(ClusterService).selectCluster('prod-us');
+    const nextReq = httpMock.expectOne((r) => r.url.includes('/api/v1/projects'));
+    expect(nextReq.request.params.get('cluster')).toBe('prod-us');
+    nextReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
+
+    component.clearCluster();
+    const clearedReq = httpMock.expectOne((r) => r.url.includes('/api/v1/projects'));
+    expect(clearedReq.request.params.get('cluster')).toBeNull();
+    clearedReq.flush({ data: [], total: 0, page: 1, page_size: 100 });
+  });
+
+  it('cancels an in-flight project request when the active cluster changes', async () => {
+    const { component } = await open();
+    const slowReq = httpMock.expectOne((r) => r.url.includes('/api/v1/projects'));
+    flushTags();
+
+    TestBed.inject(ClusterService).selectCluster('prod-eu');
+    expect(slowReq.cancelled).toBe(true);
+
+    const fastReq = httpMock.expectOne((r) => r.url.includes('/api/v1/projects'));
+    expect(fastReq.request.params.get('cluster')).toBe('prod-eu');
+    fastReq.flush({ data: [{ ...k2s, project_name: 'eu-svc' }], total: 1, page: 1, page_size: 100 });
+    expect(component.projects.map((p) => p.project_name)).toEqual(['eu-svc']);
   });
 });
 
