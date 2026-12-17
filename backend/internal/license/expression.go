@@ -113,6 +113,15 @@ func tokenize(expr string) []token {
 	return toks
 }
 
+// ParsesAsExpression reports whether s is a well-formed license expression
+// under the same grammar Categorize evaluates: identifiers joined by
+// AND/OR/WITH, balanced parentheses, a comma read as AND. It does not check
+// the identifiers against the SPDX list.
+func ParsesAsExpression(s string) bool {
+	_, err := parseExpression(s)
+	return err == nil
+}
+
 // hasOperator reports whether the token stream contains anything that makes
 // it a compound expression. A bare identifier is not worth parsing.
 func hasOperator(toks []token) bool {

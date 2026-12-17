@@ -1,0 +1,26 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:3f1c1a52-0b0e-4a43-9a53-6b1f6c0d7e10",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "golden-cdx-app",
+      "version": "1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "declared-cdx-names",
+      "version": "1.0.0",
+      "purl": "pkg:deb/debian/declared-cdx-names@1.0.0",
+      "licenses": [
+        { "license": { "id": "GPL-2.0-only" } },
+        { "license": { "name": "REGCOMP," } },
+        { "license": { "name": "Public Domain" } }
+      ]
+    }
+  ]
+}
