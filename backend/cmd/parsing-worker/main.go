@@ -24,6 +24,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/docstore"
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
+	"github.com/seebom-labs/bomhort/backend/internal/extrafields"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/metrics"
@@ -173,6 +174,19 @@ func main() {
 			log.Fatalf("Original document store is not usable: %v", err)
 		}
 		log.Printf("Original document store: backend=%s", originals.Backend())
+	}
+
+	// Extra SBOM fields: which producer-written fields to recognise
+	// beyond the built-in ones. Missing file = feature off; an invalid file
+	// is fatal so a typo does not silently recognise nothing.
+	extraFields, err := extrafields.Load(cfg.ExtraFieldsFile)
+	if err != nil {
+		log.Fatalf("Invalid extra-fields configuration: %v", err)
+	}
+	if extraFields == nil {
+		log.Printf("Extra SBOM fields: none configured (%s not found)", cfg.ExtraFieldsFile)
+	} else {
+		log.Printf("Extra SBOM fields from %s: %s", cfg.ExtraFieldsFile, strings.Join(extraFields.Names(), ", "))
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -331,7 +345,7 @@ func main() {
 		// by a cancelled write is never claimed again.
 		statusCtx := context.WithoutCancel(ctx)
 		for _, job := range jobs {
-			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, m, job); err != nil {
+			if err := processJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, s3c, originals, extraFields, m, job); err != nil {
 				safeSource := sanitize.LogParamLimit(job.SourceFile, 0)
 				safeErr := sanitize.LogParamLimit(err.Error(), 0)
 				var deferErr *deferError
@@ -367,7 +381,7 @@ func main() {
 	}
 }
 
-func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
+func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, rules *license.ExceptionsWatcher, pvtWatcher *privatevuln.Watcher, ghResolver *gh.Resolver, registryResolvers []registryResolver, s3c *s3client.Client, originals docstore.Store, extraFields *extrafields.Config, m *metrics.Metrics, job models.IngestionJob) error {
 	// Determine how to open the file: S3 URI or local path.
 	openFile := func() (io.ReadCloser, error) {
 		if strings.HasPrefix(job.SourceFile, "s3://") {
@@ -406,7 +420,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 		return pvtWatcher.Current().Value
 	}
 
-	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, m, job)
+	return processSBOMJob(ctx, cfg, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, extraFields, m, job)
 }
 
 // maxDocumentBytes returns the maximum byte limit for worker document processing.
@@ -598,11 +612,11 @@ func excludeIndices(names, licenses []string, skip []uint32) ([]string, []string
 	return outNames, outLics
 }
 
-func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
-	return processSBOMJobWithStore(ctx, cfg, chClient, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, m, job)
+func processSBOMJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, extraFields *extrafields.Config, m *metrics.Metrics, job models.IngestionJob) error {
+	return processSBOMJobWithStore(ctx, cfg, chClient, chClient, osvClient, exceptions, privateVulns, ghResolver, registryResolvers, openFile, originals, extraFields, m, job)
 }
 
-func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbomJobStore, rawClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, m *metrics.Metrics, job models.IngestionJob) error {
+func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbomJobStore, rawClient *clickhouse.Client, osvClient *osv.Client, exceptions func() *license.ExceptionIndex, privateVulns func() *privatevuln.Index, ghResolver *gh.Resolver, registryResolvers []registryResolver, openFile func() (io.ReadCloser, error), originals docstore.Store, extraFields *extrafields.Config, m *metrics.Metrics, job models.IngestionJob) error {
 	// Fast-path deferral check: if the queue already carries the content hash
 	// and an earlier active SBOM job owns establishing the base row, defer before
 	// reading and re-parsing the document on every retry.
@@ -624,7 +638,7 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 	}
 
 	parseStart := time.Now()
-	result, err := sbom.Parse(bytes.NewReader(raw), job.SourceFile, job.SHA256Hash)
+	result, err := sbom.Parse(bytes.NewReader(raw), job.SourceFile, job.SHA256Hash, extraFields != nil && len(extraFields.Fields) > 0)
 	if m != nil {
 		if err != nil {
 			m.ParseFailuresTotal.WithLabelValues("parse_error").Inc()
@@ -656,6 +670,10 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 		log.Printf("  Skipping %s (already ingested, sbom_id=%s)", sanitize.LogParamLimit(job.SourceFile, 0), result.SBOM.SBOMID)
 		return nil
 	}
+
+	// 1b. Extract operator-declared fields from the metadata captured during
+	// format detection, independent of the selected parser backend.
+	applyExtraFields(&result.SBOM, result.CycloneDXMetadata, extraFields)
 
 	// 1c. Tier-2 fidelity capture (#256): persist the original bytes BEFORE any
 	// ClickHouse row is written. If the blob store is unavailable the job fails

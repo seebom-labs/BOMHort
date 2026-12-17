@@ -408,13 +408,13 @@ func (c *Client) CloneImageSBOM(ctx context.Context, source ImageSBOMRef, conten
 			sha256_hash, creation_date, creator_tools, cluster, namespace, project,
 			source_repo, source_ref, document_version, tags, parent, root_purl, supplier,
 			origin, image_ref, image_digest, workload_kind, workload_name, workload_uid,
-			producer_identifiers, quality_score, quality_flags, uploaded_by
+			producer_identifiers, quality_score, quality_flags, uploaded_by, extra_fields
 		)
 		SELECT now(), ?, source_file, spdx_version, document_name, document_namespace,
 		       sha256_hash, creation_date, creator_tools, ?, ?, ?,
 		       ?, ?, document_version, arraySort(arrayDistinct(?)),
 		       ?, root_purl, supplier, ?,
-		       if(? != '', ?, image_ref), if(? != '', ?, image_digest), ?, ?, ?, producer_identifiers, quality_score, quality_flags, ?
+		       if(? != '', ?, image_ref), if(? != '', ?, image_digest), ?, ?, ?, producer_identifiers, quality_score, quality_flags, ?, extra_fields
 		FROM sboms FINAL WHERE sbom_id = ?`,
 		targetID, cluster, namespace, project,
 		sourceRepo, sourceRef, tags, parent,

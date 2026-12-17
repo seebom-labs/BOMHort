@@ -10,7 +10,7 @@ import (
 
 func TestCycloneDXEndpointEvidenceWithoutAssets(t *testing.T) {
 	input := `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"timestamp":"2026-01-02T03:04:05Z"},"components":[{"type":"application","bom-ref":"service","name":"service","properties":[{"name":"tls:default:group","value":"X25519"}]}]}`
-	result, err := Parse(strings.NewReader(input), "test.json", "hash")
+	result, err := Parse(strings.NewReader(input), "test.json", "hash", false)
 	if err != nil || !result.CryptoInspected || len(result.CryptoAssets) != 0 ||
 		result.CryptoEvidence.Source == nil || result.CryptoEvidence.Source.Timestamp != "2026-01-02T03:04:05Z" ||
 		len(result.CryptoEvidence.Endpoints) != 1 || result.CryptoEvidence.Endpoints[0].DefaultProbe.Group != "X25519" {
@@ -39,7 +39,7 @@ func TestCycloneDXFastPathMatchesCryptoExtraction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := Parse(strings.NewReader(input), "test.json", "hash")
+			result, err := Parse(strings.NewReader(input), "test.json", "hash", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +59,7 @@ func TestCycloneDXFastPathToleratesNonconformingCryptoProperties(t *testing.T) {
 	if err != nil || len(assets) != 1 {
 		t.Fatalf("crypto extraction rejected optional nonconforming metadata: assets=%+v err=%v", assets, err)
 	}
-	result, err := Parse(strings.NewReader(input), "test.json", "hash")
+	result, err := Parse(strings.NewReader(input), "test.json", "hash", false)
 	if err != nil || !result.CryptoInspected || len(result.CryptoAssets) != 1 {
 		t.Fatalf("fast path rejected optional nonconforming metadata: result=%+v err=%v", result, err)
 	}

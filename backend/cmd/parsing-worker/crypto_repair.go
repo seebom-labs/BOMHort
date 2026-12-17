@@ -98,7 +98,7 @@ func makeCryptoRepairRecord(ctx context.Context, db cryptoRepairDB, cfg *config.
 	if err != nil {
 		return nil, err
 	}
-	parsed, err := sbom.Parse(bytes.NewReader(raw), candidate.Source, candidate.Hash)
+	parsed, err := sbom.Parse(bytes.NewReader(raw), candidate.Source, candidate.Hash, false)
 	if err != nil {
 		return nil, err
 	}

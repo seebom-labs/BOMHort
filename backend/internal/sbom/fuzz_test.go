@@ -47,6 +47,6 @@ func FuzzParse(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		// Must never panic
-		_, _ = Parse(bytes.NewReader(data), "fuzz.sbom.json", "fakehash")
+		_, _ = Parse(bytes.NewReader(data), "fuzz.sbom.json", "fakehash", false)
 	})
 }

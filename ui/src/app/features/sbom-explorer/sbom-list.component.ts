@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
-import { Subject } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
 import { SBOMListItem, ProjectGroupItem } from '../../core/api.models';
@@ -36,7 +36,7 @@ export type SbomViewMode = 'flat' | 'grouped';
           #58. The toggle is hidden inside a project or workload scope: there the list is
           already scoped, so grouping it would collapse or return unrelated rows.
         -->
-        <div class="view-toggle" *ngIf="!projectScope && !workloadNameScope && !workloadUIDScope" role="group" aria-label="View mode">
+        <div class="view-toggle" *ngIf="!projectScope && !workloadNameScope && !workloadUIDScope && !extraField" role="group" aria-label="View mode">
           <button
             type="button"
             class="toggle-btn"
@@ -70,6 +70,18 @@ export type SbomViewMode = 'flat' | 'grouped';
         Workload
         <strong>{{ workloadKindScope ? workloadKindScope + '/' : '' }}{{ workloadNameScope || workloadUIDScope }}</strong>
         <a routerLink="/sboms" class="scope-clear" title="Show all SBOMs">✕ clear</a>
+      </div>
+
+      <!--
+        Extra-field filter, reached from a value on an SBOM's detail
+        page. Like the project scope it is an identity filter, so it is named
+        explicitly. The value is untrusted producer input and only shown as text.
+      -->
+      <div class="scope-banner" *ngIf="extraField">
+        SBOMs with <code>{{ extraField }}</code>
+        <ng-container *ngIf="extraValue"> = <code class="extra-value">{{ extraValue }}</code></ng-container>
+        <a [routerLink]="[]" [queryParams]="{ extra_field: null, extra_value: null }" queryParamsHandling="merge"
+           class="scope-clear" title="Remove this filter">✕ clear</a>
       </div>
 
       <div class="search-bar">
@@ -108,6 +120,10 @@ export type SbomViewMode = 'flat' | 'grouped';
       <div class="mode-hint">
         SBOMs and documents with crypto declarations are shown separately. Matching project and version do not prove the same artifact.
       </div>
+
+      <p *ngIf="error" role="alert">
+        {{ error }} <button type="button" (click)="retry()">Retry</button>
+      </p>
 
       <!-- Flat: one row per document -->
       <cdk-virtual-scroll-viewport
@@ -176,17 +192,20 @@ export type SbomViewMode = 'flat' | 'grouped';
       -->
       <app-parent-group-list *ngIf="viewMode === 'grouped'" [groups]="groups" />
 
-      <div *ngIf="!loading && total > 0 && loadedCount < total" class="load-more">
+      <div *ngIf="!loading && !error && total > 0 && loadedCount < total" class="load-more">
         <button (click)="loadMore()" class="load-more-btn">
           Load more ({{ loadedCount | number }} / {{ total | number }})
         </button>
       </div>
 
-      <div *ngIf="!loading && total === 0 && searchTerm" class="empty-search">
+      <div *ngIf="!loading && !error && total === 0 && searchTerm" class="empty-search">
         No {{ viewMode === 'grouped' ? 'projects' : 'documents' }} matching "{{ searchTerm }}"<span *ngIf="projectScope"> in {{ projectScope }}</span>
       </div>
-      <div *ngIf="!loading && total === 0 && !searchTerm && projectScope" class="empty-search">
+      <div *ngIf="!loading && !error && total === 0 && !searchTerm && projectScope" class="empty-search">
         No documents resolve to project "{{ projectScope }}"
+      </div>
+      <div *ngIf="!loading && !error && total === 0 && !searchTerm && !projectScope && extraField" class="empty-search">
+        No SBOMs carry {{ extraField }}<span *ngIf="extraValue"> = "{{ extraValue }}"</span>
       </div>
     </div>
   `,
@@ -293,6 +312,7 @@ export class SbomListComponent implements OnInit, OnDestroy {
   total = 0;
   searchTerm = '';
   loading = false;
+  error = '';
   /** Exact project identity from ?project= (#398); '' = unscoped. */
   projectScope = '';
   /** Minimum quality score filter (#537). 0 = all. */
@@ -301,10 +321,16 @@ export class SbomListComponent implements OnInit, OnDestroy {
   workloadKindScope = '';
   workloadNameScope = '';
   workloadUIDScope = '';
+  /** Extra-field filter from ?extra_field= / ?extra_value=; '' = none. */
+  extraField = '';
+  extraValue = '';
   /** #58. Linkable via ?view=grouped so a grouped list can be shared. */
   viewMode: SbomViewMode = 'flat';
 
   private page = 1;
+  private failedAppend = false;
+  private lastSearch = '';
+  private request?: Subscription;
   private loadedOnce = false;
   private readonly pageSize = 100;
   private readonly searchSubject = new Subject<string>();
@@ -340,9 +366,13 @@ export class SbomListComponent implements OnInit, OnDestroy {
       const workloadName = params.get('workload_name') || '';
       const workloadUID = params.get('workload_uid') || '';
       const hasWorkloadScope = !!(workloadKind || workloadName || workloadUID);
+      const extraField = params.get('extra_field') || '';
+      // A value means nothing without its field; the API would reject it.
+      const extraValue = extraField ? params.get('extra_value') || '' : '';
       // A project or workload scope is a list of that identity's versions/documents; grouping it
       // would return unrelated projects. Disable grouped mode while a workload filter is active.
-      const view: SbomViewMode = !project && !hasWorkloadScope && params.get('view') === 'grouped' ? 'grouped' : 'flat';
+      // The extra-field filter only exists on the document listing.
+      const view: SbomViewMode = !project && !hasWorkloadScope && !extraField && params.get('view') === 'grouped' ? 'grouped' : 'flat';
 
       const changed = project !== this.projectScope ||
         search !== this.searchTerm ||
@@ -350,7 +380,9 @@ export class SbomListComponent implements OnInit, OnDestroy {
         minQuality !== this.minQuality ||
         workloadKind !== this.workloadKindScope ||
         workloadName !== this.workloadNameScope ||
-        workloadUID !== this.workloadUIDScope;
+        workloadUID !== this.workloadUIDScope ||
+        extraField !== this.extraField ||
+        extraValue !== this.extraValue;
       if (this.loadedOnce && !changed) {
         return;
       }
@@ -358,6 +390,8 @@ export class SbomListComponent implements OnInit, OnDestroy {
         this.resetRows();
       }
       this.projectScope = project;
+      this.extraField = extraField;
+      this.extraValue = extraValue;
       this.searchTerm = search;
       this.minQuality = minQuality;
       this.viewMode = view;
@@ -370,6 +404,7 @@ export class SbomListComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.request?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -420,8 +455,13 @@ export class SbomListComponent implements OnInit, OnDestroy {
   }
 
   loadMore(): void {
-    this.page++;
-    this.load(this.searchTerm, true);
+    if (!this.loading) {
+      this.load(this.lastSearch, true);
+    }
+  }
+
+  retry(): void {
+    this.load(this.lastSearch, this.failedAppend);
   }
 
   onScroll(): void {
@@ -432,6 +472,7 @@ export class SbomListComponent implements OnInit, OnDestroy {
 
   private resetRows(): void {
     this.page = 1;
+    this.total = 0;
     this.sboms = [];
     this.groups = [];
     // The grouped child owns its expansion state; a new listing invalidates
@@ -440,34 +481,55 @@ export class SbomListComponent implements OnInit, OnDestroy {
   }
 
   private load(search: string, append = false): void {
+    this.request?.unsubscribe();
+    this.lastSearch = search;
     this.loading = true;
+    this.error = '';
     this.cdr.markForCheck();
+    const page = append ? this.page + 1 : 1;
 
     if (this.viewMode === 'grouped') {
-      this.api.getProjectGroups(this.page, this.pageSize, search).subscribe((response) => {
-        this.groups = append ? [...this.groups, ...response.data] : response.data;
-        this.total = response.total;
-        this.loading = false;
-        this.cdr.markForCheck();
+      this.request = this.api.getProjectGroups(page, this.pageSize, search).subscribe({
+        next: (response) => {
+          this.groups = append ? [...this.groups, ...response.data] : response.data;
+          this.page = page;
+          this.total = response.total;
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: () => this.loadFailed(append),
       });
       return;
     }
 
-    this.api.getSboms(
-      this.page,
-      this.pageSize,
+    const extraField = this.extraField ? { extra_field: this.extraField, extra_value: this.extraValue } : undefined;
+    this.request = this.api.getSboms({
+      page,
+      pageSize: this.pageSize,
       search,
-      this.projectScope,
-      this.workloadKindScope,
-      this.workloadNameScope,
-      this.workloadUIDScope,
-      this.minQuality,
-    ).subscribe((response) => {
-      this.sboms = append ? [...this.sboms, ...response.data] : response.data;
-      this.total = response.total;
-      this.loading = false;
-      this.cdr.markForCheck();
+      project: this.projectScope,
+      workloadKind: this.workloadKindScope,
+      workloadName: this.workloadNameScope,
+      workloadUID: this.workloadUIDScope,
+      minQuality: this.minQuality,
+      extraField,
+    }).subscribe({
+      next: (response) => {
+        this.sboms = append ? [...this.sboms, ...response.data] : response.data;
+        this.page = page;
+        this.total = response.total;
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => this.loadFailed(append),
     });
+  }
+
+  private loadFailed(append: boolean): void {
+    this.failedAppend = append;
+    this.error = `Could not load ${this.viewMode === 'grouped' ? 'projects' : 'SBOMs'}.`;
+    this.loading = false;
+    this.cdr.markForCheck();
   }
 
   trackBySbom(_index: number, item: SBOMListItem): string {

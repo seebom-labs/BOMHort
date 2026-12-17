@@ -833,6 +833,7 @@ cp .env.example .env
 | `PRIVATE_VULNERABILITIES_SOURCE` | *(empty)* | Read private advisories from an `https://` URL or `s3://bucket/key` instead of `PRIVATE_VULNERABILITIES_FILE`. |
 | `PRIVATE_VULNERABILITIES_SOURCE_TOKEN` | *(empty)* | Bearer token sent to an `https://` `PRIVATE_VULNERABILITIES_SOURCE` (private repositories). |
 | `PRIVATE_VULNERABILITIES_REFRESH_INTERVAL` | `60s` | How often private advisories are re-read (Go duration, `0` = only at startup). |
+| `EXTRA_FIELDS_FILE` | `/data/config/extra-fields.json` | Parsing worker: producer-written SBOM fields to recognise, e.g. a team contact. Missing file = off; invalid file = startup error. Compose mounts `sboms/extra-fields.json`; Helm configures `extraFields.config` and mounts it under `/data/config/extra-fields/`. See the *Extra SBOM Fields* docs page. |
 | `CUSTOM_THEME` | (example file) | Path to a custom CSS theme file for the UI |
 | `UI_CONFIG` | `./ui/public/ui-config.json` | Path to a JSON file with UI text overrides (brand, titles, disclaimer) |
 

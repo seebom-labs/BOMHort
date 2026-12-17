@@ -170,7 +170,7 @@ func TestPlanCryptoPackageRepairMatchesMissingAssetReferenceByUniqueName(t *test
 
 func TestPlanCryptoPackageRepairFromCycloneDX(t *testing.T) {
 	raw := []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"component":{"type":"application","bom-ref":"root","name":"app"}},"components":[{"type":"library","bom-ref":"a","name":"alpha","version":"1","purl":"pkg:generic/alpha@1"},{"type":"cryptographic-asset","bom-ref":"rsa","name":"RSA","cryptoProperties":{"assetType":"algorithm"}},{"type":"library","bom-ref":"b","name":"beta","version":"2","purl":"pkg:generic/beta@2"}],"dependencies":[{"ref":"root","dependsOn":["rsa"]},{"ref":"rsa","dependsOn":["a"]},{"ref":"a","dependsOn":["b"]}]}`)
-	parsed, err := sbom.Parse(bytes.NewReader(raw), "fixture.json", "")
+	parsed, err := sbom.Parse(bytes.NewReader(raw), "fixture.json", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

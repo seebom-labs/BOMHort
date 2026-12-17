@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/protobom/protobom/pkg/formats"
+
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 )
 
@@ -51,7 +53,7 @@ func TestParse_FileNodesAreSkipped(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := Parse([]byte(tt.doc), "t.json", "h")
+			res, err := Parse([]byte(tt.doc), "t.json", "h", formats.EmptyFormat)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +109,7 @@ func TestParse_FileRootIsKept(t *testing.T) {
 				{"ref": "a", "dependsOn": ["b", "f1"]}
 			]
 		}`, "ROOT_TYPE", rootType, 1)
-		res, err := Parse([]byte(doc), "t.json", "h")
+		res, err := Parse([]byte(doc), "t.json", "h", formats.EmptyFormat)
 		if err != nil {
 			t.Fatal(err)
 		}

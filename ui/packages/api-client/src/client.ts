@@ -11,6 +11,7 @@ import type {
   CryptoProject,
   CryptoSummary,
   OwnerFilter,
+  ExtraFieldFilter,
   VulnListFilter,
   AffectedProject,
   ArchivedPackageInfo,
@@ -111,6 +112,8 @@ export interface SbomListOptions {
   minQuality?: number;
   digest?: string;
   image?: string;
+  /** Narrow to SBOMs carrying an extra field, optionally with one exact value. */
+  extraField?: ExtraFieldFilter;
   signal?: AbortSignal;
 }
 
@@ -196,6 +199,7 @@ export class BomhortApiClient {
     let workloadUID = '';
     let minQuality = 0;
     let digest = '';
+    let extraField: ExtraFieldFilter = {};
     let signal: AbortSignal | undefined;
 
     if (typeof pageOrOptions === 'object' && pageOrOptions !== null && !isSignal(pageOrOptions)) {
@@ -210,6 +214,7 @@ export class BomhortApiClient {
       workloadUID = pageOrOptions.workloadUID ?? '';
       minQuality = pageOrOptions.minQuality ?? 0;
       digest = pageOrOptions.digest ?? '';
+      extraField = pageOrOptions.extraField ?? {};
       signal = pageOrOptions.signal;
     } else {
       page = typeof pageOrOptions === 'number' ? pageOrOptions : 1;
@@ -242,6 +247,8 @@ export class BomhortApiClient {
         workload_uid: workloadUID || undefined,
         min_quality: minQuality > 0 ? minQuality : undefined,
         digest: digest || undefined,
+        extra_field: extraField.extra_field,
+        extra_value: extraField.extra_field ? extraField.extra_value : undefined,
       })}`,
       signal,
     );
