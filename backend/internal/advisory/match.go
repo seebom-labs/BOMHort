@@ -3,6 +3,7 @@ package advisory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -343,12 +344,15 @@ func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
 	folded := osvutil.Deduplicate(hits)
 	valid := FromOSV(p, hits)
 	for i := range folded {
-		ids := identity(folded[i])
 		for _, f := range valid {
-			if _, ok := ids[f.Entry.ID]; ok {
+			if f.Entry.ID == folded[i].ID || slices.Contains(folded[i].Aliases, f.Entry.ID) {
 				aliases := folded[i].Aliases
+				summary := folded[i].Summary
 				folded[i] = f.Entry
 				folded[i].Aliases = aliases
+				if folded[i].Summary == "" {
+					folded[i].Summary = summary
+				}
 				break
 			}
 		}
