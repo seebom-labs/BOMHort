@@ -64,10 +64,10 @@ func (c *Client) QueryDistinctPURLs(ctx context.Context) ([]string, error) {
 	return purls, nil
 }
 
-// QueryExistingVulnKeys returns a set of existing (vuln_id, purl) pairs for deduplication.
+// QueryExistingVulnKeys includes stored IDs and aliases per PURL for deduplication.
 func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := c.Conn.Query(ctx, `
-		SELECT DISTINCT vuln_id, purl
+		SELECT DISTINCT arrayJoin(arrayPushBack(aliases, vuln_id)) AS identity_id, purl
 		FROM vulnerabilities FINAL
 	`)
 	if err != nil {

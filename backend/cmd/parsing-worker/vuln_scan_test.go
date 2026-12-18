@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,6 +39,30 @@ func (f fakeOSV) HydrateVulns(_ context.Context, ids []string) (map[string]*osv.
 }
 
 type feedStore struct{ recs []advisory.StoredRecord }
+
+func TestScanVulnerabilitiesFoldsOSVAliases(t *testing.T) {
+	const purl = "pkg:pypi/starlette@0.52.1"
+	src := fakeOSV{
+		byPURL: map[string][]string{purl: {"PYSEC-2026-161", "GHSA-86qp-5c8j-p5mr"}},
+		full: map[string]*osv.VulnEntry{
+			"GHSA-86qp-5c8j-p5mr": {ID: "GHSA-86qp-5c8j-p5mr", Aliases: []string{"CVE-2026-48710"}},
+			"PYSEC-2026-161":      {ID: "PYSEC-2026-161", Aliases: []string{"GHSA-86qp-5c8j-p5mr"}},
+		},
+	}
+	for _, matcher := range []*advisory.Matcher{
+		nil,
+		advisory.NewMatcher([]advisory.Source{{Name: "empty"}}, feedStore{}),
+	} {
+		got, err := scanVulnerabilities(context.Background(), src, matcher, []string{purl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Entry.ID != "GHSA-86qp-5c8j-p5mr" ||
+			!slices.Equal(got[0].Entry.Aliases, []string{"CVE-2026-48710", "PYSEC-2026-161"}) {
+			t.Fatalf("findings = %+v", got)
+		}
+	}
+}
 
 func (s feedStore) LookupAdvisoryRecords(context.Context, []string, []string) ([]advisory.StoredRecord, error) {
 	return s.recs, nil

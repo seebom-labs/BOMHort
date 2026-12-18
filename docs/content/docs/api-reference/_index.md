@@ -129,6 +129,13 @@ reports the declared graph and does not second-guess it.
 
 ### Vulnerability ids and aliases {#vulnerability-ids}
 
+New scans fold osv.dev records whose IDs or `aliases` overlap into one finding
+per full PURL (including transitive overlaps). The lexicographically smallest
+ID supplies `vuln_id` and the metadata; discarded IDs remain in `aliases` and
+continue to match VEX and searches. The CVE refresher also checks stored aliases
+before adding a finding. This does not merge or delete historical duplicates;
+those require an explicit full re-scan.
+
 For Go, npm, PyPI and most other ecosystems OSV's primary id is `GHSA-…`, `GO-…` or `PYSEC-…`; the CVE is only one of its aliases (#412). Every finding therefore carries three id fields:
 
 | Field | Description |

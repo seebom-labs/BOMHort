@@ -1,0 +1,62 @@
+package osvutil
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/seebom-labs/bomhort/backend/internal/osv"
+)
+
+func TestDeduplicate(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []osv.VulnEntry
+		want []osv.VulnEntry
+	}{
+		{"empty", nil, nil},
+		{"mutual aliases", []osv.VulnEntry{
+			{ID: "PYSEC-2026-161", Aliases: []string{"GHSA-86qp-5c8j-p5mr", "CVE-2026-48710"}},
+			{ID: "GHSA-86qp-5c8j-p5mr", Summary: "kept", Aliases: []string{"PYSEC-2026-161", "CVE-2026-48710"}},
+		}, []osv.VulnEntry{
+			{ID: "GHSA-86qp-5c8j-p5mr", Summary: "kept", Aliases: []string{"CVE-2026-48710", "PYSEC-2026-161"}},
+		}},
+		{"transitive bridge", []osv.VulnEntry{
+			{ID: "A", Aliases: []string{"X"}}, {ID: "B", Aliases: []string{"Y"}},
+			{ID: "Z", Aliases: []string{"X", "Y", "", "Z"}},
+		}, []osv.VulnEntry{{ID: "A", Aliases: []string{"B", "X", "Y", "Z"}}}},
+		{"one-sided alias", []osv.VulnEntry{
+			{ID: "GO-2023-2102", Aliases: []string{"GHSA-4374-p667-p6c8"}},
+			{ID: "GHSA-4374-p667-p6c8"},
+		}, []osv.VulnEntry{{ID: "GHSA-4374-p667-p6c8", Aliases: []string{"GO-2023-2102"}}}},
+		{"related and upstream are not aliases", []osv.VulnEntry{
+			{ID: "A", Related: []string{"B"}, Upstream: []string{"CVE-2026-1234"}},
+			{ID: "B", Upstream: []string{"CVE-2026-1234"}},
+		}, []osv.VulnEntry{
+			{ID: "A", Related: []string{"B"}, Upstream: []string{"CVE-2026-1234"}},
+			{ID: "B", Upstream: []string{"CVE-2026-1234"}},
+		}},
+		{"duplicate ID", []osv.VulnEntry{
+			{ID: "A", Aliases: []string{"X"}}, {ID: "A", Aliases: []string{"Y"}},
+		}, []osv.VulnEntry{{ID: "A", Aliases: []string{"X", "Y"}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			original := make([]osv.VulnEntry, len(tt.in))
+			for i, entry := range tt.in {
+				original[i] = entry
+				original[i].Aliases = slices.Clone(entry.Aliases)
+			}
+			for range 2 {
+				if got := Deduplicate(tt.in); !reflect.DeepEqual(got, tt.want) {
+					t.Fatalf("got %+v, want %+v", got, tt.want)
+				}
+				if !slices.EqualFunc(tt.in, original, func(a, b osv.VulnEntry) bool { return reflect.DeepEqual(a, b) }) {
+					t.Fatal("input mutated")
+				}
+				slices.Reverse(tt.in)
+				slices.Reverse(original)
+			}
+		})
+	}
+}
