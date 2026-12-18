@@ -340,11 +340,20 @@ func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
 	for _, h := range hits {
 		originalIDs[h.ID] = identity(h)
 	}
-	folded := FromOSV(p, hits)
-	hits = make([]osv.VulnEntry, len(folded))
-	for i, f := range folded {
-		hits[i] = f.Entry
+	folded := osvutil.Deduplicate(hits)
+	valid := FromOSV(p, hits)
+	for i := range folded {
+		ids := identity(folded[i])
+		for _, f := range valid {
+			if _, ok := ids[f.Entry.ID]; ok {
+				aliases := folded[i].Aliases
+				folded[i] = f.Entry
+				folded[i].Aliases = aliases
+				break
+			}
+		}
 	}
+	hits = folded
 	hitIDs := make([]map[string]struct{}, len(hits))
 	for i, h := range hits {
 		hitIDs[i] = identity(h)
