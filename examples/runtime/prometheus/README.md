@@ -62,3 +62,50 @@ Run the converter's unit tests with:
 ```bash
 python3 -B -m unittest discover -s examples/runtime/prometheus -p 'test_*.py' -v
 ```
+
+## Stack-trace evidence (optional, needs Pixie)
+
+`/bin/prometheus` is one statically linked Go binary, so file-level evidence
+names the same file for all 244 modules in it. Stack traces sampled while
+Prometheus runs tell them apart: `stack_evidence.py` maps every sampled frame to
+its Go module and package and grades each finding by the affected packages and
+functions that the Go vulnerability database lists for it:
+
+| level | meaning |
+|---|---|
+| function | a listed affected function was on CPU |
+| package | an affected package was on CPU, its listed functions were not |
+| module | the module was on CPU, its affected packages were not |
+| not-seen | linked into the binary, never on CPU |
+
+The listed functions include exported entry points that reach the flaw, so a
+listed function on CPU means the affected path is in use, not that the flaw was
+triggered. Sampling sees on-CPU code during the capture window only.
+
+This step does not run in CI: the stacks come from the Pixie Edge Module (PEM),
+which today needs the whole Pixie stack and an API key.
+
+To run it by hand:
+
+1. Install Pixie as in the [k8sstormcenter/soc installer](https://github.com/k8sstormcenter/soc/tree/lts#install)
+   (Vizier `0.14.19-anc10-bpf7`), with these PEM settings: stack-trace sample
+   period 2 ms (container argument
+   `--stirling_profiler_stack_trace_sample_period_ms=2`, default 11 ms) and
+   profiler table update period 6 s (environment `PL_PROFILER_UPDATE_PERIOD=6`,
+   default 30 s; at 2 ms the default period fails to allocate the stack map).
+2. Run Prometheus and its load as in the workflow, for about 10 minutes.
+3. Right after the load, export the pod's stacks; PEM keeps a bounded window:
+
+   ```bash
+   px run -c <cluster-id> -f examples/runtime/prometheus/stacks.pxl -o json > stacks.json
+   ```
+
+4. Grade the findings with the image SBOM and the BOMHort findings of the
+   workflow artifact:
+
+   ```bash
+   python3 examples/runtime/prometheus/stack_evidence.py --stacks stacks.json --syft image.syft.json --binary /bin/prometheus --findings result/bomhort-findings.json --summary stack-evidence.md
+   ```
+
+Backlog: rerun this with a standalone PEM (no Vizier control plane, no cloud,
+no API key) once one exists, and add it to the workflow.
