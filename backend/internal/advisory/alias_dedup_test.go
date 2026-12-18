@@ -72,3 +72,24 @@ func TestFeedMatchesLinksOnDiscardedOSVRecord(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedUsesFilteredOutOSVRecordAsMetadata(t *testing.T) {
+	const purl = "pkg:apk/wolfi/openssl@3.1.4-r2?arch=x86_64"
+	feed := wolfiRecord("CGA-aaaa", "CVE-2026-1234", "openssl", "3.1.4-r3")
+	m := NewMatcher([]Source{wolfi}, &memStore{recs: []StoredRecord{{Source: "wolfi", Record: feed}}})
+	hit := osv.VulnEntry{
+		ID: "GHSA-aaaa-bbbb-cccc", Aliases: []string{"CVE-2026-1234"}, Summary: "OSV summary",
+		Severity: []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}},
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Wolfi", Name: "openssl", PURL: "pkg:apk/wolfi/openssl"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.1.4-r1"}}}},
+		}},
+	}
+	got, err := m.Match(context.Background(), []string{purl}, map[string][]osv.VulnEntry{purl: {hit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].FeedOnly || got[0].Entry.Summary != "OSV summary" {
+		t.Fatalf("feed finding lost filtered OSV metadata: %+v", got)
+	}
+}

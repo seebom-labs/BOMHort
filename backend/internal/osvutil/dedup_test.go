@@ -29,6 +29,19 @@ func TestDeduplicate(t *testing.T) {
 			{ID: "GO-2023-2102", Aliases: []string{"GHSA-4374-p667-p6c8"}},
 			{ID: "GHSA-4374-p667-p6c8"},
 		}, []osv.VulnEntry{{ID: "GHSA-4374-p667-p6c8", Aliases: []string{"GO-2023-2102"}}}},
+		{"prefer highest severity", []osv.VulnEntry{
+			{ID: "DRUPAL-CVE-2020-13665", Aliases: []string{"GHSA-2c3m-3v6j-2x47"}},
+			{ID: "GHSA-2c3m-3v6j-2x47", Aliases: []string{"DRUPAL-CVE-2020-13665"}, Severity: []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}}, Summary: "critical"},
+		}, []osv.VulnEntry{
+			{ID: "GHSA-2c3m-3v6j-2x47", Aliases: []string{"DRUPAL-CVE-2020-13665"}, Severity: []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}}, Summary: "critical"},
+		}},
+		{"conflicting CVEs stay separate", []osv.VulnEntry{
+			{ID: "GHSA-x32m-mvfj-52xv", Aliases: []string{"GHSA-2vgg-9h6w-m454", "CVE-2024-21652"}},
+			{ID: "GHSA-2vgg-9h6w-m454", Aliases: []string{"GHSA-x32m-mvfj-52xv", "CVE-2024-21662"}},
+		}, []osv.VulnEntry{
+			{ID: "GHSA-2vgg-9h6w-m454", Aliases: []string{"CVE-2024-21662"}},
+			{ID: "GHSA-x32m-mvfj-52xv", Aliases: []string{"CVE-2024-21652"}},
+		}},
 		{"related and upstream are not aliases", []osv.VulnEntry{
 			{ID: "A", Related: []string{"B"}, Upstream: []string{"CVE-2026-1234"}},
 			{ID: "B", Upstream: []string{"CVE-2026-1234"}},
