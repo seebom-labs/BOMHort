@@ -3,23 +3,20 @@ package osvutil
 import (
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 )
 
 // Deduplicate folds records for one package whose IDs or aliases overlap,
-// including transitive overlaps, unless their CVE identities conflict. The
-// most severe record supplies the metadata, with CVSS and ID as tie-breakers.
-// Related and upstream are not equivalence relations.
+// including transitive overlaps. The most severe record supplies the metadata,
+// with CVSS, summary and ID as tie-breakers. Related and upstream are not
+// equivalence relations.
 func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 	entries = slices.Clone(entries)
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
 	parents := make([]int, len(entries))
-	cves := make([]map[string]struct{}, len(entries))
 	for i := range parents {
 		parents[i] = i
-		cves[i] = cveIDs(entries[i])
 	}
 	root := func(i int) int {
 		for parents[i] != i {
@@ -36,12 +33,9 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 			}
 			if owner, ok := owners[id]; ok {
 				a, b := root(i), root(owner)
-				if a != b && compatibleCVEs(cves[a], cves[b]) {
+				if a != b {
 					lo, hi := min(a, b), max(a, b)
 					parents[hi] = lo
-					for cve := range cves[hi] {
-						cves[lo][cve] = struct{}{}
-					}
 				}
 			} else {
 				owners[id] = i
@@ -51,6 +45,7 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 	groups := map[int]int{}
 	var out []osv.VulnEntry
 	representatives := make([]osv.VulnEntry, 0)
+	summaries := make([]osv.VulnEntry, 0)
 	for i, entry := range entries {
 		r := root(i)
 		n, ok := groups[r]
@@ -59,56 +54,37 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 			groups[r] = n
 			out = append(out, entries[r])
 			out[n].Aliases = nil
+			out[n].Affected = nil
 			representatives = append(representatives, entries[r])
+			summaries = append(summaries, osv.VulnEntry{})
 		} else if better(entry, representatives[n]) {
 			representatives[n] = entry
 		}
+		if entry.Summary != "" && (summaries[n].Summary == "" || better(entry, summaries[n])) {
+			summaries[n] = entry
+		}
 		out[n].Aliases = append(out[n].Aliases, entry.Aliases...)
-		if entry.ID != out[n].ID {
-			out[n].Aliases = append(out[n].Aliases, entry.ID)
-		}
-	}
-	idGroups := map[string]map[int]struct{}{}
-	for i, entry := range out {
-		for _, id := range slices.Concat([]string{entry.ID}, entry.Aliases) {
-			if idGroups[id] == nil {
-				idGroups[id] = map[int]struct{}{}
-			}
-			idGroups[id][i] = struct{}{}
-		}
+		out[n].Aliases = append(out[n].Aliases, entry.ID)
+		out[n].Affected = append(out[n].Affected, entry.Affected...)
 	}
 	for i := range out {
 		aliases := out[i].Aliases
+		affected := out[i].Affected
 		out[i] = representatives[i]
 		out[i].Aliases = aliases
+		out[i].Affected = affected
+		if out[i].Summary == "" {
+			out[i].Summary = summaries[i].Summary
+		}
 		sort.Strings(out[i].Aliases)
 		out[i].Aliases = slices.DeleteFunc(slices.Compact(out[i].Aliases), func(id string) bool {
-			return id == "" || id == out[i].ID || len(idGroups[id]) > 1
+			return id == "" || id == out[i].ID
 		})
+		if len(out[i].Aliases) == 0 {
+			out[i].Aliases = nil
+		}
 	}
 	return out
-}
-
-func cveIDs(entry osv.VulnEntry) map[string]struct{} {
-	ids := map[string]struct{}{}
-	for _, id := range slices.Concat([]string{entry.ID}, entry.Aliases, entry.Upstream) {
-		for _, cve := range cveNumber.FindAllString(strings.ToUpper(id), -1) {
-			ids[cve] = struct{}{}
-		}
-	}
-	return ids
-}
-
-func compatibleCVEs(a, b map[string]struct{}) bool {
-	if len(a) == 0 || len(b) == 0 {
-		return true
-	}
-	for cve := range a {
-		if _, ok := b[cve]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func better(a, b osv.VulnEntry) bool {
