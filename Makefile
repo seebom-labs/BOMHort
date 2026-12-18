@@ -8,7 +8,7 @@
 .PHONY: images images-push
 .PHONY: release-rc release release-branch cherry-pick kind-deploy-release
 .PHONY: check-demo-sboms
-.PHONY: kind-up kind-down kind-reingest kind-build kind-deploy kind-stop kind-start kind-status
+.PHONY: kind-up kind-down kind-reingest kind-build kind-deploy kind-stop kind-start kind-status bob-daemon-install
 .PHONY: docs-serve docs-build docs-deps
 
 SHELL := /bin/bash
@@ -342,6 +342,19 @@ cherry-pick: ## Backport a PR merged on main to a release branch, as a PR (PR=43
 	@test -n "$(PR)" -a -n "$(BRANCH)" || { echo "❌ Usage: make cherry-pick PR=431 BRANCH=0.8 [DRY_RUN=1]"; exit 1; }
 	@./hack/cherry-pick.sh "$(PR)" "$(BRANCH)"
 
+
+# ─── Public bob-daemon (Kubernetes) ───────────────────────────────────────────
+BOB_DAEMON_VERSION ?= 1.41.0-duckling262
+BOB_DAEMON_NAMESPACE ?= honey
+
+bob-daemon-install: ## Install public bob-daemon beside BOMHort in the current Kubernetes cluster
+	helm upgrade --install bob-daemon "https://github.com/k8sstormcenter/helm-charts/releases/download/bob-daemon-$(BOB_DAEMON_VERSION)/bob-daemon-$(BOB_DAEMON_VERSION).tgz" \
+		--namespace "$(BOB_DAEMON_NAMESPACE)" --create-namespace \
+		--wait --timeout 10m
+	kubectl -n "$(BOB_DAEMON_NAMESPACE)" rollout status daemonset/bob-daemon --timeout=10m
+	kubectl -n "$(BOB_DAEMON_NAMESPACE)" rollout status deployment/bob-keeper --timeout=10m
+	@kubectl -n "$(BOB_DAEMON_NAMESPACE)" logs daemonset/bob-daemon --tail=200 | grep -q 'Started tracer'
+	@echo "✅ Public bob-daemon $(BOB_DAEMON_VERSION) is running beside BOMHort."
 
 # ─── Kind (local Kubernetes) ─────────────────────────────────────────────────
 kind-up: ## Deploy BOMHort to a local Kind cluster (see local/secrets.env)
