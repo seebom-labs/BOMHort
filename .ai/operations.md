@@ -46,6 +46,7 @@ make kind-build      # Build dev images and load into Kind
 make kind-deploy     # Build, load, and upgrade Helm release
 make kind-reingest   # Truncate data and re-trigger ingestion in Kind
 make kind-deploy-release VERSION=0.8.0-rc.1   # Upgrade Kind to a published release/RC from GHCR (no local build)
+make bob-daemon-install                       # Install public bob-daemon in the current Kubernetes cluster (no local build)
 ```
 
 ## Releases
