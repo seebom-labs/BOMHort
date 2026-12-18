@@ -91,3 +91,19 @@ func (c *Client) QueryStoredDocument(ctx context.Context, sbomID string) (*model
 	}
 	return &doc, nil
 }
+
+// QuerySBOMPackageLicenses returns the package IDs, licenses and license
+// sources enriched download (#255) writes back into the original.
+func (c *Client) QuerySBOMPackageLicenses(ctx context.Context, sbomID string) (*models.SBOMPackages, error) {
+	var p models.SBOMPackages
+	err := c.Conn.QueryRow(ctx, `
+		SELECT ingested_at, package_spdx_ids, package_licenses, package_license_sources
+		FROM sbom_packages FINAL
+		WHERE sbom_id = ?
+		LIMIT 1
+	`, sbomID).Scan(&p.IngestedAt, &p.PackageSPDXIDs, &p.PackageLicenses, &p.PackageLicenseSources)
+	if err != nil && !isNoRows(err) {
+		return nil, fmt.Errorf("failed to query package licenses for sbom %s: %w", sbomID, err)
+	}
+	return &p, nil
+}

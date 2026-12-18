@@ -237,7 +237,7 @@ Segments map positionally onto the leading path segments, relative to the ingest
 | GET | `/api/v1/namespaces/{name}/sboms?cluster=&page=&page_size=` | SBOMs for a specific namespace |
 | GET | `/api/v1/fleet` | Full `cluster → namespace → project` tree in one response |
 | GET | `/api/v1/search?q=` | Global search (SBOMs, packages, CVEs) |
-| GET | `/api/v1/sboms/{id}/download` | Download the original SBOM document |
+| GET | `/api/v1/sboms/{id}/download?original=` | Download the SBOM document with resolved licenses filled in (`original=true`: byte-exact original) |
 | POST | `/api/v1/sboms/upload` | Push-model SBOM upload (requires `AUTH_ENABLED=true`) |
 | PATCH | `/api/v1/sboms/{id}` | Set/clear `source_repo` / `source_ref` and `tags` (#332, #636; requires `AUTH_ENABLED=true`) |
 

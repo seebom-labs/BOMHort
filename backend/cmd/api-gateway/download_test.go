@@ -379,3 +379,30 @@ func TestTEAStoreAdapter_ReadSourceBytes_PathContainment(t *testing.T) {
 		t.Errorf("readSourceBytes content mismatch: got %q, want %q", got, wantContent)
 	}
 }
+
+type mockEnrichQuerier struct {
+	mockStoredDocQuerier
+	pkgs *models.SBOMPackages
+}
+
+func (m *mockEnrichQuerier) QuerySBOMPackageLicenses(context.Context, string) (*models.SBOMPackages, error) {
+	return m.pkgs, nil
+}
+
+func TestServeEnriched(t *testing.T) {
+	store := &mockDocStore{payload: []byte(`{"spdxVersion":"SPDX-2.3","packages":[{"SPDXID":"SPDXRef-a"}]}`)}
+	for source, want := range map[string]bool{"github": true, "declared": false} {
+		querier := &mockEnrichQuerier{mockStoredDocQuerier{doc: &models.StoredDocument{SourceFile: "app.spdx.json"}},
+			&models.SBOMPackages{PackageSPDXIDs: []string{"SPDXRef-a"}, PackageLicenses: []string{"MIT"}, PackageLicenseSources: []string{source}}}
+		rec := httptest.NewRecorder()
+		if got := serveEnriched(rec, httptest.NewRequest(http.MethodGet, "/", nil), querier, store, "id", ""); got != want {
+			t.Fatalf("%s: serveEnriched = %v, want %v", source, got, want)
+		}
+		if !want && (rec.Body.Len() != 0 || len(rec.Header()) != 0) {
+			t.Errorf("%s: wrote a response although it fell through", source)
+		}
+		if want && (rec.Header().Get("X-BOMHort-Original") != "false" || !strings.Contains(rec.Body.String(), `"licenseConcluded": "MIT"`)) {
+			t.Errorf("%s: headers %v, body %s", source, rec.Header(), rec.Body)
+		}
+	}
+}
