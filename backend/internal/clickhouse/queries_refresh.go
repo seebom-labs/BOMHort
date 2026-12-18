@@ -64,11 +64,10 @@ func (c *Client) QueryDistinctPURLs(ctx context.Context) ([]string, error) {
 	return purls, nil
 }
 
-// QueryExistingVulnKeys includes stored IDs and aliases per PURL for deduplication.
+// QueryExistingVulnKeys returns stored primary IDs per PURL for refresher deduplication.
 func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := c.Conn.Query(ctx, `
-		SELECT DISTINCT arrayJoin(arrayPushBack(aliases, vuln_id)) AS identity_id, purl
-		FROM vulnerabilities FINAL
+		SELECT DISTINCT vuln_id, purl FROM vulnerabilities FINAL
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query existing vuln keys: %w", err)
@@ -80,6 +79,32 @@ func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}
 		var vulnID, purl string
 		if err := rows.Scan(&vulnID, &purl); err != nil {
 			return nil, fmt.Errorf("failed to scan vuln key: %w", err)
+		}
+		keys[vulnID+"\x00"+purl] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error: %w", err)
+	}
+	return keys, nil
+}
+
+// QueryExistingVulnAliasKeys returns stored aliases per PURL for advisory-feed matching.
+func (c *Client) QueryExistingVulnAliasKeys(ctx context.Context) (map[string]struct{}, error) {
+	rows, err := c.Conn.Query(ctx, `
+		SELECT DISTINCT arrayJoin(aliases) AS alias_id, purl
+		FROM vulnerabilities FINAL
+		WHERE notEmpty(aliases)
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query existing vuln aliases: %w", err)
+	}
+	defer rows.Close()
+
+	keys := make(map[string]struct{})
+	for rows.Next() {
+		var vulnID, purl string
+		if err := rows.Scan(&vulnID, &purl); err != nil {
+			return nil, fmt.Errorf("failed to scan vuln alias: %w", err)
 		}
 		keys[vulnID+"\x00"+purl] = struct{}{}
 	}

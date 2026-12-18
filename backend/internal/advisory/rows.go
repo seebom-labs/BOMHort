@@ -14,18 +14,18 @@ import (
 // FromOSV verifies release/range rules before folding alias-equivalent hits.
 func FromOSV(purl string, hits []osv.VulnEntry) []Finding {
 	var valid []osv.VulnEntry
-	byID := map[string]Finding{}
 	for _, h := range hits {
-		if f, ok := FilterOSVHit(purl, h); ok {
+		if _, ok := FilterOSVHit(purl, h); ok {
 			valid = append(valid, h)
-			byID[h.ID] = f
 		}
 	}
 	var out []Finding
 	for _, entry := range osvutil.Deduplicate(valid) {
-		f := byID[entry.ID]
-		f.Entry = entry
-		out = append(out, f)
+		f, ok := FilterOSVHit(purl, entry)
+		if ok {
+			f.Entry = entry
+			out = append(out, f)
+		}
 	}
 	return out
 }
