@@ -1319,7 +1319,7 @@ helm install bomhort deploy/helm/bomhort/ -n bomhort -f values.yaml \
   --set github.token="ghp_..."
 ```
 
-See [FAQ: Should I use a GitHub token?](/docs/faq/#should-i-use-a-github-token) for more details and how to re-ingest after adding a token.
+For details on adding a token while jobs are pending, see [FAQ: Should I use a GitHub token?](/docs/faq/#should-i-use-a-github-token).
 
 Licenses that are still unknown after the GitHub pass are looked up in public package registries for **npm** (`registry.npmjs.org`), **NuGet** (`api.nuget.org`) and **deps.dev** (`api.deps.dev`, covering Maven, PyPI, Cargo, Go, NuGet and npm; a package without a usable version is resolved via its latest release). These lookups need no credentials and are rate-limited client-side. They can be disabled individually, e.g. in air-gapped environments:
 

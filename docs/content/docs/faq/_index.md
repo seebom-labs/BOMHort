@@ -113,7 +113,6 @@ A full re-ingestion (truncate + re-ingest) is required when:
 | Enabled/disabled **GitHub license resolution** (`skipGitHubResolve`) | Unknown licenses need re-resolution |
 | Enabled/disabled **npm / NuGet / deps.dev / Packagist / PyPI license resolution** (`skipNPMResolve`, `skipNuGetResolve`, `skipDepsDevResolve`, `skipPackagistResolve`, `skipPyPIResolve`) | Unknown package-registry licenses need re-resolution |
 | Upgraded **parsing logic** (new image version) | Existing SBOMs may parse differently (e.g., new in-toto attestation support or improved license resolution with well-known Go module mappings) |
-| Added a **GitHub token** (`GITHUB_TOKEN`) | Previously rate-limited resolution may have missed packages — a re-ingestion with the token resolves all licenses |
 
 For these changes, a simple incremental re-trigger will **not** reprocess existing files because the SHA-256 hashes haven't changed.
 
@@ -225,10 +224,12 @@ Many container-image SBOMs contain packages with `NOASSERTION` as the declared l
 | | Without token | With token |
 |---|---|---|
 | Rate limit | 60 req/h | **5,000 req/h** |
-| License resolution | Slow — jobs wait for the next reset | Complete |
+| License resolution | Large batches often hit the limit | Fewer delays from rate limits |
 | Recommended | Only for small test runs | **Always** |
 
-When the limit is hit, BOMHort does **not** fall back to a guess: the affected SBOM job is deferred (`ingestion_queue.retry_after`) until GitHub's reset time and picked up again automatically. Nothing is cached for the package, so a later run resolves it correctly — but a large backlog without a token advances only ~60 lookups per hour.
+With or without a token, the parsing worker returns a rate-limited SBOM job to
+`pending` and retries it automatically once `ingestion_queue.retry_after` has
+passed. The worker leaves the rate-limited lookup uncached.
 
 ### How to set it up
 
@@ -263,15 +264,13 @@ helm upgrade bomhort deploy/helm/bomhort/ --set github.token="ghp_..."
 ```
 
 {{% alert title="Important" color="warning" %}}
-If you initially ingested SBOMs **without** a GitHub token, many packages may have unresolved licenses. After adding the token, you need a **full re-ingestion** to resolve them:
+If GitHub license resolution is already enabled, you can add a token **without
+resetting the database or re-ingesting SBOMs**. Recreate the parsing workers
+with the updated environment. Deferred jobs keep their scheduled retry times.
 
-```bash
-# Docker Compose:
-make dev-reset
-
-# Kubernetes:
-# See "Full re-ingestion from scratch" above
-```
+If GitHub resolution was disabled when an SBOM was ingested, enable it and
+reprocess that SBOM to run the GitHub lookup. For results cached before
+BOMHort 0.8, see [License resolution operations](/docs/license-resolution/#operations).
 {{% /alert %}}
 
 ---
