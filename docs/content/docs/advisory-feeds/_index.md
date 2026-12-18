@@ -140,22 +140,25 @@ skipped and osv.dev decides — a version is never guessed.
 For **osv.dev results**, records for the same full PURL are folded into one
 finding when their IDs or `aliases` overlap, including transitive overlaps.
 The record with the highest severity supplies the metadata; CVSS score, a
-non-empty summary and then the lexicographically smallest ID break ties. Every
-other ID and alias is retained in `aliases`, so VEX statements naming any of
-them still match. If records advertise disjoint CVEs, they are not folded even
-when osv.dev links them as aliases; this guards against cross-linked distinct
-flaws. `related` and `upstream` alone do not merge osv.dev records.
+non-empty summary and then the lexicographically smallest ID break ties. An
+empty summary and missing affected-range data are filled from the other
+records in the alias group. Every other ID and alias is retained in `aliases`,
+so VEX statements naming any of them still match. `related` and `upstream`
+alone do not merge osv.dev records.
 Distribution release/range checks run before OSV-only folding. In feed matching,
 raw OSV identities are retained for matching, while a valid release-specific
 OSV record is preferred for the finding's metadata.
 
 The CVE refresher applies the same rule and skips an already stored primary ID.
 If a later OSV response offers a better primary record under an alias already
-stored, the refresher may add that record without rewriting or deleting the
-older row. Existing duplicate rows are **not** merged or deleted automatically;
-clearing them requires a full re-scan. In particular, `make re-scan` removes
-and rebuilds findings for the whole instance: plan that operation rather than
-running it against shared data casually.
+stored, the refresher compares both records and may add the better primary
+without rewriting or deleting the older row. It reuses cached OSV records when
+their `modified` timestamp matches the batch response; if an existing alias
+cannot be revalidated, the related new candidate is skipped to avoid inserting
+a duplicate. Existing duplicate rows are **not** merged or deleted
+automatically; clearing them requires a full re-scan. In particular,
+`make re-scan` removes and rebuilds findings for the whole instance: plan that
+operation rather than running it against shared data casually.
 
 For **advisory-feed matching**, two records describe the same flaw when their ids, aliases or `related` ids
 overlap. Feeds such as Wolfi's mint their own ids and list the CVE under

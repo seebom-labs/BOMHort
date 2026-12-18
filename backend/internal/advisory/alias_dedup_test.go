@@ -93,3 +93,27 @@ func TestFeedUsesFilteredOutOSVRecordAsMetadata(t *testing.T) {
 		t.Fatalf("feed finding lost filtered OSV metadata: %+v", got)
 	}
 }
+
+func TestCombineDoesNotFoldOnUpstreamIdentity(t *testing.T) {
+	const purl = "pkg:deb/debian/openssl@3.0.0"
+	got := combine(purl, nil, []osv.VulnEntry{
+		{ID: "DSA-5514-1", Upstream: []string{"CVE-2023-4911", "DEBIAN-CVE-2023-4911"}},
+		{ID: "DEBIAN-CVE-2023-4911"},
+	})
+	if len(got) != 2 || got[0].Entry.ID != "DEBIAN-CVE-2023-4911" || got[1].Entry.ID != "DSA-5514-1" {
+		t.Fatalf("upstream-linked findings were folded: %+v", got)
+	}
+}
+
+func TestCombinePrefersReleaseValidAliasRecord(t *testing.T) {
+	const purl = "pkg:apk/wolfi/openssl@2.0.0-r0"
+	filtered := wolfiRecord("A", "B", "openssl", "1.0.0-r0")
+	filtered.Aliases = []string{"B"}
+	filtered.Severity = []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}}
+	valid := wolfiRecord("B", "A", "openssl", "3.0.0-r0")
+	valid.Aliases = []string{"A"}
+	got := combine(purl, nil, []osv.VulnEntry{filtered, valid})
+	if len(got) != 1 || got[0].Entry.ID != "B" || got[0].FixedVersion != "3.0.0-r0" {
+		t.Fatalf("combine did not prefer release-valid alias record: %+v", got)
+	}
+}
