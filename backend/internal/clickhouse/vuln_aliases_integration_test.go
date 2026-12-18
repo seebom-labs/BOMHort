@@ -91,9 +91,21 @@ func TestFindingsCarryCVEAndAliases(t *testing.T) {
 	if err := c.Conn.QueryRow(ctx, "SELECT purl FROM vulnerabilities WHERE sbom_id = ? LIMIT 1", f.sbomID).Scan(&purl); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{f.goID, f.cveID, f.ghsaID} {
-		if _, ok := keys[id+"\x00"+purl]; !ok {
-			t.Errorf("refresh keys missing %s", id)
+	if _, ok := keys[f.goID+"\x00"+purl]; !ok {
+		t.Errorf("refresh primary keys missing %s", f.goID)
+	}
+	for _, id := range []string{f.cveID, f.ghsaID} {
+		if _, ok := keys[id+"\x00"+purl]; ok {
+			t.Errorf("alias %s should not block a newer primary OSV record", id)
+		}
+	}
+	aliasKeys, err := c.QueryExistingVulnAliasKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{f.cveID, f.ghsaID} {
+		if _, ok := aliasKeys[id+"\x00"+purl]; !ok {
+			t.Errorf("feed-matching alias keys missing %s", id)
 		}
 	}
 	wantAliases := []string{f.cveID, f.ghsaID}
