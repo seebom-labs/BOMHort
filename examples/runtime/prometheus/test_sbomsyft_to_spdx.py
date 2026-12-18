@@ -41,6 +41,22 @@ class SBOMSyftToSPDXTest(unittest.TestCase):
         self.assertNotIn("annotations", doc["packages"][3])
         self.assertEqual(len(doc["packages"]), 4)
 
+    def test_a_distro_package_names_its_installed_files(self):
+        syft = {"artifacts": [{"name": "libssl3", "version": "3.0.15-1", "purl": "pkg:deb/debian/libssl3@3.0.15-1",
+                               "locations": [{"path": "/var/lib/dpkg/status"}],
+                               "metadata": {"files": [{"path": "/usr/lib/x86_64-linux-gnu/libssl.so.3"}, {"path": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"}]}}]}
+        doc = convert(syft, self.image, "2026-12-18T00:00:00Z")
+        note = json.loads(doc["packages"][1]["annotations"][0]["comment"])
+        self.assertEqual([o["location"] for o in note["value"]], ["/usr/lib/x86_64-linux-gnu/libcrypto.so.3", "/usr/lib/x86_64-linux-gnu/libssl.so.3", "/var/lib/dpkg/status"])
+
+    def test_a_package_owns_the_files_it_contains(self):
+        syft = {"artifacts": [{"id": "pkg-1", "name": "postgresql-17", "version": "17.4", "locations": [{"path": "/var/lib/dpkg/info/postgresql-17.list"}]}],
+                "files": [{"id": "f-1", "location": {"path": "/usr/lib/postgresql/17/bin/postgres"}}, {"id": "f-2", "location": {"path": "/bin/dash"}}],
+                "artifactRelationships": [{"parent": "pkg-1", "child": "f-1", "type": "contains"}, {"parent": "pkg-1", "child": "f-2", "type": "evident-by"}]}
+        doc = convert(syft, self.image, "2026-12-18T00:00:00Z")
+        note = json.loads(doc["packages"][1]["annotations"][0]["comment"])
+        self.assertEqual([o["location"] for o in note["value"]], ["/usr/lib/postgresql/17/bin/postgres", "/var/lib/dpkg/info/postgresql-17.list"])
+
     def test_an_image_without_digest_is_refused(self):
         with self.assertRaises(ValueError):
             convert(self.syft, "quay.io/prometheus/prometheus:v3.17.0", "2026-12-18T00:00:00Z")

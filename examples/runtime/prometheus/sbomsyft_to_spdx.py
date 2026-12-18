@@ -15,7 +15,16 @@ def annotation(field, value, created):
     }
 
 
-def package(index, artifact, created):
+def contained_files(syft):
+    paths = {f["id"]: (f.get("location") or {}).get("path") for f in syft.get("files") or [] if f.get("id")}
+    owned = {}
+    for rel in syft.get("artifactRelationships") or []:
+        if rel.get("type") == "contains" and paths.get(rel.get("child")):
+            owned.setdefault(rel.get("parent"), set()).add(paths[rel["child"]])
+    return owned
+
+
+def package(index, artifact, created, owned=None):
     refs = []
     if artifact.get("purl"):
         refs.append({"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": artifact["purl"]})
@@ -23,7 +32,11 @@ def package(index, artifact, created):
         value = cpe.get("cpe") if isinstance(cpe, dict) else cpe
         if value:
             refs.append({"referenceCategory": "SECURITY", "referenceType": "cpe23Type", "referenceLocator": value})
-    paths = sorted({loc["path"] for loc in artifact.get("locations") or [] if loc.get("path")})
+    paths = {loc["path"] for loc in artifact.get("locations") or [] if loc.get("path")}
+    metadata = artifact.get("metadata") or {}
+    paths |= {f["path"] for f in metadata.get("files") or [] if isinstance(f, dict) and f.get("path")}
+    paths |= (owned or {}).get(artifact.get("id"), set())
+    paths = sorted(paths)
     entry = {
         "SPDXID": "SPDXRef-Package-%d" % index,
         "name": artifact["name"],
@@ -53,7 +66,8 @@ def convert(syft, image, created):
         "licenseDeclared": "NOASSERTION",
         "primaryPackagePurpose": "CONTAINER",
     }]
-    packages += [package(i, a, created) for i, a in enumerate(syft.get("artifacts") or [])]
+    owned = contained_files(syft)
+    packages += [package(i, a, created, owned) for i, a in enumerate(syft.get("artifacts") or [])]
     relationships = [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": ROOT_ID}]
     relationships += [{"spdxElementId": ROOT_ID, "relationshipType": "CONTAINS", "relatedSpdxElement": p["SPDXID"]} for p in packages[1:]]
     return {
