@@ -137,7 +137,20 @@ SemVer for `SEMVER` ranges. A record that cannot be evaluated (an `ECOSYSTEM`
 range for an ecosystem without a comparator, an unparsable version) is
 skipped and osv.dev decides — a version is never guessed.
 
-Two records describe the same flaw when their ids, aliases or `related` ids
+For **osv.dev results**, records for the same full PURL are folded into one
+finding when their IDs or `aliases` overlap, including transitive overlaps.
+The record with the lexicographically smallest ID supplies the metadata;
+the other IDs and aliases are retained in `aliases`, so VEX statements naming
+any of them still match. `related` and `upstream` alone do not merge osv.dev
+records. Distribution release/range checks run before this folding.
+
+The CVE refresher applies the same rule and checks stored IDs and aliases
+before adding a finding. Existing duplicate rows are **not** merged or deleted
+automatically; clearing them requires a full re-scan. In particular,
+`make re-scan` removes and rebuilds findings for the whole instance: plan
+that operation rather than running it against shared data casually.
+
+For **advisory-feed matching**, two records describe the same flaw when their ids, aliases or `related` ids
 overlap. Feeds such as Wolfi's mint their own ids and list the CVE under
 `related`; it is folded into the finding's aliases, so VEX statements and the
 CVE column see it. osv.dev's own distribution records (`DEBIAN-CVE-…`,

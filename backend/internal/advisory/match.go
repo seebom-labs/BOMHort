@@ -336,9 +336,24 @@ func evaluate(e osv.VulnEntry, p purl) (verdict, bool) {
 
 // combine merges the feed verdicts and osv.dev hits of one PURL.
 func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
+	originalIDs := make(map[string]map[string]struct{}, len(hits))
+	for _, h := range hits {
+		originalIDs[h.ID] = identity(h)
+	}
+	folded := FromOSV(p, hits)
+	hits = make([]osv.VulnEntry, len(folded))
+	for i, f := range folded {
+		hits[i] = f.Entry
+	}
 	hitIDs := make([]map[string]struct{}, len(hits))
 	for i, h := range hits {
 		hitIDs[i] = identity(h)
+		// Feed matching also needs related/upstream links on discarded records.
+		for _, id := range append([]string{h.ID}, h.Aliases...) {
+			for linked := range originalIDs[id] {
+				hitIDs[i][linked] = struct{}{}
+			}
+		}
 	}
 	consumed := make([]bool, len(hits))
 	var decided []map[string]struct{}
