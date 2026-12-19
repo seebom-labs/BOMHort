@@ -605,6 +605,43 @@ func TestFilterOSVHit_BinaryPackageUsesSourceRecord(t *testing.T) {
 	}
 }
 
+func TestFilterOSVHit_UbuntuBinaryPackageUsesSourceRecord(t *testing.T) {
+	// Ubuntu's records name the source package; the SBOM lists the binary.
+	rec := osv.VulnEntry{
+		ID: "UBUNTU-CVE-2022-40735",
+		Affected: []osv.Affected{{
+			Package: osv.AffectedPackage{Ecosystem: "Ubuntu:22.04:LTS", Name: "openssl"},
+			Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.2-0ubuntu1.16"}}}},
+		}},
+	}
+	open := "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.2?arch=arm64&distro=ubuntu-22.04&upstream=openssl"
+	f, ok := FilterOSVHit(open, rec)
+	if !ok || f.FixedVersion != "3.0.2-0ubuntu1.16" || f.PURL != open {
+		t.Fatalf("libssl3 below the fix: got %+v ok=%v, want an open finding fixed in 3.0.2-0ubuntu1.16", f, ok)
+	}
+	if _, ok := FilterOSVHit("pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.16?distro=ubuntu-22.04&upstream=openssl", rec); ok {
+		t.Error("libssl3 at the fixed version should be dropped")
+	}
+	// The same record for Ubuntu 24.04 must not reach a 22.04 binary package.
+	noble := rec
+	noble.Affected = []osv.Affected{{
+		Package: osv.AffectedPackage{Ecosystem: "Ubuntu:24.04:LTS", Name: "openssl"},
+		Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.13-0ubuntu3.4"}}}},
+	}}
+	if _, ok := FilterOSVHit(open, noble); ok {
+		t.Error("a 24.04 record should be dropped for a 22.04 package")
+	}
+	// Ubuntu:Pro records still do not match a plain Ubuntu PURL.
+	pro := rec
+	pro.Affected = []osv.Affected{{
+		Package: osv.AffectedPackage{Ecosystem: "Ubuntu:Pro:22.04:LTS", Name: "openssl"},
+		Ranges:  []osv.Range{{Type: "ECOSYSTEM", Events: []osv.Event{{Introduced: "0"}, {Fixed: "3.0.2-0ubuntu1.16"}}}},
+	}}
+	if _, ok := FilterOSVHit(open, pro); ok {
+		t.Error("an Ubuntu:Pro record should be dropped for a plain Ubuntu package")
+	}
+}
+
 func TestFilterOSVHit_LanguagePackagesPassThrough(t *testing.T) {
 	// osv.dev already matched these by version; the filter must not re-judge
 	// them, even when the record carries a SEMVER range already fixed below

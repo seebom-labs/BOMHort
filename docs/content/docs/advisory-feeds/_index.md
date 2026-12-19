@@ -112,13 +112,18 @@ Mageia, openEuler, Azure Linux and the language ecosystems). A record whose
 ecosystem names a release (`Alpine:v3.18`) only applies to a PURL whose
 `distro` qualifier agrees; a PURL without the qualifier matches every release.
 
-Distribution packages are not sent to osv.dev as PURLs: osv.dev returns
+Distribution packages are mostly not sent to osv.dev as PURLs: osv.dev returns
 nothing for Syft's Debian and Alpine PURLs and every release for RPMs. Debian,
 Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by ecosystem,
-release and name instead (`Debian:12`, `Alpine:v3.19`, `Red Hat`). Debian and
-Alpine records name the source package, so a binary package such as `libssl3`
-is queried as `openssl`, the name Syft keeps in the `upstream` qualifier, with
-the source version when the qualifier has one. Trivy PURLs carry no `upstream`
+release and name instead (`Debian:12`, `Alpine:v3.19`, `Red Hat`). Debian,
+Alpine and Ubuntu records name the source package, so a binary package such as
+`libssl3` is queried as `openssl`, the name Syft keeps in the `upstream`
+qualifier, with the source version when the qualifier has one. Ubuntu LTS
+releases are the exception to the PURL rule: they are queried as a source-name
+PURL (`pkg:deb/ubuntu/openssl@…?distro=ubuntu-22.04`), because an
+`Ubuntu:22.04:LTS` ecosystem query does not return the Ubuntu:Pro records the
+PURL query returns; interim releases, whose PURLs osv.dev does not answer, are
+queried by ecosystem (`Ubuntu:25.10`) and name. Trivy PURLs carry no `upstream`
 qualifier, so binary names are queried for them (producing fewer matches when
 binary and source package names differ). Debian and RPM versions include the
 `epoch` qualifier when present. The hits then go through the same release and

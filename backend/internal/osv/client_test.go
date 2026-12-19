@@ -439,6 +439,45 @@ func TestPURLToQuery(t *testing.T) {
 			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu-22.04",
 		},
 		{
+			name:     "Ubuntu LTS binary package uses the source name",
+			purl:     "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.2?arch=arm64&distro=ubuntu-22.04&upstream=openssl",
+			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.2?arch=arm64&distro=ubuntu-22.04",
+		},
+		{
+			name:     "Ubuntu LTS libc6 uses the glibc source name",
+			purl:     "pkg:deb/ubuntu/libc6@2.35-0ubuntu3?arch=arm64&distro=ubuntu-22.04&upstream=glibc",
+			wantPURL: "pkg:deb/ubuntu/glibc@2.35-0ubuntu3?arch=arm64&distro=ubuntu-22.04",
+		},
+		{
+			name:     "Ubuntu source version from the upstream qualifier",
+			purl:     "pkg:deb/ubuntu/libblkid1@2.39.3-9ubuntu6.1?distro=ubuntu-24.04&upstream=util-linux%402.39.3-9ubuntu6",
+			wantPURL: "pkg:deb/ubuntu/util-linux@2.39.3-9ubuntu6?distro=ubuntu-24.04",
+		},
+		{
+			name:     "Ubuntu LTS codename keeps the distro qualifier",
+			purl:     "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.2?distro=jammy&upstream=openssl",
+			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.2?distro=jammy",
+		},
+		{
+			name:     "Ubuntu epoch stays in its qualifier",
+			purl:     "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.2?distro=ubuntu-22.04&epoch=1&upstream=openssl",
+			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.2?distro=ubuntu-22.04&epoch=1",
+		},
+		{
+			name:          "Ubuntu interim release queries by ecosystem",
+			purl:          "pkg:deb/ubuntu/libssl3t64@3.5.1-1ubuntu2?arch=amd64&distro=ubuntu-25.10&upstream=openssl",
+			wantEcosystem: "Ubuntu:25.10",
+			wantName:      "openssl",
+			wantVersion:   "3.5.1-1ubuntu2",
+		},
+		{
+			name:          "Ubuntu April interim is not LTS",
+			purl:          "pkg:deb/ubuntu/libc6@2.41-6ubuntu1?distro=ubuntu-25.04&upstream=glibc",
+			wantEcosystem: "Ubuntu:25.04",
+			wantName:      "glibc",
+			wantVersion:   "2.41-6ubuntu1",
+		},
+		{
 			name:     "NPM preserves PURL",
 			purl:     "pkg:npm/lodash@4.17.15",
 			wantPURL: "pkg:npm/lodash@4.17.15",

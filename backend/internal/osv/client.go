@@ -9,6 +9,8 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -262,15 +264,20 @@ func isAllDigits(s string) bool {
 }
 
 // PURLToQuery converts a package URL into an OSV BatchQuery. Language
-// packages, and distributions whose PURL query works as it is, keep the PURL.
-// Debian, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by
-// ecosystem, release and name instead, because osv.dev returns nothing (or
-// every release) for their PURLs.
+// packages keep the PURL. Debian, Alpine, AlmaLinux, Rocky Linux and Red Hat
+// packages are queried by ecosystem, release and name instead, because
+// osv.dev returns nothing (or every release) for their PURLs.
 //
-// Debian and Alpine records are keyed by source package, so a binary package
-// (libssl3) is queried under the source name from Syft's upstream qualifier
-// (openssl), with the source version when the qualifier carries one. Debian
-// and RPM versions include the epoch qualifier when present.
+// Debian, Alpine and Ubuntu records are keyed by source package, so a binary
+// package (libssl3) is queried under the source name from Syft's upstream
+// qualifier (openssl), with the source version when the qualifier carries
+// one. Debian and RPM versions include the epoch qualifier when present.
+//
+// Ubuntu LTS releases keep the PURL form with the source name substituted:
+// an "Ubuntu:22.04:LTS" ecosystem query does not return the Ubuntu:Pro
+// records the PURL query returns. Interim releases are the opposite —
+// osv.dev answers nothing for their PURLs — so they are queried by
+// ecosystem ("Ubuntu:25.10") and name.
 func PURLToQuery(s string) BatchQuery {
 	s = strings.TrimSpace(s)
 	p, ok := purl.Parse(s)
@@ -292,6 +299,7 @@ func PURLToQuery(s string) BatchQuery {
 				version = upVersion
 			}
 		}
+		sourceVersion := version
 		if p.Type == "deb" {
 			version = purl.WithEpoch(version, p.Qualifiers["epoch"])
 		}
@@ -299,6 +307,12 @@ func PURLToQuery(s string) BatchQuery {
 			if rel := releaseParts(release, 1); rel != "" {
 				return byName("Debian:"+rel, name, version)
 			}
+		}
+		if p.Type == "deb" && ns == "ubuntu" {
+			if rel := releaseParts(release, 2); rel != "" && !isUbuntuLTS(rel) {
+				return byName("Ubuntu:"+rel, name, version)
+			}
+			return BatchQuery{Package: PackageQuery{PURL: ubuntuSourcePURL(p, name, sourceVersion)}}
 		}
 		if p.Type == "apk" && ns == "alpine" {
 			if rel := releaseParts(release, 2); rel != "" {
@@ -321,6 +335,46 @@ func PURLToQuery(s string) BatchQuery {
 		}
 	}
 	return BatchQuery{Package: PackageQuery{PURL: s}}
+}
+
+// isUbuntuLTS reports whether an Ubuntu release ("22.04") is a long-term
+// support release: April of an even year, the pattern since 8.04.
+func isUbuntuLTS(rel string) bool {
+	year, month, ok := strings.Cut(rel, ".")
+	return ok && len(year) == 2 && isAllDigits(year) && month == "04" &&
+		(year[1]-'0')%2 == 0
+}
+
+// ubuntuSourcePURL rebuilds an Ubuntu PURL under its source package name,
+// keeping every qualifier except upstream (arch, distro, epoch, …) in sorted
+// order. The version is the source version without the epoch folded in; the
+// epoch stays in its qualifier, as Syft wrote it.
+func ubuntuSourcePURL(p purl.PURL, name, version string) string {
+	var b strings.Builder
+	b.WriteString("pkg:deb/ubuntu/")
+	b.WriteString(url.PathEscape(name))
+	if version != "" {
+		b.WriteByte('@')
+		b.WriteString(strings.ReplaceAll(url.PathEscape(version), "+", "%2B"))
+	}
+	keys := make([]string, 0, len(p.Qualifiers))
+	for k := range p.Qualifiers {
+		if k != "upstream" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for i, k := range keys {
+		if i == 0 {
+			b.WriteByte('?')
+		} else {
+			b.WriteByte('&')
+		}
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(url.QueryEscape(p.Qualifiers[k]))
+	}
+	return b.String()
 }
 
 // QueryBatch sends a batch of PURLs to the OSV API and returns the results.

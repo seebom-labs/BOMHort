@@ -29,7 +29,7 @@ func (p PURL) Key() string { return p.key }
 func (p PURL) Version() string { return p.version }
 
 // SourcePackage returns the normalized source-package PURL used by OSV
-// distribution records (Debian/Alpine ?upstream= source package, and
+// distribution records (Debian/Alpine/Ubuntu ?upstream= source package, and
 // Red Hat rhel/centos -> redhat).
 func (p PURL) SourcePackage() PURL { return sourcePackage(p) }
 
@@ -60,9 +60,10 @@ func parsePURL(s string) (purl, bool) {
 	return purl{typ: q.Type, ns: strings.ToLower(q.Namespace), name: q.Name, key: q.Key(), version: q.Version, qualifiers: q.Qualifiers}, true
 }
 
-// sourcePackage normalizes p to match OSV's record keying: Debian and Alpine
-// records name the source package (kept in Syft's upstream qualifier), and
-// Red Hat records cover rhel and centos packages under the redhat namespace.
+// sourcePackage normalizes p to match OSV's record keying: Debian, Alpine
+// and Ubuntu records name the source package (kept in Syft's upstream
+// qualifier), and Red Hat records cover rhel and centos packages under the
+// redhat namespace.
 func sourcePackage(p purl) purl {
 	if p.typ == "rpm" && (p.ns == "rhel" || p.ns == "centos") {
 		src := p
