@@ -109,11 +109,14 @@ func TestCombinePrefersReleaseValidAliasRecord(t *testing.T) {
 	const purl = "pkg:apk/wolfi/openssl@2.0.0-r0"
 	filtered := wolfiRecord("A", "B", "openssl", "1.0.0-r0")
 	filtered.Aliases = []string{"B"}
+	filtered.Summary = "group summary"
 	filtered.Severity = []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}}
 	valid := wolfiRecord("B", "A", "openssl", "3.0.0-r0")
 	valid.Aliases = []string{"A"}
 	got := combine(purl, nil, []osv.VulnEntry{filtered, valid})
-	if len(got) != 1 || got[0].Entry.ID != "B" || got[0].FixedVersion != "3.0.0-r0" {
+	if len(got) != 1 || got[0].Entry.ID != "B" || got[0].FixedVersion != "3.0.0-r0" ||
+		got[0].Entry.Summary != "group summary" || !slices.Contains(got[0].Entry.Aliases, "A") ||
+		slices.Contains(got[0].Entry.Aliases, got[0].Entry.ID) {
 		t.Fatalf("combine did not prefer release-valid alias record: %+v", got)
 	}
 }

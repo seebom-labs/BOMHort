@@ -141,10 +141,11 @@ For **osv.dev results**, records for the same full PURL are folded into one
 finding when their IDs or `aliases` overlap, including transitive overlaps.
 The record with the highest severity supplies the metadata; CVSS score, a
 non-empty summary and then the lexicographically smallest ID break ties. An
-empty summary and missing affected-range data are filled from the other
-records in the alias group. Every other ID and alias is retained in `aliases`,
-so VEX statements naming any of them still match. `related` and `upstream`
-alone do not merge osv.dev records.
+empty summary, missing affected data or fix, and missing CWE IDs are filled
+from the other records in the alias group. Existing affected data is not
+concatenated, which avoids duplicate versions and unrelated fix ranges. Every
+other ID and alias is retained in `aliases`, so VEX statements naming any of
+them still match. `related` and `upstream` alone do not merge osv.dev records.
 Distribution release/range checks run before OSV-only folding. In feed matching,
 raw OSV identities are retained for matching, while a valid release-specific
 OSV record is preferred for the finding's metadata.

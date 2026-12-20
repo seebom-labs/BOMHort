@@ -1,6 +1,7 @@
 package osvutil
 
 import (
+	"maps"
 	"slices"
 	"sort"
 
@@ -46,6 +47,9 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 	var out []osv.VulnEntry
 	representatives := make([]osv.VulnEntry, 0)
 	summaries := make([]osv.VulnEntry, 0)
+	affected := make([]osv.VulnEntry, 0)
+	affectedWithFix := make([]osv.VulnEntry, 0)
+	cwes := make([]map[string]struct{}, 0)
 	for i, entry := range entries {
 		r := root(i)
 		n, ok := groups[r]
@@ -54,9 +58,11 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 			groups[r] = n
 			out = append(out, entries[r])
 			out[n].Aliases = nil
-			out[n].Affected = nil
 			representatives = append(representatives, entries[r])
 			summaries = append(summaries, osv.VulnEntry{})
+			affected = append(affected, entries[r])
+			affectedWithFix = append(affectedWithFix, osv.VulnEntry{})
+			cwes = append(cwes, map[string]struct{}{})
 		} else if better(entry, representatives[n]) {
 			representatives[n] = entry
 		}
@@ -65,16 +71,48 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 		}
 		out[n].Aliases = append(out[n].Aliases, entry.Aliases...)
 		out[n].Aliases = append(out[n].Aliases, entry.ID)
-		out[n].Affected = append(out[n].Affected, entry.Affected...)
+		if len(entry.Affected) > 0 && (len(affected[n].Affected) == 0 || better(entry, affected[n])) {
+			affected[n] = entry
+		}
+		if hasFixedVersion(entry.Affected) &&
+			(len(affectedWithFix[n].Affected) == 0 || better(entry, affectedWithFix[n])) {
+			affectedWithFix[n] = entry
+		}
+		for _, cwe := range ExtractCWEs(entry) {
+			cwes[n][cwe] = struct{}{}
+		}
 	}
 	for i := range out {
 		aliases := out[i].Aliases
-		affected := out[i].Affected
 		out[i] = representatives[i]
 		out[i].Aliases = aliases
-		out[i].Affected = affected
+		if len(out[i].Affected) == 0 {
+			if len(affectedWithFix[i].Affected) > 0 {
+				out[i].Affected = affectedWithFix[i].Affected
+			} else {
+				out[i].Affected = affected[i].Affected
+			}
+		} else if !hasFixedVersion(out[i].Affected) && len(affectedWithFix[i].Affected) > 0 {
+			out[i].Affected = affectedWithFix[i].Affected
+		}
 		if out[i].Summary == "" {
 			out[i].Summary = summaries[i].Summary
+		}
+		if len(cwes[i]) > 0 {
+			var ids []string
+			for id := range cwes[i] {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			out[i].DatabaseSpecific = maps.Clone(out[i].DatabaseSpecific)
+			if out[i].DatabaseSpecific == nil {
+				out[i].DatabaseSpecific = make(map[string]interface{})
+			}
+			values := make([]interface{}, len(ids))
+			for j, id := range ids {
+				values[j] = id
+			}
+			out[i].DatabaseSpecific["cwe_ids"] = values
 		}
 		sort.Strings(out[i].Aliases)
 		out[i].Aliases = slices.DeleteFunc(slices.Compact(out[i].Aliases), func(id string) bool {
@@ -85,6 +123,19 @@ func Deduplicate(entries []osv.VulnEntry) []osv.VulnEntry {
 		}
 	}
 	return out
+}
+
+func hasFixedVersion(affected []osv.Affected) bool {
+	for _, a := range affected {
+		for _, r := range a.Ranges {
+			for _, event := range r.Events {
+				if event.Fixed != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func better(a, b osv.VulnEntry) bool {

@@ -346,10 +346,12 @@ func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
 	for i := range folded {
 		for _, f := range valid {
 			if f.Entry.ID == folded[i].ID || slices.Contains(folded[i].Aliases, f.Entry.ID) {
-				aliases := folded[i].Aliases
+				aliases := append(slices.Clone(folded[i].Aliases), folded[i].ID)
 				summary := folded[i].Summary
 				folded[i] = f.Entry
-				folded[i].Aliases = aliases
+				aliases = slices.DeleteFunc(aliases, func(id string) bool { return strings.EqualFold(id, folded[i].ID) })
+				slices.Sort(aliases)
+				folded[i].Aliases = slices.Compact(aliases)
 				if folded[i].Summary == "" {
 					folded[i].Summary = summary
 				}
