@@ -66,6 +66,33 @@ func TestDeduplicate(t *testing.T) {
 				}},
 			},
 		}},
+		{"fallback fixed version without concatenating affected data", []osv.VulnEntry{
+			{
+				ID: "A", Aliases: []string{"B"}, Severity: []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}},
+				Affected: []osv.Affected{{Package: osv.AffectedPackage{Name: "primary"}}},
+			},
+			{
+				ID: "B",
+				Affected: []osv.Affected{{
+					Package: osv.AffectedPackage{Name: "alternate"},
+					Ranges:  []osv.Range{{Events: []osv.Event{{Fixed: "2.0.0"}}}},
+				}},
+			},
+		}, []osv.VulnEntry{
+			{
+				ID: "A", Aliases: []string{"B"}, Severity: []osv.Severity{{Type: "CVSS_V3", Score: "9.8"}},
+				Affected: []osv.Affected{{
+					Package: osv.AffectedPackage{Name: "alternate"},
+					Ranges:  []osv.Range{{Events: []osv.Event{{Fixed: "2.0.0"}}}},
+				}},
+			},
+		}},
+		{"merge group CWE ids", []osv.VulnEntry{
+			{ID: "A", Aliases: []string{"B"}, DatabaseSpecific: map[string]interface{}{"cwe_ids": []interface{}{"CWE-79"}}},
+			{ID: "B", DatabaseSpecific: map[string]interface{}{"cwe_ids": []interface{}{"CWE-80"}}},
+		}, []osv.VulnEntry{
+			{ID: "A", Aliases: []string{"B"}, DatabaseSpecific: map[string]interface{}{"cwe_ids": []interface{}{"CWE-79", "CWE-80"}}},
+		}},
 		{"cross-linked CVEs remain one group and keep every ID", []osv.VulnEntry{
 			{ID: "GHSA-x32m-mvfj-52xv", Aliases: []string{"GHSA-2vgg-9h6w-m454", "CVE-2024-21652"}},
 			{ID: "GHSA-2vgg-9h6w-m454", Aliases: []string{"GHSA-x32m-mvfj-52xv", "CVE-2024-21662"}},
