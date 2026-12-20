@@ -2203,6 +2203,69 @@ Detailed information about a specific package, listing all projects that use it.
 **Errors:**
 - `400` — Missing required query parameter `name`
 
+### `GET /api/v1/blast-radius`
+
+Impact analysis for a specific package, with optional version constraint filtering, dependency depth classification, cross-referenced known vulnerabilities, aggregate summary counts, and CSV export.
+
+**Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `package` | string | ✅ | Exact package name |
+| `version` | string | — | Optional version constraint using `<`, `<=`, or `=` (bare version treated as `=`) |
+| `purl` | string | — | Optional exact PURL filter |
+| `format` | string | — | Response format: `json` (default) or `csv` |
+| `page` | uint64 | — | Page number for JSON mode (default 1) |
+| `page_size` | uint64 | — | Items per page for JSON mode (default 50, max 500) |
+
+**Response:** `200 OK`
+```json
+{
+  "package_name": "golang.org/x/net",
+  "version_constraint": "<0.23.0",
+  "total_affected_projects": 12,
+  "total_affected_sboms": 34,
+  "severity_distribution": {
+    "total": 1,
+    "critical": 0,
+    "high": 1,
+    "medium": 0,
+    "low": 0
+  },
+  "scope_distribution": {
+    "root": 0,
+    "direct": 5,
+    "transitive": 7,
+    "unknown": 0
+  },
+  "known_vulnerabilities": [
+    {
+      "id": "CVE-2024-45338",
+      "severity": "HIGH",
+      "fixed_in": "v0.33.0"
+    }
+  ],
+  "projects": [
+    {
+      "project_name": "payment-service",
+      "version": "v0.17.0",
+      "sbom_id": "a1b2c3d4-...",
+      "purl": "pkg:golang/golang.org/x/net@v0.17.0",
+      "dependency_scope": "direct",
+      "dependency_depth": 1,
+      "known_vulnerabilities": ["CVE-2024-45338"]
+    }
+  ],
+  "page": 1,
+  "page_size": 50
+}
+```
+
+With `format=csv`, returns all matching affected projects as `text/csv` with columns `project_name`, `version`, `sbom_id`, `purl`, `dependency_scope`, `dependency_depth`, and `known_vulnerabilities` (scoped to each project's matching SBOMs and PURLs).
+
+**Errors:**
+- `400` — Missing `package`, invalid `version` constraint, invalid `purl`, or invalid `format`
+
 ---
 
 ## Global Search

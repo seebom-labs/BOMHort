@@ -15,7 +15,7 @@ export const httpErrorInterceptor: HttpInterceptorFn = (req, next) => {
       }
 
       console.error('HTTP Error:', errorMessage);
-      return throwError(() => new Error(errorMessage));
+      return throwError(() => Object.assign(new Error(errorMessage), { status: error.status, error: error.error }));
     })
   );
 };

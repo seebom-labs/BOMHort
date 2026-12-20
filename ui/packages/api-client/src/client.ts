@@ -13,6 +13,7 @@ import type {
   OwnerFilter,
   VulnListFilter,
   AffectedProject,
+  BlastRadiusResponse,
   ArchivedPackageInfo,
   ArchivedRepoGroup,
   ClusterListItem,
@@ -413,6 +414,32 @@ export class BomhortApiClient {
 
   getPackageDetail(name: string, page = 1, pageSize = 50, signal?: AbortSignal): Promise<PackageDetailResponse> {
     return this.get(`/packages/detail${query({ name, page, page_size: pageSize })}`, signal);
+  }
+
+  getBlastRadius(
+    name: string,
+    version = '',
+    page = 1,
+    pageSize = 50,
+    signal?: AbortSignal,
+  ): Promise<BlastRadiusResponse> {
+    return this.get(
+      `/blast-radius${query({
+        package: name,
+        version,
+        page,
+        page_size: pageSize,
+      })}`,
+      signal,
+    );
+  }
+
+  blastRadiusReportUrl(name: string, version = ''): string {
+    return `${this.baseUrl}/blast-radius${query({
+      package: name,
+      format: 'csv',
+      version,
+    })}`;
   }
 
   getProjects(page?: number, pageSize?: number, search?: string, tag?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectListItem>>;

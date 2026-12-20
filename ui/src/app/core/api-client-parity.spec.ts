@@ -64,6 +64,7 @@ const calls: Record<string, unknown[]> = {
   getNamespaceSboms: ['payments', 'prod-eu', 2, 50],
   uploadEvidence: ['id-1', '{"config":{}}', 'ref-1'],
   getImage: ['sha256:abc'],
+  getBlastRadius: ['golang.org/x/net', '<0.23.0', 2, 25],
   getKevStatus: [],
 };
 
@@ -109,6 +110,12 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     expect(client.getSbomDownloadUrl('abc')).toBe(service.getSbomDownloadUrl('abc'));
     expect(client.vulnerabilityReportUrl('direct')).toBe(service.vulnerabilityReportUrl('direct'));
     expect(client.vulnerabilityReportUrl()).toBe(service.vulnerabilityReportUrl());
+    {
+      const a = new URL(client.blastRadiusReportUrl('golang.org/x/net', '<0.23.0'), 'http://h');
+      const b = new URL(service.blastRadiusReportUrl('golang.org/x/net', '<0.23.0'), 'http://h');
+      expect(a.pathname).toBe(b.pathname);
+      expect([...a.searchParams.entries()].sort()).toEqual([...b.searchParams.entries()].sort());
+    }
     expect(client.getSbomNoticesUrl('abc')).toBe(service.getSbomNoticesUrl('abc'));
     expect(client.getProjectNoticesUrl('prj', 'v1')).toBe(service.getProjectNoticesUrl('prj', 'v1'));
     expect(client.getProjectNoticesUrl('prj')).toBe(service.getProjectNoticesUrl('prj'));
@@ -131,7 +138,7 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
 
   it('every ApiService method has a counterpart', () => {
     const own = Object.getOwnPropertyNames(ApiService.prototype).filter((n) => n !== 'constructor');
-    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl', 'cryptoInventoryReportUrl', 'cryptoPolicyReportUrl', 'cryptoMigrationReportUrl']);
+    const covered = new Set([...Object.keys(calls), 'getSbomDownloadUrl', 'vulnerabilityReportUrl', 'blastRadiusReportUrl', 'getSbomNoticesUrl', 'getProjectNoticesUrl', 'cryptoInventoryReportUrl', 'cryptoPolicyReportUrl', 'cryptoMigrationReportUrl']);
     expect(own.filter((n) => !covered.has(n))).toEqual([]);
     for (const n of own) expect(typeof (BomhortApiClient.prototype as never)[n]).toBe('function');
   });

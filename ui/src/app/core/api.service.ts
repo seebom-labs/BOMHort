@@ -23,6 +23,7 @@ import {
   DependencyStatsResponse,
   DependencySearchResponse,
   PackageDetailResponse,
+  BlastRadiusResponse,
   VersionSkewResponse,
   LicenseExceptionsFile,
   ArchivedPackageInfo,
@@ -363,6 +364,25 @@ export class ApiService {
       .set('page', page.toString())
       .set('page_size', pageSize.toString());
     return this.http.get<PackageDetailResponse>(`${this.baseUrl}/packages/detail`, { params });
+  }
+
+  getBlastRadius(name: string, version = '', page = 1, pageSize = 50): Observable<BlastRadiusResponse> {
+    let params = new HttpParams()
+      .set('package', name)
+      .set('page', page.toString())
+      .set('page_size', pageSize.toString());
+    if (version) {
+      params = params.set('version', version);
+    }
+    return this.http.get<BlastRadiusResponse>(`${this.baseUrl}/blast-radius`, { params });
+  }
+
+  blastRadiusReportUrl(name: string, version = ''): string {
+    let params = new HttpParams().set('package', name).set('format', 'csv');
+    if (version) {
+      params = params.set('version', version);
+    }
+    return `${this.baseUrl}/blast-radius?${params.toString()}`;
   }
 
   /**

@@ -650,6 +650,38 @@ type PackageDetailResponse struct {
 	PageSize      uint64                    `json:"page_size"`
 }
 
+// BlastRadiusProject represents a project affected by a package in a blast radius query.
+type BlastRadiusProject struct {
+	ProjectName          string   `json:"project_name"`
+	Version              string   `json:"version"`
+	SBOMID               string   `json:"sbom_id"`
+	PURL                 string   `json:"purl"`
+	DependencyScope      string   `json:"dependency_scope"`
+	DependencyDepth      uint16   `json:"dependency_depth"`
+	KnownVulnerabilities []string `json:"known_vulnerabilities,omitempty"`
+}
+
+// BlastRadiusVulnerability summarizes a known vulnerability affecting the queried package.
+type BlastRadiusVulnerability struct {
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	FixedIn  string `json:"fixed_in,omitempty"`
+}
+
+// BlastRadiusResponse returns impact analysis for a package and optional version constraint.
+type BlastRadiusResponse struct {
+	PackageName           string                     `json:"package_name"`
+	VersionConstraint     string                     `json:"version_constraint,omitempty"`
+	TotalAffectedProjects uint64                     `json:"total_affected_projects"`
+	TotalAffectedSBOMs    uint64                     `json:"total_affected_sboms"`
+	SeverityDistribution  SeverityCounts             `json:"severity_distribution"`
+	ScopeDistribution     map[string]uint64          `json:"scope_distribution"`
+	KnownVulnerabilities  []BlastRadiusVulnerability `json:"known_vulnerabilities"`
+	Projects              []BlastRadiusProject       `json:"projects"`
+	Page                  uint64                     `json:"page"`
+	PageSize              uint64                     `json:"page_size"`
+}
+
 // GlobalSearchPackage is a package hit in the global search response.
 type GlobalSearchPackage struct {
 	PackageName  string `json:"package_name"`
