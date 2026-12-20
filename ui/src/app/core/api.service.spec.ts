@@ -105,6 +105,24 @@ describe('ApiService', () => {
     req.flush(mockResp);
   });
 
+  it('includes the image filter with other SBOM filters and omits empty image values', () => {
+    service.getSboms({ page: 2, pageSize: 10, project: 'billing', image: 'ghcr.io/acme/api v1' }).subscribe();
+    const req = httpMock.expectOne((r) => r.url === '/api/v1/sboms');
+    expect(req.request.params.get('page')).toBe('2');
+    expect(req.request.params.get('page_size')).toBe('10');
+    expect(req.request.params.get('project')).toBe('billing');
+    expect(req.request.params.get('image')).toBe('ghcr.io/acme/api v1');
+    expect(req.request.urlWithParams).toContain('image=ghcr.io/acme/api%20v1');
+    req.flush({ data: [], total: 0, page: 2, page_size: 10 });
+
+    for (const image of [undefined, '']) {
+      service.getSboms({ image }).subscribe();
+      const emptyReq = httpMock.expectOne((r) => r.url === '/api/v1/sboms');
+      expect(emptyReq.request.params.has('image')).toBe(false);
+      emptyReq.flush({ data: [], total: 0, page: 1, page_size: 50 });
+    }
+  });
+
   it('should fetch vulnerabilities with pagination', () => {
     const mockResp: PaginatedResponse<VulnerabilityListItem> = {
       data: [],

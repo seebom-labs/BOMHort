@@ -12,7 +12,7 @@ const calls: Record<string, unknown[]> = {
   getDashboardStats: [{ cluster: 'prod-eu', namespace: '' }],
   getQualityStats: [],
   getEpssStatus: [],
-  getSboms: [2, 25, 'gin', 'payment-api'],
+  getSboms: [{ page: 2, pageSize: 25, search: 'gin', project: 'payment-api', image: 'ghcr.io/acme/api/v1' }],
   getSbomDetail: ['id-1'],
   getSbomDependencies: ['id-1'],
   getSbomVulnerabilities: ['id-1', 'direct'],
@@ -126,6 +126,32 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
       const b = new URL(expected, 'http://h');
       expect(a.pathname).toBe(b.pathname);
       expect([...a.searchParams.entries()]).toEqual([...b.searchParams.entries()]);
+    }
+  });
+
+  it('forwards an encoded image filter through the framework-independent client', async () => {
+    let fetched = '';
+    let capturedSignal: AbortSignal | null | undefined;
+    const client = new BomhortApiClient({
+      fetch: async (input, init) => {
+        fetched = String(input);
+        capturedSignal = init?.signal;
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    const signal = new AbortController().signal;
+    await client.getSboms({ page: 2, pageSize: 10, project: 'billing', image: 'ghcr.io/acme/api v1', signal });
+    const url = new URL(fetched, 'http://h');
+    expect(url.searchParams.get('image')).toBe('ghcr.io/acme/api v1');
+    expect(url.searchParams.get('page')).toBe('2');
+    expect(url.searchParams.get('page_size')).toBe('10');
+    expect(url.searchParams.get('project')).toBe('billing');
+    expect(fetched).toContain('image=ghcr.io%2Facme%2Fapi+v1');
+    expect(capturedSignal).toBe(signal);
+
+    for (const image of [undefined, '']) {
+      await client.getSboms({ image });
+      expect(new URL(fetched, 'http://h').searchParams.has('image')).toBe(false);
     }
   });
 
