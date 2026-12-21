@@ -123,6 +123,7 @@ export class ApiService {
       if (opts.workloadUID) params = params.set('workload_uid', opts.workloadUID);
       if (opts.minQuality && opts.minQuality > 0) params = params.set('min_quality', opts.minQuality.toString());
       if (opts.digest) params = params.set('digest', opts.digest);
+      if (opts.image) params = params.set('image', opts.image);
       return this.http.get<PaginatedResponse<SBOMListItem>>(`${this.baseUrl}/sboms`, { params });
     }
 

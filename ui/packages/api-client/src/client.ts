@@ -196,6 +196,7 @@ export class BomhortApiClient {
     let workloadUID = '';
     let minQuality = 0;
     let digest = '';
+    let image = '';
     let signal: AbortSignal | undefined;
 
     if (typeof pageOrOptions === 'object' && pageOrOptions !== null && !isSignal(pageOrOptions)) {
@@ -210,6 +211,7 @@ export class BomhortApiClient {
       workloadUID = pageOrOptions.workloadUID ?? '';
       minQuality = pageOrOptions.minQuality ?? 0;
       digest = pageOrOptions.digest ?? '';
+      image = pageOrOptions.image ?? '';
       signal = pageOrOptions.signal;
     } else {
       page = typeof pageOrOptions === 'number' ? pageOrOptions : 1;
@@ -242,6 +244,7 @@ export class BomhortApiClient {
         workload_uid: workloadUID || undefined,
         min_quality: minQuality > 0 ? minQuality : undefined,
         digest: digest || undefined,
+        image: image || undefined,
       })}`,
       signal,
     );
