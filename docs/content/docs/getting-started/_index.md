@@ -115,7 +115,7 @@ cp .env.example .env
 | `PRIVATE_VULNERABILITIES_REFRESH_INTERVAL` | `60s` | How often private vulnerability advisories are re-read (`0` = only at startup) |
 
 {{% alert title="Recommended: Set GITHUB_TOKEN" color="warning" %}}
-Without a GitHub token, license resolution is limited to **60 requests per hour** — most container-image SBOMs will have many packages stuck as `NOASSERTION`. Create a [Personal Access Token (classic)](https://github.com/settings/tokens) with **no scopes** and set it in your `.env` file. See [FAQ: Should I use a GitHub token?](/docs/faq/#should-i-use-a-github-token) for details.
+Without a token, GitHub limits API requests to **60 per hour**. When the parsing worker hits this limit, it defers the affected SBOM job and retries automatically after the limit resets. To reduce delays, create a [Personal Access Token (classic)](https://github.com/settings/tokens) with **no scopes** and set it in your `.env` file. See [FAQ: Should I use a GitHub token?](/docs/faq/#should-i-use-a-github-token) for details.
 {{% /alert %}}
 
 ## CI Integration
