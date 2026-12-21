@@ -8,20 +8,27 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
-// Remediation status vocabulary derived from effective VEX status and SLA due date.
+// Remediation status vocabulary derived from effective VEX status, advisory
+// feed status, and SLA due date.
 const (
-	StatusOpen        = "open"
-	StatusInProgress  = "in_progress"
-	StatusMitigated   = "mitigated"
-	StatusFixed       = "fixed"
-	StatusNotAffected = "not_affected"
-	StatusOverdue     = "overdue"
+	StatusOpen               = "open"
+	StatusInProgress         = "in_progress"
+	StatusMitigated          = "mitigated"
+	StatusFixed              = "fixed"
+	StatusNotAffected        = "not_affected"
+	StatusOverdue            = "overdue"
+	StatusUnderInvestigation = "under_investigation"
+	StatusPendingUpstreamFix = "pending_upstream_fix"
+	StatusFixNotPlanned      = "fix_not_planned"
+	StatusFixedIn            = "fixed_in"
+	StatusPatched            = "patched"
 )
 
 // ValidStatus reports whether s is a supported ?status= filter value.
 func ValidStatus(s string) bool {
 	switch s {
-	case StatusOpen, StatusInProgress, StatusMitigated, StatusFixed, StatusNotAffected, StatusOverdue:
+	case StatusOpen, StatusInProgress, StatusMitigated, StatusFixed, StatusNotAffected, StatusOverdue,
+		StatusUnderInvestigation, StatusPendingUpstreamFix, StatusFixNotPlanned, StatusFixedIn, StatusPatched:
 		return true
 	default:
 		return false
@@ -38,8 +45,15 @@ type Result struct {
 // Evaluate computes the remediation status, target due date, and remaining days
 // for a single finding at reference time now.
 func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discoveredAt, now time.Time) Result {
+	return EvaluateWithAdvisory(p, severity, vexStatus, vexActionStatement, "", discoveredAt, now)
+}
+
+// EvaluateWithAdvisory computes the remediation status, target due date, and
+// remaining days using effective VEX status with fallback to advisory_status.
+func EvaluateWithAdvisory(p Policy, severity, vexStatus, vexActionStatement, advisoryStatus string, discoveredAt, now time.Time) Result {
 	vex := strings.ToLower(strings.TrimSpace(vexStatus))
 	action := strings.TrimSpace(vexActionStatement)
+	adv := strings.ToLower(strings.TrimSpace(advisoryStatus))
 
 	var baseStatus string
 	switch vex {
@@ -56,15 +70,28 @@ func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discover
 			baseStatus = StatusOpen
 		}
 	default:
-		baseStatus = StatusOpen
+		switch adv {
+		case "not_affected":
+			baseStatus = StatusNotAffected
+		case "fixed":
+			baseStatus = StatusFixed
+		case "under_investigation":
+			baseStatus = StatusUnderInvestigation
+		case "pending_upstream_fix":
+			baseStatus = StatusPendingUpstreamFix
+		case "fix_not_planned":
+			baseStatus = StatusFixNotPlanned
+		default:
+			baseStatus = StatusOpen
+		}
 	}
 
-	if p.PausesClock(vex) || discoveredAt.IsZero() {
+	if p.PausesClockFor(vex, adv) || discoveredAt.IsZero() {
 		return Result{Status: baseStatus}
 	}
 
 	slaDays := p.DaysForSeverity(severity)
-	if vex == "under_investigation" {
+	if vex == "under_investigation" || (vex == "" && adv == "under_investigation") {
 		slaDays += p.UnderInvestigationGraceDays
 	}
 
@@ -72,7 +99,7 @@ func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discover
 	daysRem := int(math.Floor(due.Sub(now.UTC()).Hours() / 24))
 
 	status := baseStatus
-	if (status == StatusOpen || status == StatusInProgress) && daysRem < 0 {
+	if (status == StatusOpen || status == StatusInProgress || status == StatusUnderInvestigation || status == StatusPendingUpstreamFix) && daysRem < 0 {
 		status = StatusOverdue
 	}
 
@@ -89,7 +116,7 @@ func ApplyToItem(p Policy, item *dto.VulnerabilityListItem, now time.Time) {
 		return
 	}
 	discovered, _ := parseTimestamp(item.DiscoveredAt)
-	res := Evaluate(p, item.Severity, item.VEXStatus, item.VEXActionStatement, discovered, now)
+	res := EvaluateWithAdvisory(p, item.Severity, item.VEXStatus, item.VEXActionStatement, item.AdvisoryStatus, discovered, now)
 	item.SLAStatus = res.Status
 	item.DueDate = res.DueDate
 	item.DaysRemaining = res.DaysRemaining

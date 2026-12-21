@@ -154,7 +154,10 @@ func TestApplyToList(t *testing.T) {
 }
 
 func TestValidStatus(t *testing.T) {
-	for _, s := range []string{"open", "in_progress", "mitigated", "fixed", "not_affected", "overdue"} {
+	for _, s := range []string{
+		"open", "in_progress", "mitigated", "fixed", "not_affected", "overdue",
+		"under_investigation", "pending_upstream_fix", "fix_not_planned", "fixed_in", "patched",
+	} {
 		if !ValidStatus(s) {
 			t.Errorf("ValidStatus(%q) = false, want true", s)
 		}
@@ -164,6 +167,61 @@ func TestValidStatus(t *testing.T) {
 			t.Errorf("ValidStatus(%q) = true, want false", s)
 		}
 	}
+}
+
+func TestEvaluateWithAdvisory(t *testing.T) {
+	p := DefaultPolicy()
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	discoveredPast := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	discoveredRecent := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+
+	t.Run("pending_upstream_fix_within_SLA_when_unpaused", func(t *testing.T) {
+		res := EvaluateWithAdvisory(p, "CRITICAL", "", "", "pending_upstream_fix", discoveredRecent, now)
+		if res.Status != StatusPendingUpstreamFix || res.DueDate != "2026-10-29" {
+			t.Fatalf("got %+v, want pending_upstream_fix due 2026-10-29", res)
+		}
+	})
+
+	t.Run("pending_upstream_fix_overdue_when_unpaused", func(t *testing.T) {
+		res := EvaluateWithAdvisory(p, "CRITICAL", "", "", "pending_upstream_fix", discoveredPast, now)
+		if res.Status != StatusOverdue {
+			t.Fatalf("got status %q, want overdue", res.Status)
+		}
+	})
+
+	t.Run("pending_upstream_fix_paused_when_policy_enables", func(t *testing.T) {
+		pausedPolicy := p
+		pausedPolicy.PausedByAdvisoryStatus = []string{"pending_upstream_fix"}
+		res := EvaluateWithAdvisory(pausedPolicy, "CRITICAL", "", "", "pending_upstream_fix", discoveredPast, now)
+		if res.Status != StatusPendingUpstreamFix || res.DueDate != "" || res.DaysRemaining != nil {
+			t.Fatalf("got %+v, want paused pending_upstream_fix", res)
+		}
+	})
+
+	t.Run("fix_not_planned_never_becomes_overdue", func(t *testing.T) {
+		res := EvaluateWithAdvisory(p, "CRITICAL", "", "", "fix_not_planned", discoveredPast, now)
+		if res.Status != StatusFixNotPlanned {
+			t.Fatalf("got status %q, want fix_not_planned", res.Status)
+		}
+	})
+
+	t.Run("under_investigation_advisory_adds_grace_days", func(t *testing.T) {
+		res := EvaluateWithAdvisory(p, "CRITICAL", "", "", "under_investigation", discoveredRecent, now)
+		if res.Status != StatusUnderInvestigation || res.DueDate != "2026-11-05" {
+			t.Fatalf("got %+v, want under_investigation due 2026-11-05", res)
+		}
+	})
+
+	t.Run("vex_takes_precedence_over_advisory_status", func(t *testing.T) {
+		res := EvaluateWithAdvisory(p, "CRITICAL", "fixed", "", "pending_upstream_fix", discoveredPast, now)
+		if res.Status != StatusFixed {
+			t.Fatalf("got status %q, want fixed", res.Status)
+		}
+		res2 := EvaluateWithAdvisory(p, "CRITICAL", "affected", "", "fix_not_planned", discoveredRecent, now)
+		if res2.Status != StatusOpen {
+			t.Fatalf("got status %q, want open", res2.Status)
+		}
+	})
 }
 
 func intPtr(v int) *int { return &v }

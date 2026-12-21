@@ -715,7 +715,7 @@ func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f Vuln
 	where, args := vulnWhere(scope, f)
 	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
 	if f.Status != "" {
-		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
+		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement", "advisory_status")
 		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
 		args = append(args, statusArgs...)
 		args = append(args, f.Status)
@@ -830,7 +830,7 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 			return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
 		}
 	} else {
-		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
+		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement", "advisory_status")
 		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
 		listArgs = make([]any, 0, len(args)+len(statusArgs)+1)
 		listArgs = append(listArgs, args...)
