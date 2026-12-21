@@ -35,6 +35,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
 	"github.com/seebom-labs/bomhort/backend/internal/docstore"
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
+	"github.com/seebom-labs/bomhort/backend/internal/export"
 	"github.com/seebom-labs/bomhort/backend/internal/imageid"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/metrics"
@@ -1203,7 +1204,12 @@ func main() {
 		// Preferred path (#256): serve the byte-exact original captured at
 		// ingest. Falls through to the source file when nothing was captured
 		// (pre-#256 SBOMs, store disabled) or the blob is unreachable.
+		// Unless ?original=true, licenses BOMHort resolved are written into
+		// it first (#255).
 		if originals != nil {
+			if r.URL.Query().Get("original") != "true" && serveEnriched(w, r, chClient, originals, sbomID, sourceFile) {
+				return
+			}
 			if served := serveStoredOriginal(w, r, chClient, originals, sbomID, sourceFile); served {
 				return
 			}
@@ -2922,21 +2928,7 @@ func serveStoredOriginal(w http.ResponseWriter, r *http.Request, chClient stored
 	}
 	defer rc.Close()
 
-	filename := filepath.Base(doc.SourceFile)
-	if filename == "." || filename == "/" || filename == "" {
-		filename = filepath.Base(sourceFile)
-	}
-	if filename == "." || filename == "/" || filename == "" {
-		filename = sbomID + ".json"
-	}
-
-	contentType := doc.ContentType
-	if contentType == "" {
-		contentType = "application/json"
-	}
-
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	setStoredDocumentHeaders(w, doc, sbomID, sourceFile)
 	if passthrough {
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Add("Vary", "Accept-Encoding")
@@ -2956,6 +2948,75 @@ func serveStoredOriginal(w http.ResponseWriter, r *http.Request, chClient stored
 	w.WriteHeader(http.StatusOK)
 	if _, err := io.Copy(w, rc); err != nil {
 		logRequestErrorf(r, "ERROR: stored-original stream for %s: %v", sanitizeLogParam(sbomID), err)
+	}
+	return true
+}
+
+// setStoredDocumentHeaders sets Content-Type and Content-Disposition for a
+// stored original.
+func setStoredDocumentHeaders(w http.ResponseWriter, doc *models.StoredDocument, sbomID, sourceFile string) {
+	filename := filepath.Base(doc.SourceFile)
+	if filename == "." || filename == "/" || filename == "" {
+		filename = filepath.Base(sourceFile)
+	}
+	if filename == "." || filename == "/" || filename == "" {
+		filename = sbomID + ".json"
+	}
+
+	contentType := doc.ContentType
+	if contentType == "" {
+		contentType = "application/json"
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+}
+
+// enrichedDocumentQuerier abstracts the lookups enriched download needs.
+type enrichedDocumentQuerier interface {
+	storedDocumentQuerier
+	QuerySBOMPackageLicenses(ctx context.Context, sbomID string) (*models.SBOMPackages, error)
+}
+
+// serveEnriched serves the stored original with the licenses BOMHort
+// resolved written into it (#255). Like serveStoredOriginal it returns false
+// when nothing was written, so the caller serves the byte-exact original:
+// no stored original, nothing resolved, every package already stating a
+// license, a format export does not patch, or an error. Stored-original
+// errors are not logged here; serveStoredOriginal logs them on its own try.
+func serveEnriched(w http.ResponseWriter, r *http.Request, chClient enrichedDocumentQuerier, store docstore.Store, sbomID, sourceFile string) bool {
+	pkgs, err := chClient.QuerySBOMPackageLicenses(r.Context(), sbomID)
+	if err != nil {
+		logRequestErrorf(r, "WARNING: enriched download licenses for %s: %v", sanitizeLogParam(sbomID), err)
+		return false
+	}
+	if !export.HasResolvedLicenses(pkgs) {
+		return false
+	}
+	doc, err := chClient.QueryStoredDocument(r.Context(), sbomID)
+	if err != nil {
+		return false
+	}
+	rc, err := store.Get(r.Context(), doc.StorageRef)
+	if err != nil {
+		return false
+	}
+	raw, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil {
+		return false
+	}
+	out, n := export.EnrichLicenses(raw, pkgs)
+	if n == 0 {
+		return false
+	}
+
+	setStoredDocumentHeaders(w, doc, sbomID, sourceFile)
+	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
+	w.Header().Set("X-BOMHort-Original", "false")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(out); err != nil {
+		logRequestErrorf(r, "ERROR: enriched download stream for %s: %v", sanitizeLogParam(sbomID), err)
 	}
 	return true
 }
