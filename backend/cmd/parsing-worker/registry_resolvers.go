@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"maps"
 
 	"github.com/seebom-labs/bomhort/backend/internal/clearlydefined"
 	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
@@ -14,6 +15,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/nuget"
 	"github.com/seebom-labs/bomhort/backend/internal/packagist"
 	"github.com/seebom-labs/bomhort/backend/internal/pypi"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 )
 
 // licenseResolver is implemented by the package-registry resolvers.
@@ -49,8 +51,9 @@ type batchDiscrepancyChecker interface {
 
 // registryResolver couples a resolver with its cache namespace in registry_license_cache.
 type registryResolver struct {
-	name     string
-	resolver licenseResolver
+	name      string
+	resolver  licenseResolver
+	persisted map[string]string
 }
 
 // newRegistryResolvers builds the enabled registry resolvers and preloads their
@@ -58,11 +61,14 @@ type registryResolver struct {
 // resolver uses it to derive licenses of legacy packages from their GitHub repo.
 func newRegistryResolvers(ctx context.Context, cfg *config.Config, chClient *clickhouse.Client, ghResolver *gh.Resolver) []registryResolver {
 	out := buildRegistryResolvers(cfg, ghResolver)
-	for _, rr := range out {
+	for i := range out {
+		rr := &out[i]
 		if cached, err := chClient.QueryRegistryLicenseCache(ctx, rr.name); err == nil && len(cached) > 0 {
 			rr.resolver.PreloadCache(cached)
 			log.Printf("Preloaded %d %s license cache entries", len(cached), rr.name)
 		}
+		// Compare future exports with the values already loaded from storage.
+		rr.persisted = maps.Clone(rr.resolver.CacheEntries())
 	}
 	return out
 }
@@ -129,15 +135,32 @@ type cachePersister interface {
 	InsertRegistryLicenseCache(ctx context.Context, registry string, entries map[string]string) error
 }
 
-// persistRegistryCaches writes every resolver's cache (including negative
-// results with their reasons) to registry_license_cache.
+// persistRegistryCaches writes only new or changed resolver results (including
+// negative results with their reasons) to registry_license_cache.
 func persistRegistryCaches(ctx context.Context, store cachePersister, resolvers []registryResolver) {
 	if store == nil {
 		return
 	}
-	for _, rr := range resolvers {
-		if entries := rr.resolver.CacheEntries(); len(entries) > 0 {
-			_ = store.InsertRegistryLicenseCache(ctx, rr.name, entries)
+	for i := range resolvers {
+		rr := &resolvers[i]
+		entries := make(map[string]string)
+		for key, value := range rr.resolver.CacheEntries() {
+			if previous, ok := rr.persisted[key]; !ok || previous != value {
+				entries[key] = value
+			}
+		}
+		if len(entries) == 0 {
+			continue
+		}
+		if err := store.InsertRegistryLicenseCache(ctx, rr.name, entries); err != nil {
+			log.Printf("ERROR: Failed to persist %s license cache: %s", rr.name, sanitize.LogParamLimit(err.Error(), 0))
+			continue
+		}
+		if rr.persisted == nil {
+			rr.persisted = make(map[string]string, len(entries))
+		}
+		for key, value := range entries {
+			rr.persisted[key] = value
 		}
 	}
 }
