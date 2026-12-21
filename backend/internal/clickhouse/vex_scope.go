@@ -25,7 +25,8 @@ type SBOMScopeTarget struct {
 // A VEX statement's product @id names the deliverable an SBOM describes.
 // Producers use different identity schemes, so the primary lookup tries:
 //
-//  1. sbom_id — the caller already knows the SBOM (explicit upload mapping).
+//  1. sbom_id, bare or as urn:uuid:<sbom_id> — the caller already knows the
+//     SBOM (explicit upload mapping, or a BOMHort OpenVEX export, #533).
 //  2. source_repo — the normalised repository URL (#332); VEXViper and other
 //     repo-scoped producers emit the repo URL as the product IRI.
 //  3. document_namespace / document_name — SPDX document identity, for
@@ -45,12 +46,16 @@ func (c *Client) ResolveSBOMsByProductRef(ctx context.Context, ref string) ([]SB
 		SELECT toString(sbom_id), cluster, namespace, project, toString(sha256_hash)
 		FROM sboms FINAL
 		WHERE toString(sbom_id) = ?
+		   OR concat('urn:uuid:', toString(sbom_id)) = ?
 		   OR (source_repo != '' AND source_repo = ?)
 		   OR (document_namespace != '' AND document_namespace = ?)
 		   OR (document_name != '' AND document_name = ?)
-		ORDER BY ingested_at DESC
+		-- An SBOM named by its id wins outright: a namespace or repository
+		-- can be shared by several SBOMs (CycloneDX revisions share their
+		-- serialNumber), and then the newest one is taken.
+		ORDER BY (toString(sbom_id) = ? OR concat('urn:uuid:', toString(sbom_id)) = ?) DESC, ingested_at DESC
 		LIMIT 1
-	`, ref, ref, ref, ref).Scan(&primary.SBOMID, &primary.Cluster, &primary.Namespace, &primary.Project, &sha256Hash)
+	`, ref, ref, ref, ref, ref, ref, ref).Scan(&primary.SBOMID, &primary.Cluster, &primary.Namespace, &primary.Project, &sha256Hash)
 	if err != nil {
 		if isNoRows(err) {
 			return nil, nil
@@ -59,7 +64,9 @@ func (c *Client) ResolveSBOMsByProductRef(ctx context.Context, ref string) ([]SB
 	}
 
 	hash := strings.TrimRight(sha256Hash, "\x00")
-	if hash == "" || ref == primary.SBOMID {
+	// A ref that names the SBOM by its id, bare or as an export's product,
+	// means that SBOM alone: its copies keep their own decisions.
+	if hash == "" || ref == primary.SBOMID || ref == ExportProductRef(primary.SBOMID) {
 		return []SBOMScopeTarget{primary}, nil
 	}
 
