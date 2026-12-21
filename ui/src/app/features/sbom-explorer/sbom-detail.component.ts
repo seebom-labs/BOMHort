@@ -26,13 +26,14 @@ import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.
 import { KevBadgeComponent } from '../../shared/kev-badge/kev-badge.component';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
+import { ExtraFieldEntry, ExtraFieldsComponent, extraFieldList } from './extra-fields.component';
 
 type Tab = 'vulns' | 'licenses' | 'deps' | 'vex' | 'crypto';
 
 @Component({
   selector: 'app-sbom-detail',
   standalone: true,
-  imports: [CommonModule, ScrollingModule, RouterModule, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, DocumentCryptoComponent],
+  imports: [CommonModule, ScrollingModule, RouterModule, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, DocumentCryptoComponent, ExtraFieldsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sbom-detail" *ngIf="detail">
@@ -68,6 +69,7 @@ type Tab = 'vulns' | 'licenses' | 'deps' | 'vex' | 'crypto';
         <span class="source-value">{{ detail.workload_kind ? detail.workload_kind + '/' : '' }}{{ detail.workload_name }}</span>
         <span *ngIf="detail.workload_uid" class="source-ref" [title]="'UID: ' + detail.workload_uid">({{ detail.workload_uid }})</span>
       </div>
+      <app-extra-fields [fields]="extraFields"></app-extra-fields>
 
       <div class="stats-row">
         <div class="stat"><strong>{{ detail.package_count | number }}</strong> packages</div>
@@ -576,6 +578,8 @@ export class SbomDetailComponent implements OnInit, OnDestroy {
   readonly formatSeverityBadge = formatSeverityBadge;
   readonly cvssTooltip = cvssTooltip;
   detail: SBOMDetail | null = null;
+  /** Extra fields of `detail`, computed once per load. */
+  extraFields: ExtraFieldEntry[] = [];
   vulns: VulnerabilityListItem[] = [];
   vexStatements: VEXStatementItem[] = [];
   licenses: SBOMLicenseBreakdownItem[] = [];
@@ -610,6 +614,7 @@ export class SbomDetailComponent implements OnInit, OnDestroy {
       archived: this.api.getArchivedPackages(sbomId).pipe(catchError(() => of([] as ArchivedPackageInfo[]))),
     }).pipe(takeUntil(this.destroy$)).subscribe(({ detail, vulns, licenses, deps, vex, archived }) => {
       this.detail = detail;
+      this.extraFields = extraFieldList(detail?.extra_fields);
       this.vulns = vulns;
       this.vexStatements = vex;
       this.licenses = licenses;

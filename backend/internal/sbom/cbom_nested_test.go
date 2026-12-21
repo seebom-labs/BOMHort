@@ -16,7 +16,7 @@ func TestCycloneDXNestedComponentsWithCrypto(t *testing.T) {
 		t.Run(map[bool]string{false: "builtin", true: "protobom"}[protobom], func(t *testing.T) {
 			SetUseProtobom(protobom)
 			t.Cleanup(func() { SetUseProtobom(false) })
-			result, err := Parse(strings.NewReader(input), "test.json", "hash")
+			result, err := Parse(strings.NewReader(input), "test.json", "hash", false)
 			if err != nil {
 				t.Fatal(err)
 			}

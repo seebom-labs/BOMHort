@@ -110,6 +110,9 @@ spec:
               subPath: license-policy.json
               readOnly: true
             {{- end }}
+            - name: extra-fields
+              mountPath: {{ .Values.extraFields.mountDir }}
+              readOnly: true
             {{- if .Values.originalStore.fs.enabled }}
             - name: originals
               mountPath: {{ .Values.originalStore.fs.mountPath }}
@@ -139,3 +142,6 @@ spec:
         {{- end }}
         {{- end }}
         {{- with include "bomhort.clickhouseTLS.volume" . }}{{ . | trim | nindent 8 }}{{ end }}
+        - name: extra-fields
+          configMap:
+            name: {{ .Release.Name }}-extra-fields

@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { CryptoAgility, CryptoCoverage, CryptoDocument, CryptoHistoryRow, CryptoInventoryItem, CryptoLibraryItem, CryptoLibrarySummaryItem, CryptoPolicyResponse, CryptoProject, CryptoSummary } from './crypto.models';
 import {
   OwnerFilter,
+  ExtraFieldFilter,
   VulnListFilter,
   DashboardStats,
   PaginatedResponse,
@@ -92,6 +93,8 @@ export class ApiService {
    * SBOM list. `search` is a substring match on document name / source path;
    * `project` (#398) is the exact project identity and scopes the list to
    * one project's versions. They compose. `minQuality` filters by minimum quality score (#537).
+   * `extraField` (options form only) narrows to SBOMs carrying an extra field,
+   * optionally with one exact value.
    * `workloadKind`, `workloadName`, `workloadUID` filter by runtime workload identity (#458).
    */
   getSboms(options?: SbomListOptions): Observable<PaginatedResponse<SBOMListItem>>;
@@ -123,6 +126,10 @@ export class ApiService {
       if (opts.workloadUID) params = params.set('workload_uid', opts.workloadUID);
       if (opts.minQuality && opts.minQuality > 0) params = params.set('min_quality', opts.minQuality.toString());
       if (opts.digest) params = params.set('digest', opts.digest);
+      if (opts.extraField?.extra_field) {
+        params = params.set('extra_field', opts.extraField.extra_field);
+        if (opts.extraField.extra_value) params = params.set('extra_value', opts.extraField.extra_value);
+      }
       return this.http.get<PaginatedResponse<SBOMListItem>>(`${this.baseUrl}/sboms`, { params });
     }
 

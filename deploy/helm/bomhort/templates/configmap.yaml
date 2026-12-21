@@ -105,6 +105,7 @@ data:
   {{- else }}
   PROJECT_GROUPS_FILE: ""
   {{- end }}
+  EXTRA_FIELDS_FILE: {{ printf "%s/extra-fields.json" (trimSuffix "/" .Values.extraFields.mountDir) | quote }}
   LICENSE_POLICY_FILE: {{ .Values.licensePolicy.mountPath | quote }}
   {{- $rp := .Values.remediationPolicy | default dict }}
   {{- if $rp.enabled }}

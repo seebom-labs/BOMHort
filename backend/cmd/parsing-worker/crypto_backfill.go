@@ -80,7 +80,7 @@ func backfillCryptoDocument(ctx context.Context, db cryptoBackfillDB, cfg *confi
 			matches, missing := auditCryptoPackageRefs(assets, packages.PackageSPDXIDs)
 			log.Printf("WARNING: crypto backfill %s: %d asset references also occur in package rows; %d assets lack references. Matches are candidates, not proof; existing rows were not rewritten", candidate.ID, matches, missing)
 			if matches > 0 {
-				parsed, err := sbom.Parse(bytes.NewReader(data), candidate.Source, candidate.Hash)
+				parsed, err := sbom.Parse(bytes.NewReader(data), candidate.Source, candidate.Hash, false)
 				if err != nil {
 					log.Printf("WARNING: crypto backfill %s: package reconciliation unavailable: %s", candidate.ID, sanitize.LogParam(err.Error()))
 				} else if corrected, removed, err := planCryptoPackageRepair(*packages, parsed.Packages, assets); err != nil {

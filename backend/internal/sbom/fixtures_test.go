@@ -178,7 +178,7 @@ func TestParse_CycloneDX16AndSPDX301Fixtures(t *testing.T) {
 			}
 			defer f.Close()
 
-			res, err := Parse(f, tc.file, "fixture-sha256")
+			res, err := Parse(f, tc.file, "fixture-sha256", false)
 			if err != nil {
 				t.Fatalf("Parse(%s): %v", tc.file, err)
 			}

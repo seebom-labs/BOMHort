@@ -342,7 +342,7 @@ func TestProcessSBOMJob_SameOwnerTwiceSkipsAndEarlyDeferSkipsRead(t *testing.T) 
 
 	// Deferred retry while an earlier active SBOM job owns the base hash must not open or parse the document.
 	store.earlierJob = &models.IngestionJob{JobID: uuid.New(), CreatedAt: job.CreatedAt.Add(-time.Second), SHA256Hash: hash}
-	err := processSBOMJobWithStore(context.Background(), cfg, store, nil, nil, nil, nil, nil, nil, open, nil, nil, job)
+	err := processSBOMJobWithStore(context.Background(), cfg, store, nil, nil, nil, nil, nil, nil, open, nil, nil, nil, job)
 	var dErr *deferError
 	if !errors.As(err, &dErr) || openCalls != 0 {
 		t.Fatalf("early deferral got err=%v openCalls=%d, want *deferError with 0 opens", err, openCalls)
@@ -350,12 +350,12 @@ func TestProcessSBOMJob_SameOwnerTwiceSkipsAndEarlyDeferSkipsRead(t *testing.T) 
 
 	// Once the earlier job finishes, first ingest writes once; second ingest for the same owner & content skips cleanly.
 	store.earlierJob = nil
-	if err := processSBOMJobWithStore(context.Background(), cfg, store, nil, nil, nil, nil, nil, nil, open, nil, nil, job); err != nil {
+	if err := processSBOMJobWithStore(context.Background(), cfg, store, nil, nil, nil, nil, nil, nil, open, nil, nil, nil, job); err != nil {
 		t.Fatalf("first ingest: %v", err)
 	}
 	job2 := job
 	job2.JobID = uuid.New()
-	if err := processSBOMJobWithStore(context.Background(), cfg, store, nil, nil, nil, nil, nil, nil, open, nil, nil, job2); err != nil {
+	if err := processSBOMJobWithStore(context.Background(), cfg, store, nil, nil, nil, nil, nil, nil, open, nil, nil, nil, job2); err != nil {
 		t.Fatalf("second same-owner ingest: %v", err)
 	}
 	if store.insertSBOMCalls != 1 || store.insertPkgCalls != 1 || store.cloneVEXCalls != 0 {

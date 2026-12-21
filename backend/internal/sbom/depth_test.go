@@ -28,7 +28,7 @@ func TestParse_SPDXDepthsFromDescribedRoot(t *testing.T) {
 		]
 	}`
 
-	result, err := Parse(strings.NewReader(spdxJSON), "app.spdx.json", "h")
+	result, err := Parse(strings.NewReader(spdxJSON), "app.spdx.json", "h", false)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestParse_CycloneDXDepthsFromMetadataComponent(t *testing.T) {
 		]
 	}`
 
-	result, err := Parse(strings.NewReader(cdxJSON), "app.cdx.json", "h")
+	result, err := Parse(strings.NewReader(cdxJSON), "app.cdx.json", "h", false)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestParse_OrdinaryCycloneDXProvidesDepths(t *testing.T) {
 		"components":[{"type":"library","bom-ref":"provider","name":"provider"},
 			{"type":"library","bom-ref":"provided","name":"provided"}],
 		"dependencies":[{"ref":"root","provides":["provider"]},{"ref":"provider","provides":["provided"]}]}`
-	result, err := Parse(strings.NewReader(raw), "app.cdx.json", "h")
+	result, err := Parse(strings.NewReader(raw), "app.cdx.json", "h", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestParse_NoGraphLeavesDepthsUnknown(t *testing.T) {
 			{"type": "library", "bom-ref": "b", "name": "b", "version": "1", "purl": "pkg:npm/b@1"}
 		]
 	}`
-	result, err := Parse(strings.NewReader(cdxJSON), "flat.cdx.json", "h")
+	result, err := Parse(strings.NewReader(cdxJSON), "flat.cdx.json", "h", false)
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestParse_CryptoGraphDepths(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			raw := `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{` + tt.metadata +
 				`},"components":[` + tt.components + `],"dependencies":[` + tt.dependencies + `]}`
-			result, err := Parse(strings.NewReader(raw), "app.json", "")
+			result, err := Parse(strings.NewReader(raw), "app.json", "", false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +221,7 @@ func TestParse_CryptoDepthThroughNestedServices(t *testing.T) {
 			{"ref":"service","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]},
 			{"ref":"lib","dependsOn":["nested"]},{"ref":"nested-service","dependsOn":["nested"]},
 			{"ref":"undeclared","dependsOn":["unreachable"]}]}`
-	result, err := Parse(strings.NewReader(raw), "app.json", "")
+	result, err := Parse(strings.NewReader(raw), "app.json", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestParse_CryptoDepthThroughNestedServicePath(t *testing.T) {
 			{"type":"library","bom-ref":"lib","name":"lib"}],
 		"dependencies":[{"ref":"root","dependsOn":["parent"]},{"ref":"parent","dependsOn":["child"]},
 			{"ref":"child","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]}]}`
-	result, err := Parse(strings.NewReader(raw), "app.json", "")
+	result, err := Parse(strings.NewReader(raw), "app.json", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

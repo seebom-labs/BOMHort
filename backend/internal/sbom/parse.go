@@ -10,6 +10,7 @@ package sbom
 
 import (
 	"bytes"
+	stdjson "encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"sync"
 
 	json "github.com/goccy/go-json"
+	"github.com/protobom/protobom/pkg/formats"
 
 	"github.com/seebom-labs/bomhort/backend/internal/cbom"
 	"github.com/seebom-labs/bomhort/backend/internal/cyclonedx"
@@ -33,6 +35,8 @@ type ParseResult struct {
 	CryptoAssets    []cbom.Asset
 	CryptoEvidence  cbom.Evidence
 	CryptoInspected bool
+	// CycloneDXMetadata is captured during format detection, before parsing.
+	CycloneDXMetadata json.RawMessage
 }
 
 var (
@@ -59,11 +63,21 @@ func SetUseProtobom(enabled bool) {
 // formatProbe is used to peek at JSON fields for format detection without full parsing.
 type formatProbe struct {
 	BomFormat   string `json:"bomFormat"`
+	SpecVersion string `json:"specVersion"`
 	SPDXVersion string `json:"spdxVersion"`
 	// in-toto envelope detection
-	PredicateType string `json:"predicateType"`
+	PredicateType json.RawMessage `json:"predicateType"`
 	// SPDX 3 JSON-LD detection: "@context" is a string or an array of strings.
 	Context json.RawMessage `json:"@context"`
+}
+
+type probeWithMetadata struct {
+	formatProbe
+	Metadata  json.RawMessage `json:"metadata"`
+	Predicate struct {
+		BomFormat string          `json:"bomFormat"`
+		Metadata  json.RawMessage `json:"metadata"`
+	} `json:"predicate"`
 }
 
 // isSPDX3Context reports whether a JSON-LD @context value references the
@@ -95,12 +109,13 @@ func isSPDX3Context(raw json.RawMessage) bool {
 //   - CycloneDX JSON (bomFormat: "CycloneDX")
 //
 // If USE_PROTOBOM=true, all parsing is delegated to protobom for maximum format coverage.
-func Parse(r io.Reader, sourceFile, sha256Hash string) (*ParseResult, error) {
+// captureMetadata retains CycloneDX metadata for optional extra-field extraction.
+func Parse(r io.Reader, sourceFile, sha256Hash string, captureMetadata bool) (*ParseResult, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read SBOM data: %w", err)
 	}
-	result, err := dispatch(data, sourceFile, sha256Hash)
+	result, err := dispatch(data, sourceFile, sha256Hash, captureMetadata)
 	if err != nil {
 		return nil, err
 	}
@@ -122,13 +137,74 @@ func assignDepths(p *models.SBOMPackages) {
 }
 
 // dispatch routes the raw document to the parser backend for its format.
-func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
-	// Detect format by probing JSON fields.
-	var probe formatProbe
-	_ = json.Unmarshal(data, &probe)
+func dispatch(data []byte, sourceFile, sha256Hash string, captureMetadata bool) (*ParseResult, error) {
+	useProto := UseProtobom()
+	unmarshal := json.Unmarshal
+	if useProto {
+		unmarshal = stdjson.Unmarshal
+	}
 
+	var probe probeWithMetadata
+	var validProbe bool
+	if captureMetadata {
+		validProbe = unmarshal(data, &probe) == nil
+		if !validProbe {
+			// An unrelated, non-object predicate must not make format detection fail.
+			var root struct {
+				formatProbe
+				Metadata json.RawMessage `json:"metadata"`
+			}
+			validProbe = unmarshal(data, &root) == nil
+			probe = probeWithMetadata{formatProbe: root.formatProbe, Metadata: root.Metadata}
+		}
+	} else {
+		validProbe = unmarshal(data, &probe.formatProbe) == nil
+	}
+
+	spdxVersion := probe.SPDXVersion
+	var predicateType string
+	_ = json.Unmarshal(probe.PredicateType, &predicateType)
+	if !useProto && !validProbe {
+		var legacy struct {
+			BomFormat     string          `json:"bomFormat"`
+			SPDXVersion   string          `json:"spdxVersion"`
+			PredicateType string          `json:"predicateType"`
+			Context       json.RawMessage `json:"@context"`
+		}
+		_ = json.Unmarshal(data, &legacy)
+		probe.BomFormat, probe.Context = legacy.BomFormat, legacy.Context
+		spdxVersion, predicateType = legacy.SPDXVersion, legacy.PredicateType
+	}
+
+	protoFormat := formats.EmptyFormat
+	if useProto && validProbe {
+		var err error
+		if protoFormat, err = sniffProtobomFormat(probe.formatProbe); err != nil {
+			return nil, err
+		}
+	}
+
+	result, err := dispatchFormat(data, sourceFile, sha256Hash, useProto, protoFormat, probe.formatProbe, spdxVersion, predicateType)
+	if err != nil {
+		return nil, err
+	}
+	if captureMetadata && validProbe {
+		switch {
+		case probe.BomFormat == "CycloneDX":
+			result.CycloneDXMetadata = probe.Metadata
+		case probe.Predicate.BomFormat == "CycloneDX":
+			result.CycloneDXMetadata = probe.Predicate.Metadata
+		}
+	} else if captureMetadata {
+		result.CycloneDXMetadata = metadataFromDocument(data)
+	}
+	return result, nil
+}
+
+// dispatchFormat picks the parser from the fields probed in dispatch.
+func dispatchFormat(data []byte, sourceFile, sha256Hash string, useProto bool, protoFormat formats.Format, probe formatProbe, spdxVersion, predicateType string) (*ParseResult, error) {
 	if probe.BomFormat == "CycloneDX" {
-		if !UseProtobom() {
+		if !useProto {
 			parsed, err := cyclonedx.Parse(data, sourceFile, sha256Hash)
 			if err != nil {
 				return nil, err
@@ -150,8 +226,8 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 		}
 		var result *ParseResult
 		// Protobom does not preserve CBOM assets or their package boundaries.
-		if UseProtobom() && len(assets) == 0 {
-			result, err = parseWithProtobom(data, sourceFile, sha256Hash)
+		if len(assets) == 0 {
+			result, err = parseWithProtobom(data, sourceFile, sha256Hash, protoFormat)
 		} else {
 			result, err = parseCycloneDX(data, sourceFile, sha256Hash)
 		}
@@ -163,23 +239,65 @@ func dispatch(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) 
 		return result, nil
 	}
 
-	if UseProtobom() {
-		return parseWithProtobom(data, sourceFile, sha256Hash)
+	if useProto {
+		return parseWithProtobom(data, sourceFile, sha256Hash, protoFormat)
 	}
 
 	switch {
 	case isSPDX3Context(probe.Context):
 		// SPDX 3 is JSON-LD without a spdxVersion field; only protobom understands it.
-		return parseWithProtobom(data, sourceFile, sha256Hash)
-	case probe.SPDXVersion != "":
+		return parseWithProtobom(data, sourceFile, sha256Hash, formats.EmptyFormat)
+	case spdxVersion != "":
 		return parseSPDX(data, sourceFile, sha256Hash)
-	case probe.PredicateType != "":
+	case predicateType != "":
 		// Likely an in-toto envelope wrapping SPDX or CycloneDX.
 		return parseSPDX(data, sourceFile, sha256Hash)
 	default:
 		// Fall back to SPDX parser (handles unknown gracefully).
 		return parseSPDX(data, sourceFile, sha256Hash)
 	}
+}
+
+// Preserve the lenient extraction behavior when unrelated format fields are malformed.
+func metadataFromDocument(data []byte) json.RawMessage {
+	var doc struct {
+		BomFormat string          `json:"bomFormat"`
+		Metadata  json.RawMessage `json:"metadata"`
+		Predicate json.RawMessage `json:"predicate"`
+	}
+	if json.Unmarshal(data, &doc) != nil {
+		return nil
+	}
+	if doc.BomFormat == "CycloneDX" {
+		return doc.Metadata
+	}
+	var predicate struct {
+		BomFormat string          `json:"bomFormat"`
+		Metadata  json.RawMessage `json:"metadata"`
+	}
+	if json.Unmarshal(doc.Predicate, &predicate) == nil && predicate.BomFormat == "CycloneDX" {
+		return predicate.Metadata
+	}
+	return nil
+}
+
+// Reuse protobom's own format detection on the fields already read above.
+// Unknown formats fall back to protobom's normal detection on the full input.
+func sniffProtobomFormat(probe formatProbe) (formats.Format, error) {
+	header, err := stdjson.Marshal(struct {
+		BomFormat   string          `json:"bomFormat"`
+		SpecVersion string          `json:"specVersion"`
+		SPDXVersion string          `json:"spdxVersion"`
+		Context     json.RawMessage `json:"@context"`
+	}{probe.BomFormat, probe.SpecVersion, probe.SPDXVersion, probe.Context})
+	if err != nil {
+		return formats.EmptyFormat, fmt.Errorf("encode SBOM format probe: %w", err)
+	}
+	format, err := (&formats.Sniffer{}).SniffReader(bytes.NewReader(header))
+	if err != nil {
+		return formats.EmptyFormat, nil
+	}
+	return format, nil
 }
 
 // parseSPDX delegates to the existing SPDX parser.
@@ -208,8 +326,8 @@ func parseCycloneDX(data []byte, sourceFile, sha256Hash string) (*ParseResult, e
 
 // parseWithProtobom delegates parsing to the protobom library for maximum format coverage.
 // This supports SPDX 2.2/2.3, SPDX 3.0.1, CycloneDX 1.4–1.7, and any future formats protobom adds.
-func parseWithProtobom(data []byte, sourceFile, sha256Hash string) (*ParseResult, error) {
-	result, err := protobomparser.Parse(data, sourceFile, sha256Hash)
+func parseWithProtobom(data []byte, sourceFile, sha256Hash string, format formats.Format) (*ParseResult, error) {
+	result, err := protobomparser.Parse(data, sourceFile, sha256Hash, format)
 	if err != nil {
 		return nil, err
 	}

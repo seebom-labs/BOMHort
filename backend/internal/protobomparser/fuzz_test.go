@@ -3,6 +3,8 @@ package protobomparser
 import (
 	_ "embed"
 	"testing"
+
+	"github.com/protobom/protobom/pkg/formats"
 )
 
 //go:embed testdata/demo-app.spdx3.json
@@ -41,6 +43,6 @@ func FuzzParse(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		// Must never panic — returning an error is acceptable
-		_, _ = Parse(data, "fuzz.spdx3.json", "fakehash")
+		_, _ = Parse(data, "fuzz.spdx3.json", "fakehash", formats.EmptyFormat)
 	})
 }

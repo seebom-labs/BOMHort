@@ -91,7 +91,7 @@ func TestCryptoGraphVulnerabilityDepth(t *testing.T) {
 				{"type":"library","bom-ref":"lib","name":"lib","purl":"pkg:generic/lib@1"},
 				{"type":"library","bom-ref":"nested","name":"nested","purl":"pkg:generic/nested@1"}],
 			"dependencies":[{"ref":"root","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]},{"ref":"lib","dependsOn":["nested"]}]}`
-	parsed, err := sbom.Parse(strings.NewReader(raw), "app.json", "")
+	parsed, err := sbom.Parse(strings.NewReader(raw), "app.json", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestCryptoServiceAndAmbiguousVulnerabilityScopes(t *testing.T) {
 			{"type":"library","bom-ref":"lib","name":"lib","purl":"pkg:generic/lib@1"}],
 		"dependencies":[{"ref":"root","dependsOn":["service","ambiguous"]},
 			{"ref":"service","dependsOn":["crypto"]},{"ref":"crypto","dependsOn":["lib"]}]}`
-	parsed, err := sbom.Parse(strings.NewReader(raw), "app.json", "")
+	parsed, err := sbom.Parse(strings.NewReader(raw), "app.json", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
