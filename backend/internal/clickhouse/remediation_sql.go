@@ -8,27 +8,37 @@ import (
 )
 
 // remediationStatusSQL builds a ClickHouse expression that computes the
-// query-time sla_status for a finding row matching remediation.Evaluate.
+// query-time sla_status for a finding row matching remediation.EvaluateWithAdvisory.
 // Every policy threshold is passed as a bound parameter.
-func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionCol string) (string, []any) {
+func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionCol, advCol string) (string, []any) {
 	dueExpr := fmt.Sprintf(
-		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
-		discCol, sevCol, sevCol, sevCol, vexCol,
+		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation' OR (trimBoth(lower(%s)) = '' AND lower(%s) = 'under_investigation'), ?, 0))",
+		discCol, sevCol, sevCol, sevCol, vexCol, vexCol, advCol,
 	)
 	baseExpr := fmt.Sprintf(
-		"multiIf(lower(%s) = 'not_affected', 'not_affected', lower(%s) = 'fixed', 'fixed', lower(%s) = 'under_investigation', 'in_progress', lower(%s) = 'affected' AND trimBoth(%s) != '', 'in_progress', 'open')",
-		vexCol, vexCol, vexCol, vexCol, actionCol,
+		"multiIf(lower(%s) = 'not_affected', 'not_affected', lower(%s) = 'fixed', 'fixed', lower(%s) = 'under_investigation', 'in_progress', lower(%s) = 'affected' AND trimBoth(%s) != '', 'in_progress', lower(%s) = 'affected', 'open', lower(%s) = 'not_affected', 'not_affected', lower(%s) = 'fixed', 'fixed', lower(%s) = 'under_investigation', 'under_investigation', lower(%s) = 'pending_upstream_fix', 'pending_upstream_fix', lower(%s) = 'fix_not_planned', 'fix_not_planned', 'open')",
+		vexCol, vexCol, vexCol, vexCol, actionCol, vexCol, advCol, advCol, advCol, advCol, advCol,
+	)
+	pausesExpr := fmt.Sprintf(
+		"if(trimBoth(lower(%s)) != '', has(?, lower(%s)), (lower(%s) IN ('not_affected', 'fixed') AND has(?, lower(%s))) OR has(?, lower(%s)))",
+		vexCol, vexCol, advCol, advCol, advCol,
 	)
 	expr := fmt.Sprintf(
-		"if(has(?, lower(%s)) OR toUnixTimestamp(%s) = 0, %s, if((%s IN ('open', 'in_progress')) AND %s < now('UTC'), 'overdue', %s))",
-		vexCol, discCol, baseExpr, baseExpr, dueExpr, baseExpr,
+		"if(%s OR toUnixTimestamp(%s) = 0, %s, if((%s IN ('open', 'in_progress', 'under_investigation', 'pending_upstream_fix')) AND %s < now('UTC'), 'overdue', %s))",
+		pausesExpr, discCol, baseExpr, baseExpr, dueExpr, baseExpr,
 	)
 	paused := p.PausedByVEXStatus
 	if paused == nil {
 		paused = []string{}
 	}
+	pausedAdv := p.PausedByAdvisoryStatus
+	if pausedAdv == nil {
+		pausedAdv = []string{}
+	}
 	args := []any{
 		paused,
+		paused,
+		pausedAdv,
 		p.SLADays.Critical,
 		p.SLADays.High,
 		p.SLADays.Medium,
@@ -40,10 +50,10 @@ func remediationStatusSQL(p remediation.Policy, discCol, sevCol, vexCol, actionC
 
 // remediationDueSQL builds a ClickHouse expression for the finding's SLA due
 // timestamp using the active remediation policy.
-func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol string) (string, []any) {
+func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol, advCol string) (string, []any) {
 	expr := fmt.Sprintf(
-		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation', ?, 0))",
-		discCol, sevCol, sevCol, sevCol, vexCol,
+		"addDays(toDateTime(%s), multiIf(upper(%s) = 'CRITICAL', ?, upper(%s) = 'HIGH', ?, upper(%s) = 'MEDIUM', ?, ?) + if(lower(%s) = 'under_investigation' OR (trimBoth(lower(%s)) = '' AND lower(%s) = 'under_investigation'), ?, 0))",
+		discCol, sevCol, sevCol, sevCol, vexCol, vexCol, advCol,
 	)
 	args := []any{
 		p.SLADays.Critical,
@@ -62,19 +72,23 @@ func remediationDueSQL(p remediation.Policy, discCol, sevCol, vexCol string) (st
 // the clock.
 func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL string, ownerArgs []any) (overdue, due7d uint64, err error) {
 	p := remediation.GetPolicy()
-	statusExpr, statusArgs := remediationStatusSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')", "ifNull(vx.vex_action_statement, '')")
-	dueExpr, dueArgs := remediationDueSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')")
+	statusExpr, statusArgs := remediationStatusSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')", "ifNull(vx.vex_action_statement, '')", "v.advisory_status")
+	dueExpr, dueArgs := remediationDueSQL(p, "v.discovered_at", "v.severity", "ifNull(vx.vex_status, '')", "v.advisory_status")
 	paused := p.PausedByVEXStatus
 	if paused == nil {
 		paused = []string{}
+	}
+	pausedAdv := p.PausedByAdvisoryStatus
+	if pausedAdv == nil {
+		pausedAdv = []string{}
 	}
 
 	query := `
 		SELECT
 			countIf(` + statusExpr + ` = 'overdue') AS overdue_cnt,
-			countIf(` + statusExpr + ` IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` < addDays(now('UTC'), 8)) AS due7_cnt
+			countIf(` + statusExpr + ` IN ('open', 'in_progress', 'under_investigation', 'pending_upstream_fix') AND NOT if(trimBoth(lower(ifNull(vx.vex_status, ''))) != '', has(?, lower(ifNull(vx.vex_status, ''))), (lower(v.advisory_status) IN ('not_affected', 'fixed') AND has(?, lower(v.advisory_status))) OR has(?, lower(v.advisory_status))) AND toUnixTimestamp(v.discovered_at) > 0 AND ` + dueExpr + ` >= now('UTC') AND ` + dueExpr + ` < addDays(now('UTC'), 8)) AS due7_cnt
 		FROM (
-			SELECT sbom_id, vuln_id, purl, severity, discovered_at
+			SELECT sbom_id, vuln_id, purl, severity, advisory_status, discovered_at
 			FROM vulnerabilities FINAL` + ownerWhereSQL + `
 		) AS v
 		LEFT JOIN (
@@ -99,10 +113,10 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 			AND vx.sbom_id = toString(v.sbom_id)
 	`
 
-	args := make([]any, 0, 2*len(statusArgs)+1+2*len(dueArgs)+2*len(ownerArgs))
+	args := make([]any, 0, 2*len(statusArgs)+3+2*len(dueArgs)+2*len(ownerArgs))
 	args = append(args, statusArgs...)
 	args = append(args, statusArgs...)
-	args = append(args, paused)
+	args = append(args, paused, paused, pausedAdv)
 	args = append(args, dueArgs...)
 	args = append(args, dueArgs...)
 	args = append(args, ownerArgs...)
@@ -118,11 +132,15 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 // over distinct (vuln_id, purl) pairs of one project (matching QueryProjectDetail).
 func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string) (overdue, due7d uint64, err error) {
 	p := remediation.GetPolicy()
-	statusExpr, statusArgs := remediationStatusSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')", "ifNull(vx.vex_action_statement, '')")
-	dueExpr, dueArgs := remediationDueSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')")
+	statusExpr, statusArgs := remediationStatusSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')", "ifNull(vx.vex_action_statement, '')", "f.advisory_status")
+	dueExpr, dueArgs := remediationDueSQL(p, "f.discovered_at", "f.severity", "ifNull(vx.vex_status, '')", "f.advisory_status")
 	paused := p.PausedByVEXStatus
 	if paused == nil {
 		paused = []string{}
+	}
+	pausedAdv := p.PausedByAdvisoryStatus
+	if pausedAdv == nil {
+		pausedAdv = []string{}
 	}
 
 	query := fmt.Sprintf(`
@@ -131,14 +149,15 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 		)
 		SELECT
 			countIf(%s = 'overdue') AS overdue_cnt,
-			countIf(%s IN ('open', 'in_progress') AND NOT has(?, lower(ifNull(vx.vex_status, ''))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s < addDays(now('UTC'), 8)) AS due7_cnt
+			countIf(%s IN ('open', 'in_progress', 'under_investigation', 'pending_upstream_fix') AND NOT if(trimBoth(lower(ifNull(vx.vex_status, ''))) != '', has(?, lower(ifNull(vx.vex_status, ''))), (lower(f.advisory_status) IN ('not_affected', 'fixed') AND has(?, lower(f.advisory_status))) OR has(?, lower(f.advisory_status))) AND toUnixTimestamp(f.discovered_at) > 0 AND %s >= now('UTC') AND %s < addDays(now('UTC'), 8)) AS due7_cnt
 		FROM (
 			SELECT
 				v.vuln_id AS vuln_id,
 				v.purl AS purl,
 				argMax(v.severity, multiIf(v.severity = 'CRITICAL', 4, v.severity = 'HIGH', 3, v.severity = 'MEDIUM', 2, v.severity = 'LOW', 1, 0)) AS severity,
+				argMax(v.advisory_status, v.discovered_at) AS advisory_status,
 				min(v.discovered_at) AS discovered_at
-			FROM (SELECT sbom_id, vuln_id, purl, severity, discovered_at FROM vulnerabilities FINAL) AS v
+			FROM (SELECT sbom_id, vuln_id, purl, severity, advisory_status, discovered_at FROM vulnerabilities FINAL) AS v
 			INNER JOIN scope AS sc ON sc.sbom_id = v.sbom_id
 			GROUP BY v.vuln_id, v.purl
 		) AS f
@@ -161,11 +180,11 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
 	`, projectSBOMs, statusExpr, statusExpr, dueExpr, dueExpr)
 
-	args := make([]any, 0, 2+2*len(statusArgs)+2*len(dueArgs))
+	args := make([]any, 0, 4+2*len(statusArgs)+2*len(dueArgs))
 	args = append(args, name)
 	args = append(args, statusArgs...)
 	args = append(args, statusArgs...)
-	args = append(args, paused)
+	args = append(args, paused, paused, pausedAdv)
 	args = append(args, dueArgs...)
 	args = append(args, dueArgs...)
 

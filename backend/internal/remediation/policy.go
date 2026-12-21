@@ -29,6 +29,7 @@ type Policy struct {
 	KEVOverridesSLA             bool     `json:"kev_overrides_sla"`
 	ClockStartsAt               string   `json:"clock_starts_at"`
 	PausedByVEXStatus           []string `json:"paused_by_vex_status"`
+	PausedByAdvisoryStatus      []string `json:"paused_by_advisory_status,omitempty"`
 	UnderInvestigationGraceDays int      `json:"under_investigation_grace_days"`
 }
 
@@ -60,6 +61,7 @@ func GetPolicy() Policy {
 	p := activePolicy
 	policyMu.RUnlock()
 	p.PausedByVEXStatus = slices.Clone(p.PausedByVEXStatus)
+	p.PausedByAdvisoryStatus = slices.Clone(p.PausedByAdvisoryStatus)
 	return p
 }
 
@@ -119,6 +121,14 @@ func normalizePolicy(p Policy) Policy {
 		}
 	}
 	p.PausedByVEXStatus = out
+	advOut := make([]string, 0, len(p.PausedByAdvisoryStatus))
+	for _, s := range p.PausedByAdvisoryStatus {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s != "" && !slices.Contains(advOut, s) {
+			advOut = append(advOut, s)
+		}
+	}
+	p.PausedByAdvisoryStatus = advOut
 	return p
 }
 
@@ -153,6 +163,13 @@ func (p Policy) Validate() error {
 			return fmt.Errorf("invalid VEX status %q in paused_by_vex_status", s)
 		}
 	}
+	for _, s := range p.PausedByAdvisoryStatus {
+		switch s {
+		case "not_affected", "fixed", "under_investigation", "pending_upstream_fix", "fix_not_planned", "affected":
+		default:
+			return fmt.Errorf("invalid advisory status %q in paused_by_advisory_status", s)
+		}
+	}
 	return nil
 }
 
@@ -180,4 +197,21 @@ func (p Policy) PausesClock(vexStatus string) bool {
 		return false
 	}
 	return slices.Contains(p.PausedByVEXStatus, s)
+}
+
+// PausesClockFor reports whether the effective VEX status or fallback advisory
+// status stops the SLA clock.
+func (p Policy) PausesClockFor(vexStatus, advisoryStatus string) bool {
+	vex := strings.ToLower(strings.TrimSpace(vexStatus))
+	if vex != "" {
+		return p.PausesClock(vex)
+	}
+	adv := strings.ToLower(strings.TrimSpace(advisoryStatus))
+	if adv == "" {
+		return false
+	}
+	if adv == "not_affected" || adv == "fixed" {
+		return p.PausesClock(adv)
+	}
+	return slices.Contains(p.PausedByAdvisoryStatus, adv)
 }
