@@ -119,22 +119,22 @@ func Resolve(signals []Signals, rules *Rules) map[string]Assignment {
 				tops = append(tops, m)
 			}
 		}
+		var parent string
 		switch {
 		case len(tops) == 1:
-			head := tops[0].project
-			for _, m := range members {
-				if m.project != head {
-					out[m.project] = Assignment{Parent: head, Source: m.src, Owner: m.owner}
-				}
-			}
+			parent = tops[0].project
 		case len(tops) == 0 && len(members) >= 2:
-			label := familyLabel(members[0].owner, members)
-			for _, m := range members {
-				out[m.project] = Assignment{Parent: label, Source: m.src, Owner: m.owner}
-			}
+			parent = familyLabel(members[0].owner, members)
 		default:
 			// No family, or several top-level projects share the owner:
 			// ambiguous, group nothing.
+		}
+		if parent != "" {
+			for _, m := range members {
+				if m.project != parent {
+					out[m.project] = Assignment{Parent: parent, Source: m.src, Owner: m.owner}
+				}
+			}
 		}
 	}
 
