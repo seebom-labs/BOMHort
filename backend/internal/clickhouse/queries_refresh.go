@@ -64,10 +64,15 @@ func (c *Client) QueryDistinctPURLs(ctx context.Context) ([]string, error) {
 	return purls, nil
 }
 
-// QueryExistingVulnKeys returns a set of existing (vuln_id, purl) pairs for deduplication.
+// ExistingVulnKey returns the deduplication key for a vulnerability finding scoped to an SBOM.
+func ExistingVulnKey(sbomID uuid.UUID, vulnID, purl string) string {
+	return sbomID.String() + "\x00" + vulnID + "\x00" + purl
+}
+
+// QueryExistingVulnKeys returns a set of existing (sbom_id, vuln_id, purl) keys for deduplication.
 func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := c.Conn.Query(ctx, `
-		SELECT DISTINCT vuln_id, purl
+		SELECT DISTINCT sbom_id, vuln_id, purl
 		FROM vulnerabilities FINAL
 	`)
 	if err != nil {
@@ -77,11 +82,12 @@ func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}
 
 	keys := make(map[string]struct{})
 	for rows.Next() {
+		var sbomID uuid.UUID
 		var vulnID, purl string
-		if err := rows.Scan(&vulnID, &purl); err != nil {
+		if err := rows.Scan(&sbomID, &vulnID, &purl); err != nil {
 			return nil, fmt.Errorf("failed to scan vuln key: %w", err)
 		}
-		keys[vulnID+"\x00"+purl] = struct{}{}
+		keys[ExistingVulnKey(sbomID, vulnID, purl)] = struct{}{}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows error: %w", err)
