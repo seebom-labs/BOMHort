@@ -5,12 +5,16 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { ApiService } from '../../core/api.service';
+import { CLUSTER_STORAGE_KEY, ClusterService } from '../../core/cluster.service';
 import { ClusterListItem, DashboardStats } from '../../core/api.models';
 import { CryptoSummary } from '../../core/crypto.models';
 import { DashboardComponent } from './dashboard.component';
 
 describe('DashboardComponent', () => {
   beforeEach(async () => {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
     await TestBed.configureTestingModule({
       imports: [DashboardComponent],
       providers: [
@@ -19,6 +23,12 @@ describe('DashboardComponent', () => {
         provideRouter([]),
       ],
     }).compileComponents();
+  });
+
+  afterEach(() => {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.removeItem === 'function') {
+      localStorage.removeItem(CLUSTER_STORAGE_KEY);
+    }
   });
 
   it('should create', () => {
@@ -189,5 +199,21 @@ describe('DashboardComponent', () => {
     expect(loadedCard.querySelector('.kpi-value')?.textContent?.trim()).toBe('0');
     expect(loadedCard.textContent).not.toContain('Catalogue not loaded');
     loaded.destroy();
+  });
+
+  it('inherits persisted cluster from ClusterService and reloads when navbar changes it', () => {
+    const api = TestBed.inject(ApiService);
+    const stats = vi.spyOn(api, 'getDashboardStats').mockReturnValue(of({ license_breakdown: {} } as unknown as DashboardStats));
+    const clusterService = TestBed.inject(ClusterService);
+    clusterService.selectCluster('prod-eu');
+
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.cluster).toBe('prod-eu');
+    expect(stats).toHaveBeenLastCalledWith({ cluster: 'prod-eu' });
+
+    clusterService.selectCluster('prod-us');
+    expect(fixture.componentInstance.cluster).toBe('prod-us');
+    expect(stats).toHaveBeenLastCalledWith({ cluster: 'prod-us' });
   });
 });

@@ -417,32 +417,55 @@ export class BomhortApiClient {
 
   getProjects(page?: number, pageSize?: number, search?: string, tag?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectListItem>>;
   getProjects(page?: number, pageSize?: number, search?: string, tag?: string, origin?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectListItem>>;
+  getProjects(page?: number, pageSize?: number, search?: string, tag?: string, origin?: string, cluster?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectListItem>>;
   getProjects(
     page = 1,
     pageSize = 50,
     search = '',
     tag = '',
     originOrSignal?: string | AbortSignal,
+    clusterOrSignal?: string | AbortSignal,
     maybeSignal?: AbortSignal,
   ): Promise<PaginatedResponse<ProjectListItem>> {
-    const origin = typeof originOrSignal === 'string' ? originOrSignal : '';
-    const signal = isSignal(originOrSignal) ? originOrSignal : maybeSignal;
-    return this.get(`/projects${query({ page, page_size: pageSize, search, tag, origin })}`, signal);
+    return this.fetchProjectsPage(false, page, pageSize, search, tag, originOrSignal, clusterOrSignal, maybeSignal);
   }
 
   getProjectGroups(page?: number, pageSize?: number, search?: string, tag?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectGroupItem>>;
   getProjectGroups(page?: number, pageSize?: number, search?: string, tag?: string, origin?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectGroupItem>>;
+  getProjectGroups(page?: number, pageSize?: number, search?: string, tag?: string, origin?: string, cluster?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectGroupItem>>;
   getProjectGroups(
     page = 1,
     pageSize = 50,
     search = '',
     tag = '',
     originOrSignal?: string | AbortSignal,
+    clusterOrSignal?: string | AbortSignal,
     maybeSignal?: AbortSignal,
   ): Promise<PaginatedResponse<ProjectGroupItem>> {
+    return this.fetchProjectsPage(true, page, pageSize, search, tag, originOrSignal, clusterOrSignal, maybeSignal);
+  }
+
+  private fetchProjectsPage<T>(
+    grouped: boolean,
+    page: number,
+    pageSize: number,
+    search: string,
+    tag: string,
+    originOrSignal?: string | AbortSignal,
+    clusterOrSignal?: string | AbortSignal,
+    maybeSignal?: AbortSignal,
+  ): Promise<PaginatedResponse<T>> {
     const origin = typeof originOrSignal === 'string' ? originOrSignal : '';
-    const signal = isSignal(originOrSignal) ? originOrSignal : maybeSignal;
-    return this.get(`/projects${query({ group_by: 'parent', page, page_size: pageSize, search, tag, origin })}`, signal);
+    const cluster = typeof clusterOrSignal === 'string' ? clusterOrSignal : '';
+    const signal = isSignal(originOrSignal)
+      ? originOrSignal
+      : isSignal(clusterOrSignal)
+        ? clusterOrSignal
+        : maybeSignal;
+    return this.get(
+      `/projects${query({ group_by: grouped ? 'parent' : undefined, page, page_size: pageSize, search, tag, origin, cluster })}`,
+      signal,
+    );
   }
 
   getTags(signal?: AbortSignal): Promise<TagListItem[]> {

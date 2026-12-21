@@ -109,14 +109,14 @@ func groupName(project string, assignments map[string]projectgroup.Assignment, h
 
 // QueryProjectGroups lists projects grouped by their resolved parent, paged
 // by group. search matches the group name or any member name; tag restricts
-// the members to projects carrying it, like QueryProjects; origin restricts
-// members to projects carrying SBOMs produced with that origin class (#455).
-func (c *Client) QueryProjectGroups(ctx context.Context, assignments map[string]projectgroup.Assignment, page, pageSize uint64, search, tag, origin string) (*dto.PaginatedResponse[dto.ProjectGroupItem], error) {
+// the members to projects carrying it, like QueryProjects; origin and cluster
+// restrict members to projects carrying matching SBOMs (#455, #267).
+func (c *Client) QueryProjectGroups(ctx context.Context, assignments map[string]projectgroup.Assignment, page, pageSize uint64, search, tag, origin, cluster string) (*dto.PaginatedResponse[dto.ProjectGroupItem], error) {
 	if page == 0 {
 		page = 1
 	}
 
-	projects, err := c.queryAllProjectRows(ctx, tag, origin)
+	projects, err := c.queryAllProjectRows(ctx, tag, origin, cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func (c *Client) QueryProjectGroups(ctx context.Context, assignments map[string]
 	if len(items) > 0 {
 		// Member counts (each member de-duplicated over its own versions),
 		// then group counts (de-duplicated over all members' versions).
-		c.enrichProjectStats(ctx, pageMembers, origin)
+		c.enrichProjectStats(ctx, pageMembers, origin, cluster)
 		memberStats := make(map[string]dto.ProjectListItem, len(pageMembers))
 		for _, m := range pageMembers {
 			memberStats[m.ProjectName] = m
@@ -184,7 +184,7 @@ func (c *Client) QueryProjectGroups(ctx context.Context, assignments map[string]
 				items[i].Members[j].VulnCount = memberStats[items[i].Members[j].ProjectName].VulnCount
 			}
 		}
-		c.enrichGroupStats(ctx, items, origin)
+		c.enrichGroupStats(ctx, items, origin, cluster)
 	}
 
 	return &dto.PaginatedResponse[dto.ProjectGroupItem]{
@@ -253,23 +253,10 @@ func buildGroup(name string, isProject bool, members []dto.ProjectListItem, assi
 }
 
 // queryAllProjectRows returns every project (optionally restricted to those
-// carrying tag or origin) with its SBOM count, newest ingest and newest SBOM id. The
-// same aggregation as QueryProjects, without paging.
-func (c *Client) queryAllProjectRows(ctx context.Context, tag, origin string) ([]dto.ProjectListItem, error) {
-	var rowConds []string
-	var args []interface{}
-	if tag != "" {
-		rowConds = append(rowConds, "has(s.tags, ?)")
-		args = append(args, tag)
-	}
-	if origin != "" {
-		rowConds = append(rowConds, "s.origin = ?")
-		args = append(args, origin)
-	}
-	rowWhere := ""
-	if len(rowConds) > 0 {
-		rowWhere = "WHERE " + strings.Join(rowConds, " AND ")
-	}
+// carrying tag, origin, or cluster) with its SBOM count, newest ingest and
+// newest SBOM id. The same aggregation as QueryProjects, without paging.
+func (c *Client) queryAllProjectRows(ctx context.Context, tag, origin, cluster string) ([]dto.ProjectListItem, error) {
+	rowWhere, args := projectRowFilters(tag, origin, cluster)
 	rows, err := c.Conn.Query(ctx, fmt.Sprintf(`
 		SELECT
 			project_name,
@@ -315,7 +302,7 @@ func (c *Client) queryAllProjectRows(ctx context.Context, tag, origin string) ([
 // transform() maps each member project to its group inside the query, so one
 // pass per table covers the whole page. Errors are logged and leave the
 // counts at zero, like enrichProjectStats.
-func (c *Client) enrichGroupStats(ctx context.Context, items []dto.ProjectGroupItem, origin string) {
+func (c *Client) enrichGroupStats(ctx context.Context, items []dto.ProjectGroupItem, origin, cluster string) {
 	var memberNames, groupOf []string
 	for _, g := range items {
 		for _, m := range g.Members {
@@ -327,12 +314,7 @@ func (c *Client) enrichGroupStats(ctx context.Context, items []dto.ProjectGroupI
 		return
 	}
 
-	filter := "s.project_name IN (?)"
-	filterArgs := []any{memberNames}
-	if origin != "" {
-		filter += " AND s.origin = ?"
-		filterArgs = append(filterArgs, origin)
-	}
+	filter, filterArgs := appendOriginClusterFilter(memberNames, origin, cluster)
 
 	pkgQuery := fmt.Sprintf(`
 		SELECT transform(toString(s.project_name), ?, ?, '') AS grp, uniqExact(pk.pkg_key) AS package_count

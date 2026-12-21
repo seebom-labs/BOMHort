@@ -3,9 +3,10 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
-import { Subject } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
+import { ClusterService } from '../../core/cluster.service';
 import { SBOMListItem, ProjectGroupItem } from '../../core/api.models';
 import { ParentGroupListComponent } from './parent-group-list.component';
 import { CryptoStatusComponent } from './crypto-status.component';
@@ -70,6 +71,11 @@ export type SbomViewMode = 'flat' | 'grouped';
         Workload
         <strong>{{ workloadKindScope ? workloadKindScope + '/' : '' }}{{ workloadNameScope || workloadUIDScope }}</strong>
         <a routerLink="/sboms" class="scope-clear" title="Show all SBOMs">✕ clear</a>
+      </div>
+
+      <div class="scope-banner" *ngIf="clusterScope">
+        Cluster <strong>{{ clusterScope }}</strong>
+        <button type="button" class="scope-clear scope-clear-btn" (click)="clearCluster()" title="Show all clusters">✕ clear</button>
       </div>
 
       <div class="search-bar">
@@ -183,10 +189,13 @@ export type SbomViewMode = 'flat' | 'grouped';
       </div>
 
       <div *ngIf="!loading && total === 0 && searchTerm" class="empty-search">
-        No {{ viewMode === 'grouped' ? 'projects' : 'documents' }} matching "{{ searchTerm }}"<span *ngIf="projectScope"> in {{ projectScope }}</span>
+        No {{ viewMode === 'grouped' ? 'projects' : 'documents' }} matching "{{ searchTerm }}"<span *ngIf="projectScope"> in {{ projectScope }}</span><span *ngIf="clusterScope"> in cluster {{ clusterScope }}</span>
       </div>
       <div *ngIf="!loading && total === 0 && !searchTerm && projectScope" class="empty-search">
-        No documents resolve to project "{{ projectScope }}"
+        No documents resolve to project "{{ projectScope }}"<span *ngIf="clusterScope"> in cluster {{ clusterScope }}</span>
+      </div>
+      <div *ngIf="!loading && total === 0 && !searchTerm && !projectScope && clusterScope" class="empty-search">
+        No {{ viewMode === 'grouped' ? 'projects' : 'documents' }} in cluster "{{ clusterScope }}"
       </div>
     </div>
   `,
@@ -214,6 +223,7 @@ export type SbomViewMode = 'flat' | 'grouped';
     }
     .scope-link { font-weight: 700; color: var(--accent-hover); text-decoration: none; }
     .scope-clear { margin-left: auto; color: var(--text-muted); text-decoration: none; font-size: 0.72rem; }
+    .scope-clear-btn { background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
     .scope-clear:hover { color: var(--text); }
     .scope-link:hover, .all-versions-link:hover { text-decoration: underline; }
 
@@ -301,17 +311,21 @@ export class SbomListComponent implements OnInit, OnDestroy {
   workloadKindScope = '';
   workloadNameScope = '';
   workloadUIDScope = '';
+  /** Cluster scope from ?cluster= or persisted navbar selection (#267); '' = all clusters. */
+  clusterScope = '';
   /** #58. Linkable via ?view=grouped so a grouped list can be shared. */
   viewMode: SbomViewMode = 'flat';
 
   private page = 1;
   private loadedOnce = false;
   private readonly pageSize = 100;
+  private listRequest: Subscription | null = null;
   private readonly searchSubject = new Subject<string>();
   private readonly destroy$ = new Subject<void>();
 
   constructor(
     private readonly api: ApiService,
+    private readonly clusterService: ClusterService,
     private readonly cdr: ChangeDetectorRef,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
@@ -327,10 +341,10 @@ export class SbomListComponent implements OnInit, OnDestroy {
       this.load(term);
     });
 
-    // The URL carries all three filters. Subscribed rather than snapshotted so
-    // a navigation from one project scope to another (or to none), or a view
-    // switch, reloads. Rows are only discarded on an actual filter change —
-    // the first emit must not blank out rows a caller has already placed.
+    // The URL carries the active filters. Subscribed rather than snapshotted so
+    // a navigation from one project/cluster scope to another, or a view switch,
+    // reloads. Rows are only discarded on an actual filter change — the first
+    // emit must not blank out rows a caller has already placed.
     this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe((params) => {
       const project = params.get('project') || '';
       const search = params.get('search') || '';
@@ -339,6 +353,7 @@ export class SbomListComponent implements OnInit, OnDestroy {
       const workloadKind = params.get('workload_kind') || '';
       const workloadName = params.get('workload_name') || '';
       const workloadUID = params.get('workload_uid') || '';
+      const cluster = this.clusterService.resolveCluster(params.get('cluster'));
       const hasWorkloadScope = !!(workloadKind || workloadName || workloadUID);
       // A project or workload scope is a list of that identity's versions/documents; grouping it
       // would return unrelated projects. Disable grouped mode while a workload filter is active.
@@ -350,7 +365,8 @@ export class SbomListComponent implements OnInit, OnDestroy {
         minQuality !== this.minQuality ||
         workloadKind !== this.workloadKindScope ||
         workloadName !== this.workloadNameScope ||
-        workloadUID !== this.workloadUIDScope;
+        workloadUID !== this.workloadUIDScope ||
+        cluster !== this.clusterScope;
       if (this.loadedOnce && !changed) {
         return;
       }
@@ -364,12 +380,23 @@ export class SbomListComponent implements OnInit, OnDestroy {
       this.workloadKindScope = workloadKind;
       this.workloadNameScope = workloadName;
       this.workloadUIDScope = workloadUID;
+      this.clusterScope = cluster;
       this.loadedOnce = true;
       this.load(search);
+    });
+
+    this.clusterService.changes$.pipe(takeUntil(this.destroy$)).subscribe((cluster) => {
+      if (cluster === this.clusterScope) {
+        return;
+      }
+      this.clusterScope = cluster;
+      this.resetRows();
+      this.load(this.searchTerm);
     });
   }
 
   ngOnDestroy(): void {
+    this.listRequest?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -419,6 +446,16 @@ export class SbomListComponent implements OnInit, OnDestroy {
     this.searchSubject.next('');
   }
 
+  clearCluster(): void {
+    this.clusterService.selectCluster('');
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { cluster: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
   loadMore(): void {
     this.page++;
     this.load(this.searchTerm, true);
@@ -440,33 +477,49 @@ export class SbomListComponent implements OnInit, OnDestroy {
   }
 
   private load(search: string, append = false): void {
+    if (!append) {
+      this.listRequest?.unsubscribe();
+    }
     this.loading = true;
     this.cdr.markForCheck();
 
     if (this.viewMode === 'grouped') {
-      this.api.getProjectGroups(this.page, this.pageSize, search).subscribe((response) => {
-        this.groups = append ? [...this.groups, ...response.data] : response.data;
-        this.total = response.total;
-        this.loading = false;
-        this.cdr.markForCheck();
+      this.listRequest = this.api.getProjectGroups(this.page, this.pageSize, search, '', '', this.clusterScope).subscribe({
+        next: (response) => {
+          this.groups = append ? [...this.groups, ...response.data] : response.data;
+          this.total = response.total;
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
       });
       return;
     }
 
-    this.api.getSboms(
-      this.page,
-      this.pageSize,
+    this.listRequest = this.api.getSboms({
+      page: this.page,
+      pageSize: this.pageSize,
       search,
-      this.projectScope,
-      this.workloadKindScope,
-      this.workloadNameScope,
-      this.workloadUIDScope,
-      this.minQuality,
-    ).subscribe((response) => {
-      this.sboms = append ? [...this.sboms, ...response.data] : response.data;
-      this.total = response.total;
-      this.loading = false;
-      this.cdr.markForCheck();
+      project: this.projectScope,
+      cluster: this.clusterScope,
+      workloadKind: this.workloadKindScope,
+      workloadName: this.workloadNameScope,
+      workloadUID: this.workloadUIDScope,
+      minQuality: this.minQuality,
+    }).subscribe({
+      next: (response) => {
+        this.sboms = append ? [...this.sboms, ...response.data] : response.data;
+        this.total = response.total;
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
+      error: () => {
+        this.loading = false;
+        this.cdr.markForCheck();
+      },
     });
   }
 

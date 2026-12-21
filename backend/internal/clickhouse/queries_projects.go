@@ -116,32 +116,22 @@ const versionWithoutDigest = "replaceRegexpOne(%[1]s.document_version, '@?[a-z0-
 // per-project counts describe the filtered set rather than the whole estate.
 // origin, when non-empty, restricts to SBOMs produced with that origin class.
 //
+// cluster, when non-empty, restricts to SBOMs from that cluster.
+//
 // A tag narrows *which* projects are listed; it never merges them. Projects
 // stay the unit of the listing, which is the whole point of tags being a
 // separate dimension: asking for "sandbox-applications" returns k2s as its own
 // project, and k2s still shows all three of its SBOMs.
-func (c *Client) QueryProjects(ctx context.Context, page, pageSize uint64, search, tag, origin string) (*dto.PaginatedResponse[dto.ProjectListItem], error) {
+func (c *Client) QueryProjects(ctx context.Context, page, pageSize uint64, search, tag, origin, cluster string) (*dto.PaginatedResponse[dto.ProjectListItem], error) {
 	if page == 0 {
 		page = 1
 	}
 	offset := (page - 1) * pageSize
 
-	// The tag/origin filters are row-level WHEREs (pre-grouping), while search
-	// matches the derived project name and must therefore be a HAVING (post-grouping).
-	var rowConds []string
-	var rowArgs []interface{}
-	if tag != "" {
-		rowConds = append(rowConds, "has(s.tags, ?)")
-		rowArgs = append(rowArgs, tag)
-	}
-	if origin != "" {
-		rowConds = append(rowConds, "s.origin = ?")
-		rowArgs = append(rowArgs, origin)
-	}
-	rowWhere := ""
-	if len(rowConds) > 0 {
-		rowWhere = "WHERE " + strings.Join(rowConds, " AND ")
-	}
+	// The tag/origin/cluster filters are row-level WHEREs (pre-grouping), while
+	// search matches the derived project name and must therefore be a HAVING
+	// (post-grouping).
+	rowWhere, rowArgs := projectRowFilters(tag, origin, cluster)
 
 	havingClause := ""
 	var searchArgs []interface{}
@@ -224,7 +214,7 @@ func (c *Client) QueryProjects(ctx context.Context, page, pageSize uint64, searc
 	// Enrich with de-duplicated package and vulnerability counts for the
 	// projects on this page only.
 	if len(items) > 0 {
-		c.enrichProjectStats(ctx, items, origin)
+		c.enrichProjectStats(ctx, items, origin, cluster)
 	}
 
 	return &dto.PaginatedResponse[dto.ProjectListItem]{
@@ -251,18 +241,48 @@ func (c *Client) QueryProjects(ctx context.Context, page, pageSize uint64, searc
 // Errors are logged and leave the counts at zero rather than failing the
 // listing: a slow or unavailable stats path must not take the project list
 // down with it.
-func (c *Client) enrichProjectStats(ctx context.Context, items []dto.ProjectListItem, origin string) {
+func projectRowFilters(tag, origin, cluster string) (string, []any) {
+	var conds []string
+	var args []any
+	if tag != "" {
+		conds = append(conds, "has(s.tags, ?)")
+		args = append(args, tag)
+	}
+	if origin != "" {
+		conds = append(conds, "s.origin = ?")
+		args = append(args, origin)
+	}
+	if cluster != "" {
+		conds = append(conds, "s.cluster = ?")
+		args = append(args, cluster)
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return "WHERE " + strings.Join(conds, " AND "), args
+}
+
+func appendOriginClusterFilter(names []string, origin, cluster string) (string, []any) {
+	filter := "s.project_name IN (?)"
+	args := []any{names}
+	if origin != "" {
+		filter += " AND s.origin = ?"
+		args = append(args, origin)
+	}
+	if cluster != "" {
+		filter += " AND s.cluster = ?"
+		args = append(args, cluster)
+	}
+	return filter, args
+}
+
+func (c *Client) enrichProjectStats(ctx context.Context, items []dto.ProjectListItem, origin, cluster string) {
 	names := make([]string, len(items))
 	for i := range items {
 		names[i] = items[i].ProjectName
 	}
 
-	filter := "s.project_name IN (?)"
-	queryArgs := []any{names}
-	if origin != "" {
-		filter += " AND s.origin = ?"
-		queryArgs = append(queryArgs, origin)
-	}
+	filter, queryArgs := appendOriginClusterFilter(names, origin, cluster)
 
 	// Distinct components per project. The ARRAY JOIN explodes each SBOM's
 	// package arrays into one row per component; uniqExact then collapses

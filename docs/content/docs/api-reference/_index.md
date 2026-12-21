@@ -1638,6 +1638,7 @@ Paginated list of projects. A project is its configured `project` label when set
 | `page_size` | integer | 50 | Items per page (max 500) |
 | `search` | string | — | Filter projects by name (case-insensitive substring; wildcards `%` and `_` are matched literally) |
 | `tag` | string | — | Only projects carrying this grouping label |
+| `cluster` | string | — | Only projects with at least one SBOM from this cluster |
 | `group_by` | string | — | `parent`: list parents with their member projects instead (see below) |
 
 `tag` narrows *which* projects are listed; it never merges them. Filtering by
