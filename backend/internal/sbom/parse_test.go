@@ -1,6 +1,7 @@
 package sbom
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -221,5 +222,58 @@ func TestParse_CycloneDXObjectToolsBothBackendsAndQuality(t *testing.T) {
 	}
 	if slices.Contains(protoRes.SBOM.QualityFlags, FlagMissingAuthor) {
 		t.Errorf("protobom unexpected %q flag in %v", FlagMissingAuthor, protoRes.SBOM.QualityFlags)
+	}
+}
+
+func TestParse_DetectsInTotoCycloneDXEnvelope(t *testing.T) {
+	cdxPredicate := `{
+		"bomFormat": "CycloneDX",
+		"specVersion": "1.5",
+		"serialNumber": "urn:uuid:11111111-2222-3333-4444-555555555555",
+		"version": 1,
+		"metadata": {"timestamp": "2024-06-01T00:00:00Z"},
+		"components": [
+			{"type": "library", "bom-ref": "ref1", "name": "wrapped-cdx-pkg", "version": "2.1.0", "purl": "pkg:npm/wrapped-cdx-pkg@2.1.0", "licenses": [{"license": {"id": "MIT"}}]}
+		]
+	}`
+
+	cases := []struct {
+		name          string
+		predicateType string
+	}{
+		{"cyclonedx predicateType", "https://cyclonedx.org/bom"},
+		{"generic predicateType with CycloneDX bomFormat", "https://example.com/attestation/sbom"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			envelope := fmt.Sprintf(`{
+				"_type": "https://in-toto.io/Statement/v0.1",
+				"predicateType": %q,
+				"predicate": %s
+			}`, tc.predicateType, cdxPredicate)
+
+			for _, protobom := range []bool{false, true} {
+				name := "builtin"
+				if protobom {
+					name = "protobom"
+				}
+				t.Run(name, func(t *testing.T) {
+					SetUseProtobom(protobom)
+					defer SetUseProtobom(false)
+
+					res, err := Parse(strings.NewReader(envelope), "attestation.cdx.json", "hash-cdx-intoto")
+					if err != nil {
+						t.Fatalf("Parse failed: %v", err)
+					}
+					if res.SBOM.SPDXVersion != "CycloneDX-1.5" {
+						t.Errorf("SPDXVersion = %q, want CycloneDX-1.5", res.SBOM.SPDXVersion)
+					}
+					if len(res.Packages.PackageNames) != 1 || res.Packages.PackageNames[0] != "wrapped-cdx-pkg" {
+						t.Errorf("PackageNames = %v, want [wrapped-cdx-pkg]", res.Packages.PackageNames)
+					}
+				})
+			}
+		})
 	}
 }
