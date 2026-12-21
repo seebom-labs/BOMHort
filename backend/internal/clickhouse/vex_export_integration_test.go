@@ -21,7 +21,8 @@ import (
 //   - the export picks the decision the vulnerability view shows, across
 //     aliases and product-wide statements;
 //   - it keeps the winning statement's action_statement_timestamp (#413);
-//   - export → ingest of a two-version project keeps both scoped rows;
+//   - export → ingest of a two-version project keeps both scoped rows, and
+//     an exported product is not spread to SBOMs sharing its content hash;
 //   - an SBOM without decisions still gets a timestamped document.
 func TestVEXExportSeeded(t *testing.T) {
 	c := testClient(t)
@@ -33,6 +34,7 @@ func TestVEXExportSeeded(t *testing.T) {
 	ghsa, cve := "GHSA-test-"+run, "CVE-test-"+run
 
 	t0 := time.Now().UTC().Truncate(time.Second)
+	// All three SBOMs share a content hash, as content copies do (#637).
 	older, newer, empty := uuid.New(), uuid.New(), uuid.New()
 	seedSBOM := func(id uuid.UUID, at time.Time, proj, version string) {
 		t.Helper()
@@ -132,13 +134,19 @@ func TestVEXExportSeeded(t *testing.T) {
 		want := map[string]string{older.String(): "affected", newer.String(): "not_affected"}
 		for i := range parsed.Statements {
 			// The worker's first-pass scoping: the product @id resolves to
-			// exactly its SBOM although both revisions share a namespace.
-			sbomID, err := c.ResolveSBOMByProductRef(ctx, parsed.Statements[i].ProductRef)
+			// exactly its SBOM although both revisions share a namespace, and
+			// not to the other SBOMs with the same content hash (#637).
+			ref := parsed.Statements[i].ProductRef
+			targets, err := c.ResolveSBOMsByProductRef(ctx, ref)
 			if err != nil {
 				t.Fatal(err)
 			}
+			if len(targets) != 1 {
+				t.Fatalf("product %q resolved to %+v, want exactly its SBOM", ref, targets)
+			}
+			sbomID := targets[0].SBOMID
 			if _, ok := want[sbomID]; !ok {
-				t.Fatalf("product %q resolved to %q, want one of the two revisions", parsed.Statements[i].ProductRef, sbomID)
+				t.Fatalf("product %q resolved to %q, want one of the two revisions", ref, sbomID)
 			}
 			parsed.Statements[i].SBOMID = sbomID
 		}

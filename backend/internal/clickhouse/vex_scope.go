@@ -64,7 +64,9 @@ func (c *Client) ResolveSBOMsByProductRef(ctx context.Context, ref string) ([]SB
 	}
 
 	hash := strings.TrimRight(sha256Hash, "\x00")
-	if hash == "" || ref == primary.SBOMID {
+	// A ref that names the SBOM by its id, bare or as an export's product,
+	// means that SBOM alone: its copies keep their own decisions.
+	if hash == "" || ref == primary.SBOMID || ref == ExportProductRef(primary.SBOMID) {
 		return []SBOMScopeTarget{primary}, nil
 	}
 

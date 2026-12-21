@@ -18,7 +18,8 @@ type VEXExport struct {
 
 // ExportProductRef is the OpenVEX product @id of an SBOM in the export. It
 // names exactly one SBOM, unlike its document namespace, which CycloneDX
-// revisions of a product share; ResolveSBOMByProductRef resolves it back.
+// revisions of a product share; ResolveSBOMsByProductRef resolves it back to
+// that SBOM alone, not to its content copies.
 func ExportProductRef(sbomID string) string {
 	return "urn:uuid:" + sbomID
 }
