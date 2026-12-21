@@ -1628,7 +1628,7 @@ List components where automated license scans (such as ClearlyDefined) discovere
 
 ### `GET /api/v1/projects`
 
-Paginated list of projects. A project is its configured `project` label when set, otherwise derived from the source path or document name. Each project aggregates its SBOMs (versions), total packages, and vulnerability counts.
+Paginated list of projects. A project is its configured `project` label when set, otherwise derived from the source path or document name. A document name that ends in the SBOM's own version, as CycloneDX names do (`grp-demo 1.1.0` with `document_version` `1.1.0`), counts without that suffix, so every version lists under `grp-demo`. Each project aggregates its SBOMs (versions), total packages, and vulnerability counts.
 
 **Query parameters:**
 

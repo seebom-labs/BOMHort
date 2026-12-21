@@ -22,15 +22,15 @@ import (
 // Everything below the first branch is a fallback for rows that predate
 // ownership config or arrived without any:
 //   - S3 sources: derive org/project from the key's shape
-//   - otherwise: the document name, minus any " - component" suffix
+//   - otherwise: the document name, through documentProjectKeyExpr
 //
 // It is a const rather than two inline copies because QueryProjects and
 // enrichProjectStats must bucket rows identically; when they drift apart the
 // stats attach to project names nothing else produces, and every package and
 // vulnerability count silently renders as zero.
 //
-// Requires the aliased relation `s` to expose project, source_file and
-// document_name.
+// Requires the aliased relation `s` to expose project, source_file,
+// document_name and document_version.
 const projectKeyExpr = `
 	multiIf(
 		s.project != '',
@@ -42,12 +42,29 @@ const projectKeyExpr = `
 			arrayElement(splitByChar('/', replaceOne(s.source_file, 's3://', '')), 2)
 		),
 		s.document_name != '',
-		if(
-			position(s.document_name, ' - ') > 0,
-			trim(BOTH ' ' FROM substring(s.document_name, 1, position(s.document_name, ' - ') - 1)),
-			s.document_name
-		),
+		` + documentProjectKeyExpr + `,
 		s.source_file
+	)
+`
+
+// documentProjectKeyExpr is the project of a row named only by its document
+// name: the name minus any " - component" suffix, or minus a trailing
+// " <document_version>". The CycloneDX parser stores the described
+// component as "name version", so without the second rule every version of
+// such an SBOM would be listed as a project of its own. A name that is only
+// the version is kept.
+//
+// Requires the aliased relation `s` to expose document_name and
+// document_version.
+const documentProjectKeyExpr = `
+	multiIf(
+		position(s.document_name, ' - ') > 0,
+		trim(BOTH ' ' FROM substring(s.document_name, 1, position(s.document_name, ' - ') - 1)),
+		s.document_version != ''
+			AND endsWith(s.document_name, concat(' ', s.document_version))
+			AND trimRight(substring(s.document_name, 1, length(s.document_name) - length(s.document_version) - 1)) != '',
+		trimRight(substring(s.document_name, 1, length(s.document_name) - length(s.document_version) - 1)),
+		s.document_name
 	)
 `
 
