@@ -11,11 +11,19 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
-// FromOSV wraps osv.dev hits as findings, verifying release and range rules.
+// FromOSV verifies release/range rules before folding alias-equivalent hits.
 func FromOSV(purl string, hits []osv.VulnEntry) []Finding {
-	var out []Finding
+	var valid []osv.VulnEntry
 	for _, h := range hits {
-		if f, ok := FilterOSVHit(purl, h); ok {
+		if _, ok := FilterOSVHit(purl, h); ok {
+			valid = append(valid, h)
+		}
+	}
+	var out []Finding
+	for _, entry := range osvutil.Deduplicate(valid) {
+		f, ok := FilterOSVHit(purl, entry)
+		if ok {
+			f.Entry = entry
 			out = append(out, f)
 		}
 	}

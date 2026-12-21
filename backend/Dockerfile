@@ -23,21 +23,21 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/cve-refresher    
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X main.version=${VERSION}" -o /bin/mcp-server ./cmd/mcp-server/
 
 # ---- Ingestion Watcher ----
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS ingestion-watcher
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ingestion-watcher
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /bin/ingestion-watcher /usr/local/bin/ingestion-watcher
 USER nobody:nobody
 ENTRYPOINT ["ingestion-watcher"]
 
 # ---- Parsing Worker ----
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS parsing-worker
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS parsing-worker
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /bin/parsing-worker /usr/local/bin/parsing-worker
 USER nobody:nobody
 ENTRYPOINT ["parsing-worker"]
 
 # ---- API Gateway ----
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS api-gateway
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS api-gateway
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /bin/api-gateway /usr/local/bin/api-gateway
 USER nobody:nobody
@@ -45,7 +45,7 @@ EXPOSE 8080
 ENTRYPOINT ["api-gateway"]
 
 # ---- CVE Refresher ----
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS cve-refresher
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS cve-refresher
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /bin/cve-refresher /usr/local/bin/cve-refresher
 USER nobody:nobody
@@ -55,7 +55,7 @@ ENTRYPOINT ["cve-refresher"]
 # No EXPOSE: the default transport is stdio, and the HTTP transport is opt-in
 # (MCP_TRANSPORT=http) and refuses to start without a token and an explicit
 # Origin allow-list. Declaring a port here would suggest the opposite default.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS mcp-server
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS mcp-server
 RUN apk add --no-cache ca-certificates tzdata
 COPY --from=builder /bin/mcp-server /usr/local/bin/mcp-server
 USER nobody:nobody
