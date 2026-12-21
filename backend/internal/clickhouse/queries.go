@@ -231,6 +231,12 @@ func (c *Client) QuerySBOMsByImage(ctx context.Context, page, pageSize uint64, s
 	return c.querySBOMs(ctx, page, pageSize, search, project, cluster, origin, workloadKind, workloadName, workloadUID, minQuality, digest, imagePrefix)
 }
 
+// sbomProjectCondition matches ?project= against the derived project key, and
+// also against the source file of rows without a project: package-wide views
+// (version skew) name those by source_file (see packageProjectKey), and their
+// links must land on the same documents (#862). Both arguments are the name.
+const sbomProjectCondition = "((" + projectKeyExpr + ") = ? OR (s.project = '' AND s.source_file = ?))"
+
 func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
 	if page == 0 {
 		page = 1
@@ -243,8 +249,8 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 	var conds []string
 	var whereArgs []interface{}
 	if project != "" {
-		conds = append(conds, "("+projectKeyExpr+") = ?")
-		whereArgs = append(whereArgs, project)
+		conds = append(conds, sbomProjectCondition)
+		whereArgs = append(whereArgs, project, project)
 	}
 	if origin != "" {
 		conds = append(conds, "s.origin = ?")
