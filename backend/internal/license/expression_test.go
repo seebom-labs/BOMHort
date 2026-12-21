@@ -360,3 +360,27 @@ func TestParenthesizeCompound_PrecedencePreservation(t *testing.T) {
 		t.Errorf("Categorize(%q) = %v, want Copyleft", parenthesized, cat)
 	}
 }
+
+func TestParsesAsExpression(t *testing.T) {
+	tests := []struct {
+		in   string
+		want bool
+	}{
+		{"MIT", true},
+		{"MIT AND GPL-2.0-only", true},
+		{"(MIT OR Apache-2.0) AND BSD-3-Clause", true},
+		{"GPL-2.0-only WITH Classpath-exception-2.0", true},
+		{"MIT, GPL-2.0-only", true}, // comma reads as AND
+		{"(MIT", false},             // unbalanced
+		{"MIT)", false},
+		{"REGCOMP,", false}, // dangling operator
+		{"Public Domain", false},
+		{"Apache License, Version 2.0", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := ParsesAsExpression(tt.in); got != tt.want {
+			t.Errorf("ParsesAsExpression(%q) = %v, want %v", tt.in, got, tt.want)
+		}
+	}
+}

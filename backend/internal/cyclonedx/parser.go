@@ -618,33 +618,71 @@ func hasDuplicateRefs(counts map[string]int) bool {
 // When multiple license entries are present, compound expressions (such as "A OR B")
 // are parenthesized to preserve operator precedence in SPDX expressions, where AND
 // binds tighter than OR.
+//
+// CycloneDX defines license.name as free text. Joined with other entries, a name
+// that cannot be an expression leaf ("REGCOMP," or "Public Domain") would make
+// the whole expression unparseable and its category "unknown", hiding the
+// copyleft entries next to it (#743). In that case only, the name goes through
+// license.Recover, so it becomes a LicenseRef (unapproved) and the other entries
+// still decide the category. A recognised name is left for the worker's
+// normalisation step, a single entry is returned as declared, and ids,
+// expressions and names Recover has nothing to say about (a URL, a "no license"
+// marker) are never touched.
 func extractLicense(lics []CDXLicense) string {
 	if len(lics) == 0 {
 		return "NOASSERTION"
 	}
 
-	var parts []string
+	type entry struct {
+		text   string
+		isName bool
+	}
+	var entries []entry
 	for _, l := range lics {
-		var lic string
+		var e entry
 		if l.Expression != "" {
-			lic = strings.TrimSpace(l.Expression)
+			e.text = strings.TrimSpace(l.Expression)
 		} else if l.License != nil {
 			if l.License.ID != "" {
-				lic = strings.TrimSpace(l.License.ID)
+				e.text = strings.TrimSpace(l.License.ID)
 			} else if l.License.Name != "" {
-				lic = strings.TrimSpace(l.License.Name)
+				e.text = strings.TrimSpace(l.License.Name)
+				e.isName = true
 			}
 		}
-		if lic != "" {
-			parts = append(parts, lic)
+		if e.text != "" {
+			entries = append(entries, e)
 		}
 	}
 
-	if len(parts) == 0 {
+	if len(entries) == 0 {
 		return "NOASSERTION"
 	}
-	if len(parts) == 1 {
-		return parts[0]
+	if len(entries) == 1 {
+		return entries[0].text
+	}
+
+	var parts []string
+	for _, e := range entries {
+		text := e.text
+		if e.isName && !license.ParsesAsExpression(license.Normalize(text)) {
+			// A name that parses on its own once normalised ("MIT,
+			// GPL-2.0-only") is left to the expression parser. Anything
+			// else is free text that would make the joined expression
+			// unparseable. Recover yields "" for a URL or a "no license"
+			// marker; those keep their declared text.
+			if rec := license.Recover(text); rec != "" {
+				// Recover passes an unbalanced "(MIT" through unchanged;
+				// such a result would still break the join.
+				if !license.ParsesAsExpression(rec) {
+					rec = license.LicenseRef(text)
+				}
+				if rec != "" {
+					text = rec
+				}
+			}
+		}
+		parts = append(parts, text)
 	}
 
 	for i, p := range parts {
