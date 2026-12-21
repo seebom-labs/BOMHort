@@ -171,6 +171,13 @@ type StoredFindingRow struct {
 	Cluster         string
 	Namespace       string
 	Project         string
+	// DiscoveredAt and the reachability evidence are per-finding state that a
+	// metadata update must carry over (#947).
+	DiscoveredAt   time.Time
+	Reachability   string
+	EvidenceSource string
+	EvidenceRef    string
+	EvidenceAt     time.Time
 }
 
 // QueryFindingsUnderPrefixes returns the stored findings whose PURL starts
@@ -211,7 +218,8 @@ func (c *Client) QueryFindingsByAdvisorySource(ctx context.Context, source strin
 	rows, err := c.Conn.Query(ctx, `
 		SELECT sbom_id, purl, vuln_id, aliases, advisory_source, advisory_status,
 			source_file, severity, cvss_score, cvss_vector, cvss_version, summary, fixed_version, dependency_depth, image_digest,
-			cluster, namespace, project
+			cluster, namespace, project,
+			discovered_at, reachability, evidence_source, evidence_ref, evidence_at
 		FROM vulnerabilities FINAL
 		WHERE advisory_source = ?
 	`, source)
@@ -224,7 +232,8 @@ func (c *Client) QueryFindingsByAdvisorySource(ctx context.Context, source strin
 		var r StoredFindingRow
 		if err := rows.Scan(&r.SBOMID, &r.PURL, &r.VulnID, &r.Aliases, &r.AdvisorySource, &r.AdvisoryStatus,
 			&r.SourceFile, &r.Severity, &r.CVSSScore, &r.CVSSVector, &r.CVSSVersion, &r.Summary, &r.FixedVersion, &r.DependencyDepth, &r.ImageDigest,
-			&r.Cluster, &r.Namespace, &r.Project); err != nil {
+			&r.Cluster, &r.Namespace, &r.Project,
+			&r.DiscoveredAt, &r.Reachability, &r.EvidenceSource, &r.EvidenceRef, &r.EvidenceAt); err != nil {
 			return nil, fmt.Errorf("failed to scan stored finding: %w", err)
 		}
 		out = append(out, r)
