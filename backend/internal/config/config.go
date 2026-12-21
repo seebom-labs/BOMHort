@@ -147,6 +147,11 @@ type Config struct {
 	SkipEPSS    bool
 	EPSSFeedURL string
 
+	// SkipScorecard turns off the cve-refresher's weekly OpenSSF Scorecard
+	// lookup for the corpus' GitHub repositories (deps.dev, then
+	// api.scorecard.dev).
+	SkipScorecard bool
+
 	// Feature flags
 	SkipOSV                   bool     // Skip OSV vulnerability lookups (fast ingestion, licenses only)
 	DedupByImageDigest        bool     // Reuse existing image SBOMs when ?image= is supplied
@@ -413,6 +418,7 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	cfg.ExploitFeeds = feeds
+	cfg.SkipScorecard = getEnvBool("SKIP_SCORECARD", false)
 
 	cfg.SkipKEV = getEnvBool("SKIP_KEV", false)
 	kevURL, err := loadKEVFeedURL()

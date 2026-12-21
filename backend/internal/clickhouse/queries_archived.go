@@ -88,6 +88,22 @@ func (c *Client) queryArchivedRepos(ctx context.Context) (map[string]archivedRep
 // queryArchivedPurls returns cleaned purl → archived repo key for every
 // distinct golang/github purl in the corpus that maps to an archived repo.
 func (c *Client) queryArchivedPurls(ctx context.Context, archived map[string]archivedRepo, sbomID string) (map[string]string, error) {
+	matches := map[string]string{}
+	err := c.scanGitHubPurls(ctx, sbomID, func(purl string) {
+		if repo, ok := archivedRepoFor(purl, archived); ok {
+			matches[purl] = repo
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return matches, nil
+}
+
+// scanGitHubPurls streams every distinct cleaned golang/github purl of the
+// corpus, or of one SBOM when sbomID is set. The archived-repo report and the
+// Scorecard sync both map these to a repository with ExtractGitHubRepo.
+func (c *Client) scanGitHubPurls(ctx context.Context, sbomID string, emit func(purl string)) error {
 	scope, args := archivedSBOMScope(sbomID)
 	rows, err := c.Conn.Query(ctx, `
 		SELECT DISTINCT `+archivedPurlCleanExpr+` AS purl_clean
@@ -99,21 +115,18 @@ func (c *Client) queryArchivedPurls(ctx context.Context, archived map[string]arc
 		)
 	`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query package purls: %w", err)
+		return fmt.Errorf("failed to query package purls: %w", err)
 	}
 	defer rows.Close()
 
-	matches := map[string]string{}
 	for rows.Next() {
 		var purl string
 		if err := rows.Scan(&purl); err != nil {
-			return nil, fmt.Errorf("failed to scan package purl: %w", err)
+			return fmt.Errorf("failed to scan package purl: %w", err)
 		}
-		if repo, ok := archivedRepoFor(purl, archived); ok {
-			matches[purl] = repo
-		}
+		emit(purl)
 	}
-	return matches, rows.Err()
+	return rows.Err()
 }
 
 // archivedRepoFor maps one cleaned purl to its repo key with the resolver's
