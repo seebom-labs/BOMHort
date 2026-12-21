@@ -32,6 +32,8 @@ var browseMarkers = []struct {
 	{"/-/releases/", false},
 	{"/-/commit/", true},
 	{"/-/commits/", false},
+	{"/-/blob/", true},
+	{"/-/archive/", true},
 	// Gitea / Forgejo / Codeberg
 	{"/src/branch/", false},
 	{"/src/tag/", false},
@@ -42,6 +44,46 @@ var browseMarkers = []struct {
 	{"/tree/", false},
 	{"/commit/", true},
 	{"/commits/", false},
+	// Source archives and file views: "/blob/<ref>/<file>" and
+	// "/archive/<ref>.tar.gz". GitHub spells an archive ref with its full
+	// "refs/tags/" or "refs/heads/" prefix, so the whole remainder is kept
+	// and archiveRef cleans it up.
+	{"/blob/", true},
+	{"/archive/", false},
+}
+
+// ownerNameEnd returns the index where the first two segments of path end.
+// A forge repository is at least owner/name, so a marker or listing suffix
+// that starts before this point is the repository's own name ("o/archive",
+// "o/tree"), not the start of a ref.
+func ownerNameEnd(path string) int {
+	slashes := 0
+	for i := 1; i < len(path); i++ {
+		if path[i] == '/' {
+			slashes++
+			if slashes == 2 {
+				return i
+			}
+		}
+	}
+	return len(path)
+}
+
+// archiveRef turns the tail of a GitHub archive URL into the ref it names:
+// "refs/tags/v1.2.3.tar.gz" becomes "v1.2.3".
+func archiveRef(s string) string {
+	for _, ext := range []string{".tar.gz", ".tar.bz2", ".tgz", ".zip"} {
+		if t, ok := strings.CutSuffix(s, ext); ok {
+			s = t
+			break
+		}
+	}
+	for _, prefix := range []string{"refs/tags/", "refs/heads/"} {
+		if t, ok := strings.CutPrefix(s, prefix); ok {
+			return t
+		}
+	}
+	return s
 }
 
 // knownForgeHosts are hosts where any "/owner/repo" path is a repository by
@@ -83,6 +125,8 @@ var knownForgeHosts = map[string]bool{
 //	https://github.com/x/y/tree/main        -> https://github.com/x/y, main
 //	https://github.com/x/y/releases/tag/v1  -> https://github.com/x/y, v1     (#355)
 //	https://github.com/x/y/commit/<sha>     -> https://github.com/x/y, <sha>  (#355)
+//	https://github.com/x/y/archive/refs/tags/v1.tar.gz -> https://github.com/x/y, v1
+//	https://github.com/x/y/blob/main/README.md -> https://github.com/x/y, main
 //	http(s)://github.com/x/y(.git)(@ref)    -> https://github.com/x/y, ref
 //	NOASSERTION / NONE / "" / non-VCS URLs  -> "", ""
 func Normalize(raw string) (repo, ref string) {
@@ -192,17 +236,22 @@ func normalize(raw string) (repo, ref string, evident bool) {
 	// Release URLs (#355) matter because they are what real-world SPDX
 	// documentNamespaces look like: every one of the 500 CNCF SBOMs surveyed
 	// carries "https://github.com/org/repo/releases/tag/vX.Y.Z" there.
+	nameEnd := ownerNameEnd(path)
 	for _, m := range browseMarkers {
-		i := strings.Index(path, m.marker)
-		if i <= 0 {
+		i := strings.Index(path[nameEnd:], m.marker)
+		if i < 0 {
 			continue
 		}
+		i += nameEnd
 		rest := strings.Trim(path[i+len(m.marker):], "/")
 		if ref == "" && rest != "" {
 			if m.firstSegmentOnly {
 				// "/releases/download/<ref>/<asset>": only the first segment
 				// is the ref, the remainder names an artefact.
 				rest, _, _ = strings.Cut(rest, "/")
+			}
+			if m.marker == "/archive/" {
+				rest = archiveRef(rest)
 			}
 			ref = rest
 		}
@@ -213,7 +262,7 @@ func normalize(raw string) (repo, ref string, evident bool) {
 
 	// A bare "/releases" or "/tags" listing page names the repo but no ref.
 	for _, suffix := range []string{"/-/releases", "/-/tags", "/releases", "/tags", "/commits"} {
-		if strings.HasSuffix(path, suffix) && len(path) > len(suffix) {
+		if strings.HasSuffix(path, suffix) && len(path)-len(suffix) >= ownerNameEnd(path) {
 			path = strings.TrimSuffix(path, suffix)
 			evident = true
 			break
