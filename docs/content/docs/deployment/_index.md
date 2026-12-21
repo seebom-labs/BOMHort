@@ -87,6 +87,18 @@ helm install bomhort oci://ghcr.io/seebom-labs/bomhort/charts/bomhort --version 
 
 Leave `image.tag` unset: the chart then uses its own `appVersion`, so chart and images always match. RCs never move the `latest` image tag. See [Release → Installing a Release Candidate](../release/#installing-a-release-candidate).
 
+### Optional runtime correlation with bob-daemon
+
+Install the public bob-daemon chart into the Kubernetes cluster after BOMHort is running:
+
+```bash
+make bob-daemon-install
+```
+
+The target pins chart `1.41.0-duckling262`, uses the active Helm/Kubernetes context and waits for the sensor and keeper. Set `BOB_DAEMON_VERSION` to test another published chart. It pulls public images and needs no repository credentials. The smoke workflow tests this target with the official K3s installer and the published BOMHort release.
+
+The daemon learns raw RuntimeProfiles for workloads in the cluster. `bobctl correlate` can then join a RuntimeProfile with the image SBOM and findings downloaded from BOMHort. The daemon and BOMHort remain independent services; this target only installs them together.
+
 ---
 
 ## 1. SBOMs – Getting Data Into the Cluster

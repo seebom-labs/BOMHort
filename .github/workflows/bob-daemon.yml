@@ -1,0 +1,194 @@
+name: Public bob-daemon
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Makefile
+      - .github/workflows/bob-daemon.yml
+      - examples/runtime/prometheus/**
+
+permissions:
+  contents: read
+
+env:
+  BOBCTL_VERSION: v0.2.3
+  BOBCTL_SHA256: 7449e16ee451139800da45fbb0c2b3b2af5e53e24dad38160ebae8f94c2d9b40
+  BOMHORT_URL: http://127.0.0.1:18080
+  BOMHORT_VERSION: 0.8.1
+  CLICKHOUSE_OPERATOR_VERSION: 0.26.3
+  K3S_VERSION: v1.35.0+k3s1
+  K3S_INSTALLER_SHA256: c2a2643dd7c259121a876d16538844c60928de3d38ae98f22f7b95a7ffcfab9d
+  KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  PROMETHEUS_CHART_VERSION: 31.3.1
+
+jobs:
+  k3s:
+    name: BOMHort and public bob-daemon on K3s
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+
+      - name: Install K3s with the official installer
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/install-k3s.sh" https://get.k3s.io
+          echo "$K3S_INSTALLER_SHA256  $RUNNER_TEMP/install-k3s.sh" | sha256sum -c -
+          sudo env INSTALL_K3S_VERSION="$K3S_VERSION" sh "$RUNNER_TEMP/install-k3s.sh" --write-kubeconfig-mode 644
+          for _ in $(seq 1 90); do kubectl get node "$(hostname)" > /dev/null 2>&1 && break; sleep 2; done
+          kubectl wait --for=condition=Ready "node/$(hostname)" --timeout=5m
+          for _ in $(seq 1 90); do kubectl -n kube-system get deployment/coredns > /dev/null 2>&1 && kubectl get crd helmcharts.helm.cattle.io > /dev/null 2>&1 && break; sleep 2; done
+          kubectl wait --for=condition=Established crd --all --timeout=5m
+          kubectl -n kube-system rollout status deployment/coredns --timeout=5m
+
+      - name: Install public bob-daemon
+        run: make bob-daemon-install
+
+      - name: Install the ClickHouse operator
+        run: |
+          set -euo pipefail
+          helm repo add altinity https://helm.altinity.com
+          helm repo update altinity
+          helm upgrade --install clickhouse-operator altinity/altinity-clickhouse-operator --version "$CLICKHOUSE_OPERATOR_VERSION" --namespace clickhouse --create-namespace --set 'configs.files.config\.yaml.watch.namespaces={bomhort}' --wait --timeout 10m
+
+      - name: Install the published BOMHort release
+        run: |
+          set -euo pipefail
+          BOMHORT_API_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$BOMHORT_API_KEY"
+          echo "BOMHORT_API_KEY=$BOMHORT_API_KEY" >> "$GITHUB_ENV"
+          helm upgrade --install bomhort oci://ghcr.io/seebom-labs/bomhort/charts/bomhort --version "$BOMHORT_VERSION" --namespace bomhort --create-namespace --set clickhouse.password=ci-only --set apiGateway.auth.enabled=true --set apiGateway.auth.serviceToken="$BOMHORT_API_KEY" --set apiGateway.auth.apiKeys="$BOMHORT_API_KEY" --set gitSync.enabled=false --set sbomSource.writable=true --set parsingWorker.skipGitHubResolve=true --set ui.enabled=false
+
+      - name: Verify BOMHort and bob-daemon health
+        run: |
+          set -euo pipefail
+          kubectl -n bomhort wait --for=condition=Complete job -l app.kubernetes.io/component=migrate --timeout=10m
+          kubectl -n bomhort wait --for=condition=Available deployment -l app.kubernetes.io/component=api-gateway --timeout=10m
+          kubectl -n honey rollout status daemonset/bob-daemon --timeout=5m
+          kubectl -n honey rollout status deployment/bob-keeper --timeout=5m
+          kubectl -n bomhort get pods
+          kubectl -n honey get pods
+
+      - name: Connect to the BOMHort API
+        run: |
+          kubectl -n bomhort port-forward service/bomhort-api-gateway 18080:80 > "$RUNNER_TEMP/bomhort-port-forward.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/bomhort-port-forward.pid"
+          curl -fsS --retry 30 --retry-delay 2 --retry-connrefused "$BOMHORT_URL/readyz"
+
+      - name: Install released bobctl
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/bobctl" "https://github.com/k8sstormcenter/bob/releases/download/$BOBCTL_VERSION/bobctl-linux-amd64"
+          echo "$BOBCTL_SHA256  $RUNNER_TEMP/bobctl" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/bobctl" /usr/local/bin/bobctl
+          bobctl version
+
+      - name: Test the SBOM conversion
+        run: python3 -B -m unittest discover -s examples/runtime/prometheus -p 'test_*.py' -v
+
+      - name: Install Prometheus with its official chart
+        run: |
+          set -euo pipefail
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update prometheus-community
+          helm upgrade --install prometheus prometheus-community/prometheus --version "$PROMETHEUS_CHART_VERSION" --namespace sim-prometheus --create-namespace --set alertmanager.enabled=false --set prometheus-pushgateway.enabled=false --set prometheus-node-exporter.enabled=false --set kube-state-metrics.enabled=false --set server.persistentVolume.enabled=false --wait --timeout 10m
+
+      - name: Drive traffic and learn the raw shadow-profile
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/prometheus-example"
+          mkdir -p "$work/learned"
+          bobctl learn -n sim-prometheus --functional-tests examples/runtime/prometheus/functional-tests.yaml --require-complete --timeout 10m
+          kubectl -n sim-prometheus get runtimeprofiles.profiles.sbob -o custom-columns=NAME:.metadata.name,CONTAINER:.metadata.labels.sbob/workload-container-name,STATUS:.metadata.annotations.sbob/status,COMPLETION:.metadata.annotations.sbob/completion
+          profile=$(kubectl -n sim-prometheus get runtimeprofiles.profiles.sbob -l sbob/workload-container-name=prometheus-server -o json | jq -r '[.items[] | select(.metadata.annotations["sbob/status"] == "ready" and .metadata.annotations["sbob/completion"] == "complete")] | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty')
+          test -n "$profile"
+          kubectl -n sim-prometheus get runtimeprofiles.profiles.sbob "$profile" -o yaml > "$work/learned/runtime-observed.yaml"
+          cat "$work/learned/runtime-observed.yaml"
+
+      - name: Take the image SBOM bob-daemon generated
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/prometheus-example"
+          image=$(yq -r .spec.imageID "$work/learned/runtime-observed.yaml")
+          runtime_path=$(yq -r '[.spec.execs[] | select(.path == "/bin/prometheus") | .path][0] // ""' "$work/learned/runtime-observed.yaml")
+          echo "image=$image runtime_path=$runtime_path"
+          test -n "$image"
+          test "$runtime_path" = /bin/prometheus
+          sbom=
+          for _ in $(seq 1 120); do sbom=$(kubectl -n honey get sbomsyfts.profiles.sbob -o json | jq -r --arg image "$image" '[.items[] | select(.metadata.annotations["sbob/image-id"] == $image and .metadata.annotations["sbob/status"] == "ready") | .metadata.name][0] // empty'); [ -n "$sbom" ] && break; sleep 5; done
+          echo "sbomsyft=$sbom"
+          test -n "$sbom"
+          kubectl -n honey get sbomsyfts.profiles.sbob "$sbom" -o json | jq '.spec.syft' > "$work/image.syft.json"
+          python3 examples/runtime/prometheus/sbomsyft_to_spdx.py --syft "$work/image.syft.json" --image "$image" --output "$work/image.spdx.json"
+
+      - name: Upload the image SBOM to BOMHort
+        id: upload
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/prometheus-example"
+          image=$(yq -r .spec.imageID "$work/learned/runtime-observed.yaml")
+          query=$(jq -rn --arg image "$image" '"cluster=k3s&namespace=sim-prometheus&project=prometheus&origin=ci&image=" + ($image | @uri)')
+          curl -fsS -X POST "$BOMHORT_URL/api/v1/sboms/upload?$query" -H "X-API-Key: $BOMHORT_API_KEY" -H "X-Filename: prometheus-image.spdx.json" --data-binary "@$work/image.spdx.json"
+          echo
+          sbom_id=
+          for _ in $(seq 1 120); do sbom_id=$(curl -fsS -H "X-API-Key: $BOMHORT_API_KEY" --get --data-urlencode "digest=${image##*@}" --data-urlencode page_size=1 "$BOMHORT_URL/api/v1/sboms" | jq -r '.data[-1].sbom_id // empty'); [ -n "$sbom_id" ] && break; sleep 5; done
+          echo "sbom_id=$sbom_id"
+          test -n "$sbom_id"
+          echo "sbom-id=$sbom_id" >> "$GITHUB_OUTPUT"
+
+      - name: Correlate runtime use with BOMHort findings
+        env:
+          SBOM_ID: ${{ steps.upload.outputs.sbom-id }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/prometheus-example"
+          mkdir -p "$work/result"
+          for _ in $(seq 1 60); do curl -fsS -H "X-API-Key: $BOMHORT_API_KEY" -o "$work/result/bomhort-findings.json" "$BOMHORT_URL/api/v1/sboms/$SBOM_ID/vulnerabilities"; jq -e 'type == "array" and length > 0' "$work/result/bomhort-findings.json" > /dev/null && break; sleep 5; done
+          jq -e 'type == "array"' "$work/result/bomhort-findings.json" > /dev/null
+          echo "BOMHort findings: $(jq length "$work/result/bomhort-findings.json")"
+          if [ "$(jq length "$work/result/bomhort-findings.json")" = 0 ]; then echo "::warning::BOMHort returned no findings for SBOM $SBOM_ID after 5 minutes"; fi
+          bobctl correlate --learned "$work/learned" --sbom "$work/image.spdx.json" --vulns "$work/result/bomhort-findings.json" --out "$work/result/correlate.json" --summary "$work/result/correlate.md" --openvex "$work/result/runtime.openvex.json"
+          jq -r '"correlate: \(.summary.executed) executed, \(.summary.mapped) mapped, \(.summary.opened) opened, \(.summary.notObserved) not observed"' "$work/result/correlate.json"
+          cat "$work/result/correlate.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the correlation
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/prometheus-example/result/correlate.json"
+          jq -r '.packages[] | select(.use == "executed" or .use == "mapped" or .use == "opened") | "\(.use)\t\(.name)\t\(.version)\t\(.evidence[0].kind) \(.evidence[0].path)\t\(.vulnerabilities | length)"' "$result"
+          jq -r '.summary' "$result"
+          jq -r '.packages[] | select(.vulnerabilities | length > 0) | "\(.use)\t\(.name)@\(.version)\t\(.vulnerabilities | length) findings"' "$result"
+          jq -e '[.packages[] | select(.name == "github.com/prometheus/prometheus" and .use == "executed")] | length > 0' "$result"
+          jq -e '.summary.executed > 0 and .summary.notObserved > 0' "$result"
+
+      - name: Collect bob-daemon diagnostics
+        if: always()
+        run: |
+          work="$RUNNER_TEMP/prometheus-example"
+          mkdir -p "$work"
+          kubectl -n honey logs daemonset/bob-daemon -c bob-daemon --tail=-1 > "$work/bob-daemon.log" 2>&1 || true
+          kubectl -n sim-prometheus get runtimeprofiles.profiles.sbob -o yaml > "$work/runtimeprofiles.yaml" 2>&1 || true
+          kubectl -n sim-prometheus get deployment/prometheus-server -o yaml > "$work/prometheus-deployment.yaml" 2>&1 || true
+          tail -n 200 "$work/bob-daemon.log" || true
+
+      - name: Upload the runtime-correlation result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prometheus-runtime-correlation
+          path: ${{ runner.temp }}/prometheus-example
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove K3s
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/bomhort-port-forward.pid" ]; then kill "$(cat "$RUNNER_TEMP/bomhort-port-forward.pid")" 2>/dev/null || true; fi
+          if [ -x /usr/local/bin/k3s-uninstall.sh ]; then sudo /usr/local/bin/k3s-uninstall.sh; fi

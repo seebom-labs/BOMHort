@@ -1,0 +1,7 @@
+import px
+
+df = px.DataFrame(table='stack_traces.beta', start_time='-20m')
+df.pod = df.ctx['pod']
+df = df[px.contains(df.pod, 'sim-prometheus/prometheus-server')]
+df = df.groupby(['pod', 'stack_trace']).agg(count=('count', px.sum))
+px.display(df, 'stacks')

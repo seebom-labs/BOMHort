@@ -1,0 +1,46 @@
+apiVersion: bobctl.k8sstormcenter.io/v1alpha1
+kind: FunctionalTestSuite
+metadata:
+  name: prometheus-runtime-observations
+  description: benign PromQL and status traffic used while learning the raw RuntimeProfile
+target:
+  service: prometheus-server
+  namespace: sim-prometheus
+  port: 80
+tests:
+  - name: root
+    http: {method: GET, path: /, expectedStatus: 200}
+  - name: build-info
+    http: {method: GET, path: /api/v1/status/buildinfo, expectedStatus: 200}
+  - name: runtime-flags
+    http: {method: GET, path: /api/v1/status/flags, expectedStatus: 200}
+  - name: up-query
+    http: {method: GET, path: "/query?query=up", expectedStatus: 200}
+  - name: build-info-query
+    http: {method: GET, path: "/query?query=prometheus_build_info", expectedStatus: 200}
+  - name: graph
+    http: {method: GET, path: /graph, expectedStatus: 200}
+  - name: own-metrics
+    http: {method: GET, path: /metrics, expectedStatus: 200}
+  - name: rules-page
+    http: {method: GET, path: /rules, expectedStatus: 200}
+  - name: alerts-page
+    http: {method: GET, path: /alerts, expectedStatus: 200}
+  - name: targets-page
+    http: {method: GET, path: /targets, expectedStatus: 200}
+  - name: rules-api
+    http: {method: GET, path: /api/v1/rules, expectedStatus: 200}
+  - name: alerts-api
+    http: {method: GET, path: /api/v1/alerts, expectedStatus: 200}
+  - name: targets-api
+    http: {method: GET, path: /api/v1/targets, expectedStatus: 200}
+  - name: label-names
+    http: {method: GET, path: /api/v1/labels, expectedStatus: 200}
+  - name: series
+    http: {method: GET, path: "/api/v1/series?match[]=up", expectedStatus: 200}
+  - name: range-query
+    http: {method: GET, path: "/api/v1/query_range?query=up&start=0&end=60&step=60", expectedStatus: 200}
+  - name: metric-metadata
+    http: {method: GET, path: /api/v1/metadata, expectedStatus: 200}
+  - name: tsdb-status
+    http: {method: GET, path: /api/v1/status/tsdb, expectedStatus: 200}

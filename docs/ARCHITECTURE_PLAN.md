@@ -47,6 +47,11 @@ groups must not be presented as passive runtime observations; key exchange
 and authentication are distinct cryptographic roles, not a project readiness
 score. Document provenance is producer-reported, not independently verified.
 
+An optional Make target co-installs the public bob-daemon in the same Kubernetes
+cluster. Its independently learned RuntimeProfiles can be correlated with an
+image SBOM and BOMHort findings by `bobctl`; there is no in-cluster service or
+database coupling between bob-daemon and BOMHort.
+
 ---
 
 ## 1. Monorepo Directory Structure
