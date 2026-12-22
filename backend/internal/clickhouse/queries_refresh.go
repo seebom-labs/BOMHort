@@ -64,11 +64,10 @@ func (c *Client) QueryDistinctPURLs(ctx context.Context) ([]string, error) {
 	return purls, nil
 }
 
-// QueryExistingVulnKeys returns a set of existing (vuln_id, purl) pairs for deduplication.
+// QueryExistingVulnKeys returns stored primary IDs per PURL for refresher deduplication.
 func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}, error) {
 	rows, err := c.Conn.Query(ctx, `
-		SELECT DISTINCT vuln_id, purl
-		FROM vulnerabilities FINAL
+		SELECT DISTINCT vuln_id, purl FROM vulnerabilities FINAL
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query existing vuln keys: %w", err)
@@ -80,6 +79,32 @@ func (c *Client) QueryExistingVulnKeys(ctx context.Context) (map[string]struct{}
 		var vulnID, purl string
 		if err := rows.Scan(&vulnID, &purl); err != nil {
 			return nil, fmt.Errorf("failed to scan vuln key: %w", err)
+		}
+		keys[vulnID+"\x00"+purl] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error: %w", err)
+	}
+	return keys, nil
+}
+
+// QueryExistingVulnAliasKeys returns stored aliases per PURL for advisory-feed matching.
+func (c *Client) QueryExistingVulnAliasKeys(ctx context.Context) (map[string]struct{}, error) {
+	rows, err := c.Conn.Query(ctx, `
+		SELECT DISTINCT arrayJoin(aliases) AS alias_id, purl
+		FROM vulnerabilities FINAL
+		WHERE notEmpty(aliases)
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query existing vuln aliases: %w", err)
+	}
+	defer rows.Close()
+
+	keys := make(map[string]struct{})
+	for rows.Next() {
+		var vulnID, purl string
+		if err := rows.Scan(&vulnID, &purl); err != nil {
+			return nil, fmt.Errorf("failed to scan vuln alias: %w", err)
 		}
 		keys[vulnID+"\x00"+purl] = struct{}{}
 	}
@@ -213,14 +238,69 @@ func (c *Client) QueryCVSSBackfillKeysPage(ctx context.Context, after *CVSSBackf
 	return out, nil
 }
 
+// QueryUpstreamBackfillKeysPage returns up to limit primary keys of findings
+// with no CVE among their id and aliases: the rows of a distribution record
+// whose upstream CVE id was not stored (#882). Findings a feed decided on top
+// of an osv.dev hit are stored under the feed's name and are included;
+// private advisories are not, because their ids must never be sent to
+// osv.dev. Paged like QueryCVSSBackfillKeysPage and, like it, without reading
+// osv_json.
+func (c *Client) QueryUpstreamBackfillKeysPage(ctx context.Context, after *CVSSBackfillKey, limit int) ([]CVSSBackfillKey, error) {
+	if limit <= 0 {
+		limit = 1000
+	}
+	const candidates = `advisory_source != 'private'
+			AND NOT startsWith(vuln_id, 'CVE-')
+			AND NOT arrayExists(a -> startsWith(a, 'CVE-'), aliases)`
+	var (
+		rows driver.Rows
+		err  error
+	)
+	if after == nil {
+		rows, err = c.Conn.Query(ctx, `
+			SELECT sbom_id, vuln_id, purl
+			FROM vulnerabilities FINAL
+			WHERE `+candidates+`
+			ORDER BY sbom_id, vuln_id, purl
+			LIMIT ?
+		`, limit)
+	} else {
+		rows, err = c.Conn.Query(ctx, `
+			SELECT sbom_id, vuln_id, purl
+			FROM vulnerabilities FINAL
+			WHERE `+candidates+`
+				AND (sbom_id, vuln_id, purl) > (?, ?, ?)
+			ORDER BY sbom_id, vuln_id, purl
+			LIMIT ?
+		`, after.SBOMID, after.VulnID, after.PURL, limit)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to query upstream alias backfill keys: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]CVSSBackfillKey, 0, limit)
+	for rows.Next() {
+		var k CVSSBackfillKey
+		if err := rows.Scan(&k.SBOMID, &k.VulnID, &k.PURL); err != nil {
+			return nil, fmt.Errorf("failed to scan upstream alias backfill key: %w", err)
+		}
+		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows error during upstream alias backfill keys query: %w", err)
+	}
+	return out, nil
+}
+
 // maxCVSSKeyBatchSQLBytes caps the interpolated `(sbom_id, vuln_id, purl) IN (...)`
 // tuple list well below ClickHouse's default 256 KiB max_query_size. Normal
 // 1,000-key pages (~100 KiB) execute as a single query; pages with unusually
 // long PURLs split automatically.
 const maxCVSSKeyBatchSQLBytes = 180 * 1024
 
-// QueryVulnerabilitiesByKeys fetches full 27-column vulnerability rows (with
-// non-empty osv_json) for the given primary-key tuples so re-inserting updated
+// QueryVulnerabilitiesByKeys fetches full 27-column vulnerability rows for
+// the given primary-key tuples so re-inserting updated
 // rows into the ReplacingMergeTree preserves every column.
 func (c *Client) QueryVulnerabilitiesByKeys(ctx context.Context, keys []CVSSBackfillKey) ([]models.Vulnerability, error) {
 	if len(keys) == 0 {
@@ -258,7 +338,6 @@ func (c *Client) QueryVulnerabilitiesByKeys(ctx context.Context, keys []CVSSBack
 				reachability, evidence_source, evidence_ref, evidence_at
 			FROM vulnerabilities FINAL
 			WHERE (sbom_id, vuln_id, purl) IN (?)
-				AND osv_json != ''
 		`, tuples)
 		if err != nil {
 			return nil, fmt.Errorf("failed to query vulnerabilities by keys for CVSS backfill: %w", err)

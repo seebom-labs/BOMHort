@@ -3,6 +3,7 @@ package osvsnapshot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -84,9 +85,10 @@ func (p *Provider) Close() {
 	}
 }
 
-// Scan is one evaluation run against one snapshot. It offers the two calls
-// the OSV consumers make (QueryBatch, HydrateVulns), both answered from the
-// same snapshot, and counts the coverage of everything it was asked about.
+// Scan is one evaluation run against one snapshot. It offers the calls the
+// OSV consumers make (QueryBatch, HydrateVulns, GetVulnerability), all
+// answered from the same snapshot, and counts the coverage of the PURLs it
+// was asked about.
 type Scan struct {
 	snap *Snapshot
 
@@ -113,6 +115,20 @@ func (s *Scan) QueryBatch(ctx context.Context, purls []string) (*osv.BatchRespon
 // HydrateVulns returns full records from the scan's snapshot.
 func (s *Scan) HydrateVulns(ctx context.Context, ids []string) (map[string]*osv.VulnEntry, error) {
 	return s.snap.HydrateVulns(ctx, ids)
+}
+
+// GetVulnerability returns one record from the scan's snapshot. An id the
+// snapshot has no record for is osv.ErrNotFound, as osv.Client answers for
+// an id osv.dev does not know; a record that cannot be read is an error.
+func (s *Scan) GetVulnerability(ctx context.Context, id string) (*osv.VulnEntry, error) {
+	recs, err := s.snap.HydrateVulns(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	if e := recs[id]; e != nil {
+		return e, nil
+	}
+	return nil, fmt.Errorf("%w: %s", osv.ErrNotFound, id)
 }
 
 // Coverage returns what the scan could and could not evaluate so far.

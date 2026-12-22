@@ -129,15 +129,33 @@ reports the declared graph and does not second-guess it.
 
 ### Vulnerability ids and aliases {#vulnerability-ids}
 
+New scans fold osv.dev records whose IDs or `aliases` overlap into one finding
+per full PURL (including transitive overlaps). The highest-severity record
+supplies the metadata, with CVSS score, summary and then the lexicographically
+smallest ID as tie-breakers; an empty summary and missing affected-range data
+and CWE ids are filled from other group members without concatenating duplicate
+affected ranges. Discarded IDs remain in `aliases` and continue to match VEX
+and searches. The CVE refresher skips an already stored primary ID, but may add
+a better primary record whose ID was previously stored only as an alias. It
+reuses cached OSV records when their `modified` timestamp matches; if a stored
+alias cannot be revalidated, the related candidate is skipped rather than
+risking a duplicate. It does not rewrite or delete historical rows; a full
+re-scan is required to clean legacy duplicates.
+
 For Go, npm, PyPI and most other ecosystems OSV's primary id is `GHSA-…`, `GO-…` or `PYSEC-…`; the CVE is only one of its aliases (#412). Every finding therefore carries three id fields:
 
 | Field | Description |
 |-------|-------------|
 | `vuln_id` | The id OSV stores the finding under. Stable; use it to re-query OSV. |
-| `cve_id` | The CVE of the same flaw: `vuln_id` itself when that is a CVE, else the CVE among `aliases` (the smallest one in the rare case of several). Omitted when the flaw has no CVE. |
-| `aliases` | Every other OSV id of the flaw, sorted. Omitted when OSV lists none. |
+| `cve_id` | The CVE of the same flaw: `vuln_id` itself when that is a CVE, else the CVE among `aliases` (the smallest one in the rare case of several). Omitted when the flaw has no CVE, and for a distribution advisory that fixes several CVEs (see `aliases`). |
+| `aliases` | Every other OSV id of the flaw, sorted. Omitted when OSV lists none. osv.dev's distribution records (`DEBIAN-CVE-…`, `DSA-…`, `UBUNTU-CVE-…`, `ALPINE-CVE-…`, `RHSA-…`, `RLSA-…`) name their CVE only under OSV's `upstream`; when `upstream` names exactly one CVE, its ids are included too (#882). An advisory that fixes several CVEs (many `DSA-…`, `DLA-…`, `USN-…` and `RHSA-…` records) is not another name of any one of them, so its CVEs are not added: a VEX statement or KEV listing for one of them does not decide the advisory. Findings stored before this get the ids on the next `cve-refresher` run. |
 
 They appear on `/api/v1/vulnerabilities`, `/api/v1/sboms/{id}/vulnerabilities`, `/api/v1/projects/{name}/vulnerabilities`, the vulnerability facet of `/api/v1/search`, and on VEX statements (where `vuln_id` stays the id the VEX author wrote and `aliases` come from the findings it matches). Lookups accept **any** of the names: `/api/v1/vulnerabilities/CVE-2024-45338/affected-projects` finds the findings stored as `GO-2024-3333`, and search matches aliases. Older API versions returned `vuln_id` only; clients that ignore the new fields are unaffected.
+
+Single-CVE upstream records also include the canonical `CVE-…` alias when
+only a distribution-prefixed id is supplied. The upgrade backfill does not
+require stored `osv_json`: it fetches the upstream ids from OSV and preserves
+the original finding's other fields, including its discovery time.
 
 ### Advisory source and status {#advisory-source}
 
@@ -553,14 +571,28 @@ Unlike the bucket/directory ingestion path, the server cannot infer these from a
 }
 ```
 
-With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, default `false`), an upload with `?image=<ref>@sha256:<digest>` returns `200` with `"duplicate": true` if the digest already exists for the same cluster/namespace/project. For a different ownership tuple, BOMHort clones the existing parsed SBOM data and returns `"reused": true`; the uploaded document is not stored or parsed again. If identical content is still queued but has not yet been ingested, the upload returns `409` and can be retried after ingestion.
+Content deduplication is ownership-aware: an upload returns `200` with `"status": "duplicate"` if the identical content hash already exists for the same cluster, namespace, project, origin, and workload identity, and `202` with `"status": "pending"` and the existing `job_id` if that same ownership already has a queued job (concurrent identical uploads are serialised per content hash in-process, and concurrent cross-replica worker jobs defer until the first ingest finishes). For a different ownership tuple, BOMHort clones the existing parsed SBOM data and returns `200` with `"status": "reused"` and `"reused": true` without storing or parsing the document again. If identical content is still queued in the ingestion pipeline but has not yet been ingested, the upload returns `409` and can be retried once ingestion completes.
+
+With `DEDUP_BY_IMAGE_DIGEST=false`, distinct content hashes stay distinct even
+when their image metadata has the same digest. The gateway and worker use the
+content hash for the copy's identity, not the image digest.
+
+Explicit VEX uploads (`?sbom_id=`) deduplicate by both content hash and target
+SBOM. The same bytes can therefore be mapped to another SBOM copy; repeating
+the same mapping returns `200 duplicate`. Each target has a separate stable
+statement ID, so storing or retrying one mapping cannot replace the other.
+If the target already holds a cloned statement, mapping the same document,
+product and vulnerability adds no row, regardless of status or timestamps.
+Re-issue changed decisions with a new document `@id`, as described in the FAQ.
+
+With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, default `false`), an upload with `?image=<ref>@sha256:<digest>` performs this deduplication and reuse keyed by container image digest.
 
 **Errors:**
 - `400` — Missing `X-Filename` header, unsupported file extension, empty body, malformed image/source metadata, or content that fails validation (SBOM uploads must be a single well-formed JSON object; VEX uploads must be a valid OpenVEX document — see below)
 - `403` — `AUTH_ENABLED` is not `true` on this instance
 - `413` — Body exceeds `MAX_UPLOAD_SIZE_MB` or `MAX_DOCUMENT_SIZE_MB`
 - `429` — All concurrent upload slots are occupied; retry after the `Retry-After` value
-- `409` — Image digest reuse is enabled but identical content is still queued and has not been ingested yet
+- `409` — Identical SBOM content is still queued and has not been ingested yet
 - `500` — Storage (S3 or local) or ingestion-queue failure
 - `503` — No push-storage backend is configured (no `skipScan` S3 bucket, and `SBOM_DIR` isn't writable or is disabled with `SBOM_DIR_DISABLED=true`)
 

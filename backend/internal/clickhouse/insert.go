@@ -18,6 +18,7 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 			document_name, document_namespace, sha256_hash,
 			creation_date, creator_tools, cluster, namespace, project,
 			workload_kind, workload_name, workload_uid,
+			producer_identifiers,
 			source_repo, source_ref, document_version, tags,
 			parent, root_purl, supplier, origin, image_ref, image_digest,
 			quality_score, quality_flags, uploaded_by
@@ -29,6 +30,10 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 	qualityFlags := sbom.QualityFlags
 	if qualityFlags == nil {
 		qualityFlags = []string{}
+	}
+	producerIdentifiers := sbom.ProducerIdentifiers
+	if producerIdentifiers == nil {
+		producerIdentifiers = map[string]string{}
 	}
 
 	if err := batch.Append(
@@ -47,6 +52,7 @@ func (c *Client) InsertSBOM(ctx context.Context, sbom *models.SBOM) error {
 		sbom.WorkloadKind,
 		sbom.WorkloadName,
 		sbom.WorkloadUID,
+		producerIdentifiers,
 		sbom.SourceRepo,
 		sbom.SourceRef,
 		sbom.DocumentVersion,

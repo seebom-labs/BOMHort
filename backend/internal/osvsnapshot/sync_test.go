@@ -571,3 +571,33 @@ func TestRequiredEcosystems(t *testing.T) {
 		t.Fatalf("RequiredEcosystems = %v, want %v", got, want)
 	}
 }
+
+// The refresher's upstream alias backfill (#882) fetches records one by one.
+// In local mode the scan answers it from the snapshot, with osv.ErrNotFound
+// for an id the snapshot has no record for, like osv.dev's 404.
+func TestScanGetVulnerability(t *testing.T) {
+	srv := newExportServer(t)
+	rec := debianRecord("DEBIAN-CVE-2023-4911", "3.0.11-1~deb12u2")
+	rec.Upstream = []string{"CVE-2023-4911"}
+	srv.set("Debian/all.zip", exportZip(t, rec), "")
+	dir := t.TempDir()
+	mustSync(t, srv.options(dir, "Debian"))
+	p := NewProvider(dir, nil)
+	defer p.Close()
+	scan, err := p.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scan.Close()
+
+	got, err := scan.GetVulnerability(context.Background(), "DEBIAN-CVE-2023-4911")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "DEBIAN-CVE-2023-4911" || !reflect.DeepEqual(got.Upstream, []string{"CVE-2023-4911"}) {
+		t.Fatalf("GetVulnerability = %+v, want the record with its upstream id", got)
+	}
+	if _, err := scan.GetVulnerability(context.Background(), "DSA-0000-1"); !errors.Is(err, osv.ErrNotFound) {
+		t.Fatalf("GetVulnerability(unknown) error = %v, want osv.ErrNotFound", err)
+	}
+}

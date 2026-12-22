@@ -137,10 +137,39 @@ SemVer for `SEMVER` ranges. A record that cannot be evaluated (an `ECOSYSTEM`
 range for an ecosystem without a comparator, an unparsable version) is
 skipped and osv.dev decides — a version is never guessed.
 
-Two records describe the same flaw when their ids, aliases or `related` ids
+For **osv.dev results**, records for the same full PURL are folded into one
+finding when their IDs or `aliases` overlap, including transitive overlaps.
+The record with the highest severity supplies the metadata; CVSS score, a
+non-empty summary and then the lexicographically smallest ID break ties. An
+empty summary, missing affected data or fix, and missing CWE IDs are filled
+from the other records in the alias group. Existing affected data is not
+concatenated, which avoids duplicate versions and unrelated fix ranges. Every
+other ID and alias is retained in `aliases`, so VEX statements naming any of
+them still match. `related` and `upstream` alone do not merge osv.dev records.
+Distribution release/range checks run before OSV-only folding. In feed matching,
+raw OSV identities are retained for matching, while a valid release-specific
+OSV record is preferred for the finding's metadata.
+
+The CVE refresher applies the same rule and skips an already stored primary ID.
+If a later OSV response offers a better primary record under an alias already
+stored, the refresher compares both records and may add the better primary
+without rewriting or deleting the older row. It reuses cached OSV records when
+their `modified` timestamp matches the batch response; if an existing alias
+cannot be revalidated, the related new candidate is skipped to avoid inserting
+a duplicate. Existing duplicate rows are **not** merged or deleted
+automatically; clearing them requires a full re-scan. In particular,
+`make re-scan` removes and rebuilds findings for the whole instance: plan that
+operation rather than running it against shared data casually.
+
+For **advisory-feed matching**, two records describe the same flaw when their ids, aliases or `related` ids
 overlap. Feeds such as Wolfi's mint their own ids and list the CVE under
 `related`; it is folded into the finding's aliases, so VEX statements and the
-CVE column see it.
+CVE column see it. osv.dev's own distribution records (`DEBIAN-CVE-…`,
+`DSA-…`, `RHSA-…`) list the CVE under `upstream`, which counts the same way
+when it names exactly one CVE (#882); an advisory fixing several CVEs is not
+matched to a record about one of them.
+The canonical `CVE-…` alias is retained even when `upstream` names it only
+inside a distribution id, so CVE lookups, KEV and EPSS see the same flaw.
 
 | Situation | Result |
 |-----------|--------|

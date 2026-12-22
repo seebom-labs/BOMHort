@@ -3,10 +3,12 @@ package advisory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
+	"github.com/seebom-labs/bomhort/backend/internal/osvutil"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -335,9 +337,38 @@ func evaluate(e osv.VulnEntry, p purl) (verdict, bool) {
 
 // combine merges the feed verdicts and osv.dev hits of one PURL.
 func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
+	originalIDs := make(map[string]map[string]struct{}, len(hits))
+	for _, h := range hits {
+		originalIDs[h.ID] = identity(h)
+	}
+	folded := osvutil.Deduplicate(hits)
+	valid := FromOSV(p, hits)
+	for i := range folded {
+		for _, f := range valid {
+			if f.Entry.ID == folded[i].ID || slices.Contains(folded[i].Aliases, f.Entry.ID) {
+				aliases := append(slices.Clone(folded[i].Aliases), folded[i].ID)
+				summary := folded[i].Summary
+				folded[i] = f.Entry
+				aliases = slices.DeleteFunc(aliases, func(id string) bool { return strings.EqualFold(id, folded[i].ID) })
+				slices.Sort(aliases)
+				folded[i].Aliases = slices.Compact(aliases)
+				if folded[i].Summary == "" {
+					folded[i].Summary = summary
+				}
+				break
+			}
+		}
+	}
+	hits = folded
 	hitIDs := make([]map[string]struct{}, len(hits))
 	for i, h := range hits {
 		hitIDs[i] = identity(h)
+		// Feed matching also needs related/upstream links on discarded records.
+		for _, id := range append([]string{h.ID}, h.Aliases...) {
+			for linked := range originalIDs[id] {
+				hitIDs[i][linked] = struct{}{}
+			}
+		}
 	}
 	consumed := make([]bool, len(hits))
 	var decided []map[string]struct{}
@@ -446,8 +477,10 @@ func hasOtherDistroReleases(e osv.VulnEntry, p purl) bool {
 }
 
 // mergeAliases returns base's aliases plus every id the feed record is known
-// under, without base's own id. Feed records list the CVE under related, so
-// it is folded in here: VEX matching and the CVE column read aliases only.
+// under, without base's own id. Feed records list the CVE under related, and
+// osv.dev's distribution records under upstream (#882), so both are folded
+// in here: VEX matching and the CVE column read aliases only. upstream counts
+// only when it names one CVE (osvutil.UpstreamAliases), as in identity.
 func mergeAliases(base, feed osv.VulnEntry) []string {
 	set := map[string]struct{}{}
 	var out []string
@@ -469,12 +502,18 @@ func mergeAliases(base, feed osv.VulnEntry) []string {
 	for _, id := range base.Related {
 		add(id)
 	}
+	for _, id := range osvutil.UpstreamAliases(base) {
+		add(id)
+	}
 	if feed.ID != "" {
 		add(feed.ID)
 		for _, id := range feed.Aliases {
 			add(id)
 		}
 		for _, id := range feed.Related {
+			add(id)
+		}
+		for _, id := range osvutil.UpstreamAliases(feed) {
 			add(id)
 		}
 	}

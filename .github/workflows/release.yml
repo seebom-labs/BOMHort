@@ -257,7 +257,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24 # Bundles npm 11; trusted publishing requires npm >= 11.5.1.
           registry-url: https://registry.npmjs.org
           cache: npm
           cache-dependency-path: ui/package-lock.json
@@ -412,7 +412,7 @@ jobs:
           } > release-notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v2.3.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v2.3.2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           # Only used when the tag does not exist yet (manual RC runs): tag the
@@ -426,6 +426,5 @@ jobs:
             bomhort-${{ env.VERSION }}.spdx.json.intoto.jsonl
           draft: false
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-
 
 
