@@ -27,6 +27,11 @@ type Client struct {
 
 	// archivedListMu serialises unscoped QueryArchivedPackages calls.
 	archivedListMu sync.Mutex
+
+	// registryStored holds the registry_license_cache values this client has
+	// read or written (registry -> package -> spdx_id).
+	registryStoredMu sync.Mutex
+	registryStored   map[string]map[string]string
 }
 
 // buildTLSConfig creates a *tls.Config according to the ClickHouse configuration.
