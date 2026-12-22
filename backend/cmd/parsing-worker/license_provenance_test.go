@@ -3,11 +3,16 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/seebom-labs/bomhort/backend/internal/clearlydefined"
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
+	"github.com/seebom-labs/bomhort/backend/internal/npm"
 )
 
 // plainResolver resolves nothing and does not implement explainer.
@@ -58,7 +63,7 @@ func TestUnresolvedReasonPrecedence(t *testing.T) {
 		{"no purl", "", false, license.ReasonNoPURL},
 		{"uncovered ecosystem", "pkg:deb/debian/libc6@2.36", false, license.ReasonUnsupported},
 		{"not a purl", "left-pad", false, license.ReasonUnsupported},
-		{"later resolver is more specific", "pkg:pypi/a@1", false, license.ReasonNotPublished},
+		{"registry beats deps.dev", "pkg:pypi/a@1", false, license.ReasonNotPublished},
 		{"empty reason does not override", "pkg:pypi/b@1", false, license.ReasonNoLicenseUpstream},
 		{"covered but nobody explains", "pkg:cargo/c@1", false, license.ReasonUnresolved},
 		{"covered, no resolver at all", "pkg:nuget/D@1", false, license.ReasonUnresolved},
@@ -69,6 +74,96 @@ func TestUnresolvedReasonPrecedence(t *testing.T) {
 				t.Errorf("unresolvedReason(%q, root=%v) = %q, want %q", tt.purl, tt.isRoot, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestUnresolvedReasonAuthority pins that the reason for an unresolved
+// package comes from the most authoritative resolver that has one, not from
+// the last one in the chain: npm, deps.dev and ClearlyDefined all cover npm
+// purls, and ClearlyDefined answers every versioned purl, published or not.
+func TestUnresolvedReasonAuthority(t *testing.T) {
+	npmReg := registryResolver{"npm", &fakeRegistry{prefixes: []string{"pkg:npm/"}, known: map[string]outcome{
+		"pkg:npm/internal-ui@1.0.0": {reason: license.ReasonNotPublished},
+		"pkg:npm/fresh@2.0.0":       {reason: license.ReasonNoLicenseUpstream},
+	}}}
+	depsdev := registryResolver{"depsdev", &fakeRegistry{prefixes: []string{"pkg:npm/", "pkg:pypi/", "pkg:cargo/"}, known: map[string]outcome{
+		"pkg:npm/internal-ui@1.0.0": {reason: license.ReasonNotPublished},
+		"pkg:npm/fresh@2.0.0":       {reason: license.ReasonNotPublished}, // not indexed yet
+		"pkg:pypi/legacy@0.1":       {reason: license.ReasonNoLicenseUpstream},
+	}}}
+	pypiReg := registryResolver{"pypi", &fakeRegistry{prefixes: []string{"pkg:pypi/"}, known: map[string]outcome{
+		"pkg:pypi/legacy@0.1": {}, // transport error: no reason
+	}}}
+	cd := registryResolver{license.SourceClearlyDefined, &fakeRegistry{covers: coveredByClearlyDefined, known: map[string]outcome{
+		"pkg:npm/internal-ui@1.0.0": {reason: license.ReasonNoLicenseUpstream},
+		"pkg:npm/fresh@2.0.0":       {reason: license.ReasonNotHarvested},
+		"pkg:pypi/legacy@0.1":       {reason: license.ReasonNotHarvested},
+		"pkg:cargo/flaky@1.0.0":     {reason: license.ReasonNotHarvested},
+	}}}
+
+	tests := []struct {
+		name string
+		purl string
+		want string
+	}{
+		{"registry not-published beats ClearlyDefined", "pkg:npm/internal-ui@1.0.0", license.ReasonNotPublished},
+		{"registry beats deps.dev and ClearlyDefined", "pkg:npm/fresh@2.0.0", license.ReasonNoLicenseUpstream},
+		{"deps.dev beats ClearlyDefined", "pkg:pypi/legacy@0.1", license.ReasonNoLicenseUpstream},
+		{"ClearlyDefined explains what nobody else could", "pkg:cargo/flaky@1.0.0", license.ReasonNotHarvested},
+		{"nobody explains", "pkg:cargo/unknown@1.0.0", license.ReasonUnresolved},
+	}
+	chains := map[string][]registryResolver{
+		"production order": {npmReg, depsdev, pypiReg, cd},
+		"reversed order":   {cd, pypiReg, depsdev, npmReg},
+	}
+	for chainName, chain := range chains {
+		for _, tt := range tests {
+			t.Run(chainName+"/"+tt.name, func(t *testing.T) {
+				if got := unresolvedReason(chain, tt.purl, false); got != tt.want {
+					t.Errorf("unresolvedReason(%q) = %q, want %q", tt.purl, got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// TestResolvePackageLicenses_ClearlyDefinedKeepsNotPublished runs the real npm
+// and ClearlyDefined resolvers against local servers. npm does not know the
+// package; ClearlyDefined returns a definition without a license, as it does
+// for packages it never harvested. npm's definite answer must be recorded.
+func TestResolvePackageLicenses_ClearlyDefinedKeepsNotPublished(t *testing.T) {
+	npmSrv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(npmSrv.Close)
+	cdSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/definitions" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"npm/npmjs/-/internal-ui/1.0.0":{"licensed":{"declared":""}}}`)
+	}))
+	t.Cleanup(cdSrv.Close)
+
+	cd := clearlydefined.NewResolverWithRegistry(cdSrv.URL)
+	resolvers := []registryResolver{
+		{"npm", npm.NewResolverWithRegistry(npmSrv.URL)},
+		{license.SourceClearlyDefined, cd},
+	}
+	purls := []string{"pkg:npm/internal-ui@1.0.0"}
+	licenses := []string{"NOASSERTION"}
+
+	sources, _, err := resolvePackageLicenses(context.Background(), nil, resolvers, purls, licenses, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources[0] != license.ReasonNotPublished {
+		t.Errorf("source = %q, want %q", sources[0], license.ReasonNotPublished)
+	}
+	// ClearlyDefined keeps its own answer in its cache; only the precedence
+	// between resolvers decides what is recorded for the package.
+	wantCache := license.NegativeCacheValue(license.ReasonNoLicenseUpstream)
+	if got := cd.CacheEntries()["npm/npmjs/-/internal-ui/1.0.0"]; got != wantCache {
+		t.Errorf("ClearlyDefined cache = %q, want %q", got, wantCache)
 	}
 }
 
