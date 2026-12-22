@@ -11,13 +11,13 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
-// TestQuerySBOMSourceFileNotFound checks that an unknown SBOM is reported as
+// TestQuerySBOMSourceFileNotFoundSeeded checks that an unknown SBOM is reported as
 // ErrSBOMNotFound, which the download handler answers with 404, and not as a
 // generic error it would answer with 500 (#758).
 //
 // Writes to sboms, so run it only against a disposable database. Skipped
-// unless CLICKHOUSE_HOST is set.
-func TestQuerySBOMSourceFileNotFound(t *testing.T) {
+// unless CLICKHOUSE_HOST is set. Named *Seeded so CI's ClickHouse smoke test runs it.
+func TestQuerySBOMSourceFileNotFoundSeeded(t *testing.T) {
 	c := testClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
