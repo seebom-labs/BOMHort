@@ -186,7 +186,7 @@ jobs:
         env:
           CLICKHOUSE_IMAGE: ${{ matrix.clickhouse.image }}
         run: |
-          for db in bomhort bomhort_crypto_test bomhort_cbom_worker_test bomhort_repair_worker_test; do
+          for db in bomhort bomhort_crypto_test bomhort_cbom_worker_test bomhort_repair_worker_test bomhort_refresher_test; do
             docker run --rm --network host "$CLICKHOUSE_IMAGE" clickhouse-client \
               --host 127.0.0.1 --query "CREATE DATABASE IF NOT EXISTS $db"
             for f in db/migrations/*.up.sql; do
@@ -233,6 +233,13 @@ jobs:
         run: |
           CLICKHOUSE_DATABASE=bomhort_cbom_worker_test go test ./cmd/parsing-worker/ -count=1 -run '^TestProcessCBOMIntegration$' -v
           CLICKHOUSE_DATABASE=bomhort_repair_worker_test go test ./cmd/parsing-worker/ -count=1 -run '^TestCryptoRepairVerifiedSourceIntegration$' -v
+
+      - name: Run cve-refresher ClickHouse integration tests
+        env:
+          CLICKHOUSE_HOST: 127.0.0.1
+          CLICKHOUSE_PORT: "9000"
+          CLICKHOUSE_DATABASE: bomhort_refresher_test
+        run: go test ./cmd/cve-refresher/ -count=1 -run '^TestReconcilePrivatePreservesEvidenceAndSLAClockIntegration$' -v
 
   frontend:
     name: Frontend (Angular)
