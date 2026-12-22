@@ -1,4 +1,4 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-reset
+.PHONY: help dev dev-up dev-down dev-logs dev-reset cve-refresh backfill-cvss
 .PHONY: demo-fleet demo-fleet-verify demo-fleet-down
 .PHONY: demo-catalogue demo-catalogue-verify demo-catalogue-down
 .PHONY: ch-shell ch-migrate
@@ -88,6 +88,11 @@ cve-refresh: migrate ## Run a CVE refresh (check all PURLs for new vulnerabiliti
 	@docker compose --profile cve-refresh up --build --force-recreate cve-refresher
 	@echo "✅ CVE refresh complete."
 
+backfill-cvss: migrate ## Backfill missing CVSS scores (e.g. CVSS v4.0) from stored osv_json
+	@echo "🔢 Backfilling CVSS scores from stored osv_json..."
+	@docker compose --profile cve-refresh run --rm --build cve-refresher -backfill-cvss
+	@echo "✅ CVSS backfill complete."
+
 re-ingest: ## Re-trigger the Ingestion Watcher (scans for new files)
 	docker compose up --force-recreate ingestion-watcher
 
@@ -107,6 +112,10 @@ re-scan: migrate ## Reset all data + queue, then re-ingest (e.g. after enabling 
 		--query "TRUNCATE TABLE sbom_packages"
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
 		--query "TRUNCATE TABLE sboms"
+	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
+		--query "TRUNCATE TABLE crypto_assets"
+	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
+		--query "TRUNCATE TABLE crypto_documents"
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort \
 		--query "TRUNCATE TABLE vex_statements" 2>/dev/null || true
 	@echo "♻️  Rebuilding services with latest code..."
@@ -132,7 +141,7 @@ DEMO_FLEET_ENV = SBOM_SOURCE_DIR=./examples/fleet \
 demo-fleet: migrate ## Wipe all data and ingest the bundled multi-cluster demo fleet (examples/fleet)
 	@echo "Clearing all data tables and queue..."
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort --multiquery --query \
-		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
+		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE crypto_assets; TRUNCATE TABLE crypto_documents; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
 	@echo "Starting stack against examples/fleet with INGEST_PATH_LAYOUT=cluster/namespace/project..."
 	@$(DEMO_FLEET_ENV) docker compose up --build -d --force-recreate api-gateway parsing-worker ui
 	@$(DEMO_FLEET_ENV) docker compose up --build --force-recreate ingestion-watcher
@@ -174,7 +183,7 @@ DEMO_CATALOGUE_ENV = INGEST_PATH_LAYOUT=project \
 demo-catalogue: migrate ## Wipe all data and ingest the bundled project catalogue (examples/catalogue)
 	@echo "Clearing all data tables and queue..."
 	@docker compose exec -T clickhouse clickhouse-client --database=bomhort --multiquery --query \
-		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
+		"TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE license_compliance; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE crypto_assets; TRUNCATE TABLE crypto_documents; TRUNCATE TABLE vex_statements; TRUNCATE TABLE document_store;"
 	@$(DEMO_CATALOGUE_ENV) docker compose up --build -d --force-recreate api-gateway ui
 	@for tier in sandbox:sandbox-applications incubating:incubating graduated:graduated; do \
 		dir=$${tier%%:*}; tag=$${tier##*:}; \
@@ -369,7 +378,7 @@ kind-reingest: ## Re-ingest all SBOMs in Kind (no re-download, truncates data + 
 	@source local/secrets.env 2>/dev/null; \
 	kubectl exec -n bomhort chi-bomhort-clickhouse-bomhort-cluster-0-0-0 -c clickhouse -- \
 		clickhouse-client --database=bomhort --password="$${CLICKHOUSE_PASSWORD:-bomhort}" --multiquery \
-		--query "TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE license_compliance; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE vex_statements;"
+		--query "TRUNCATE TABLE ingestion_queue; TRUNCATE TABLE license_compliance; TRUNCATE TABLE vulnerabilities; TRUNCATE TABLE sbom_packages; TRUNCATE TABLE sboms; TRUNCATE TABLE crypto_assets; TRUNCATE TABLE crypto_documents; TRUNCATE TABLE vex_statements;"
 	@echo "♻️  Triggering ingestion watcher..."
 	@kubectl create job --from=cronjob/bomhort-ingestion-watcher bomhort-reingest-$$(date +%s) -n bomhort
 	@echo "✅ Re-ingest started. Workers will re-process all SBOMs from the PVC."

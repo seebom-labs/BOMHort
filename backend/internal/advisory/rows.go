@@ -11,11 +11,21 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
-// FromOSV wraps osv.dev hits as findings, for callers without feeds.
+// FromOSV verifies release/range rules before folding alias-equivalent hits.
 func FromOSV(purl string, hits []osv.VulnEntry) []Finding {
-	out := make([]Finding, len(hits))
-	for i, h := range hits {
-		out[i] = Finding{PURL: purl, Entry: h, Source: OSVSource}
+	var valid []osv.VulnEntry
+	for _, h := range hits {
+		if _, ok := FilterOSVHit(purl, h); ok {
+			valid = append(valid, h)
+		}
+	}
+	var out []Finding
+	for _, entry := range osvutil.Deduplicate(valid) {
+		f, ok := FilterOSVHit(purl, entry)
+		if ok {
+			f.Entry = entry
+			out = append(out, f)
+		}
 	}
 	return out
 }
@@ -28,11 +38,15 @@ func (f Finding) Vulnerability(sbomID uuid.UUID, sourceFile string, depth uint16
 		v.AdvisorySource = OSVSource
 	}
 	v.AdvisoryStatus = f.Status
-	if f.Source != OSVSource && f.Source != "" {
-		// The feed's fixed version is the one that applies to this
-		// package: osv.dev's is the upstream fix, which a distro may
-		// never ship under that version string.
+	if (f.Source != OSVSource && f.Source != "") || f.fixDecided {
+		// Use the release/feed fix version when evaluated: osv.dev's top-level
+		// ExtractFixedVersion returns the first fix across any release, and a
+		// release without a fix should keep "".
 		v.FixedVersion = f.FixedVersion
+	} else if fixed, ok := FixedVersionFor(f.Entry, f.PURL); ok {
+		// osv.dev's entry names the fixes of every package and release
+		// line it affects; only this package's version's fix applies.
+		v.FixedVersion = fixed
 	}
 	if len(f.Components) > 0 {
 		if raw, err := json.Marshal(f.Components); err == nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/seebom-labs/bomhort/backend/internal/depgraph"
+	"github.com/seebom-labs/bomhort/backend/internal/remediation"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
 )
 
@@ -138,14 +139,24 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		stats.EffectiveVulnerabilities = stats.TotalVulnerabilities
 	}
 
+	overdue, due7d, err := c.queryRemediationCounts(ctx, w, args)
+	if err != nil {
+		return nil, err
+	}
+	stats.OverdueCount = overdue
+	stats.DueWithin7DCount = due7d
+
 	// Last CVE refresh info.
 	lastRefresh, err := c.QueryLastRefreshTime(ctx)
-	if err == nil && !lastRefresh.IsZero() {
+	if err != nil {
+		return nil, err
+	}
+	if !lastRefresh.IsZero() {
 		stats.LastCVERefresh = lastRefresh.Format(time.RFC3339)
 		// Count vulns found in the most recent refresh.
 		if err := c.Conn.QueryRow(ctx, `
 			SELECT ifNull(new_vulns_found, 0)
-			FROM cve_refresh_log FINAL
+			FROM cve_refresh_log
 			WHERE status = 'completed'
 			ORDER BY finished_at DESC
 			LIMIT 1
@@ -168,19 +179,32 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		return nil, fmt.Errorf("failed to query quality stats: %w", err)
 	}
 
-	// Origin breakdown (#455): how many SBOMs were produced under each provenance class.
+	// KEV-listed findings count (#410).
+	if err := c.Conn.QueryRow(ctx,
+		"SELECT countIf("+kevPredicate+") FROM vulnerabilities FINAL"+w, args...).Scan(&stats.KEVCount); err != nil {
+		return nil, fmt.Errorf("failed to count KEV findings: %w", err)
+	}
+
+	// Origin breakdown (#455): how many SBOMs were produced under each
+	// provenance class. Scoped by the same filter as total_sboms, so the
+	// breakdown adds up to the SBOMs the rest of the response counts.
 	stats.OriginBreakdown = make(map[string]uint64)
 	originRows, err := c.Conn.Query(ctx,
-		"SELECT origin, count() AS cnt FROM sboms FINAL WHERE origin != '' GROUP BY origin")
-	if err == nil {
-		defer originRows.Close()
-		for originRows.Next() {
-			var o string
-			var cnt uint64
-			if err := originRows.Scan(&o, &cnt); err == nil {
-				stats.OriginBreakdown[o] = cnt
-			}
+		"SELECT origin, count() AS cnt FROM sboms FINAL"+w+" GROUP BY origin HAVING origin != ''", args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query origin breakdown: %w", err)
+	}
+	defer originRows.Close()
+	for originRows.Next() {
+		var o string
+		var cnt uint64
+		if err := originRows.Scan(&o, &cnt); err != nil {
+			return nil, fmt.Errorf("failed to scan origin row: %w", err)
 		}
+		stats.OriginBreakdown[o] = cnt
+	}
+	if err := originRows.Err(); err != nil {
+		return nil, fmt.Errorf("origin breakdown rows: %w", err)
 	}
 
 	return stats, nil
@@ -194,19 +218,20 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 // rule the project listing and project page use, so "the SBOMs of
 // kubernetes" is eleven documents and not every path containing the word.
 // origin (#455), when non-empty, restricts to SBOMs produced with that origin class.
+// cluster, workloadKind, workloadName, workloadUID filter by runtime ownership/workload identity (#458).
 // minQuality (#537), when > 0, restricts the list to SBOMs with quality_score >= minQuality.
 // The filters compose.
-func (c *Client) QuerySBOMs(ctx context.Context, page, pageSize uint64, search, project, origin string, minQuality uint8) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-	return c.querySBOMs(ctx, page, pageSize, search, project, origin, minQuality, "", "")
+func (c *Client) QuerySBOMs(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
+	return c.querySBOMs(ctx, page, pageSize, search, project, cluster, origin, workloadKind, workloadName, workloadUID, minQuality, "", "")
 }
 
 // QuerySBOMsByImage adds digest and image-reference prefix filters to the
 // regular SBOM listing filters.
-func (c *Client) QuerySBOMsByImage(ctx context.Context, page, pageSize uint64, search, project, origin string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
-	return c.querySBOMs(ctx, page, pageSize, search, project, origin, minQuality, digest, imagePrefix)
+func (c *Client) QuerySBOMsByImage(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
+	return c.querySBOMs(ctx, page, pageSize, search, project, cluster, origin, workloadKind, workloadName, workloadUID, minQuality, digest, imagePrefix)
 }
 
-func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, project, origin string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
+func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, project, cluster, origin, workloadKind, workloadName, workloadUID string, minQuality uint8, digest, imagePrefix string) (*dto.PaginatedResponse[dto.SBOMListItem], error) {
 	if page == 0 {
 		page = 1
 	}
@@ -224,6 +249,22 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 	if origin != "" {
 		conds = append(conds, "s.origin = ?")
 		whereArgs = append(whereArgs, origin)
+	}
+	if cluster != "" {
+		conds = append(conds, "s.cluster = ?")
+		whereArgs = append(whereArgs, cluster)
+	}
+	if workloadKind != "" {
+		conds = append(conds, "s.workload_kind = ?")
+		whereArgs = append(whereArgs, workloadKind)
+	}
+	if workloadName != "" {
+		conds = append(conds, "s.workload_name = ?")
+		whereArgs = append(whereArgs, workloadName)
+	}
+	if workloadUID != "" {
+		conds = append(conds, "s.workload_uid = ?")
+		whereArgs = append(whereArgs, workloadUID)
 	}
 	if search != "" {
 		conds = append(conds, "(s.document_name ILIKE ? OR s.source_file ILIKE ?)")
@@ -270,6 +311,10 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			s.namespace,
 			s.project,
 			s.origin,
+			s.uploaded_by,
+			s.workload_kind,
+			s.workload_name,
+			s.workload_uid,
 			ifNull(p.pkg_count, 0) AS package_count,
 			ifNull(v.vuln_count, 0) AS vuln_count,
 			s.quality_score,
@@ -305,7 +350,8 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 			&item.DocumentName, &item.DocumentVersion, &ingestedAt,
 			&item.SourceRepo, &item.SourceRef,
 			&item.ImageRef, &item.ImageDigest,
-			&item.Cluster, &item.Namespace, &item.Project, &item.Origin,
+			&item.Cluster, &item.Namespace, &item.Project, &item.Origin, &item.UploadedBy,
+			&item.WorkloadKind, &item.WorkloadName, &item.WorkloadUID,
 			&item.PackageCount, &item.VulnCount,
 			&item.QualityScore, &item.QualityFlags,
 		); err != nil {
@@ -320,6 +366,13 @@ func (c *Client) querySBOMs(ctx context.Context, page, pageSize uint64, search, 
 
 	if items == nil {
 		items = []dto.SBOMListItem{}
+	}
+
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close sbom rows: %w", err)
+	}
+	if err := c.addCryptoListCounts(ctx, items); err != nil {
+		return nil, err
 	}
 
 	return &dto.PaginatedResponse[dto.SBOMListItem]{
@@ -395,6 +448,8 @@ type VulnFilter struct {
 	// exploit code. Honoured by the finding listings (vulnWhere), not by the
 	// dashboard counts.
 	ExploitAvailable bool
+	// KEVOnly (?kev=true) keeps only findings listed in the KEV catalogue (#410).
+	KEVOnly bool
 	// Origin (#455) restricts to findings from SBOMs produced under that origin.
 	Origin string
 	// CWE filters findings by weakness class (#409): ?cwe=CWE-79. Exact
@@ -402,6 +457,22 @@ type VulnFilter struct {
 	CWE string
 	// Source filters findings by advisory_source ("private", "osv", etc.).
 	Source string
+	// MinCVSS (#408) keeps findings with cvss_score >= *MinCVSS.
+	MinCVSS *float32
+	// Sort (#408, #64) selects an explicit ordering ("cvss_score",
+	// "epss_score"); empty keeps the default severity + discovery order.
+	Sort string
+	// Status filters findings by derived remediation_status (#411):
+	// open, in_progress, mitigated, fixed, not_affected, or overdue.
+	Status string
+}
+
+// VulnListOptions carries optional CVSS and KEV filtering and ordering for
+// per-SBOM and per-project vulnerability listings (#408, #410).
+type VulnListOptions struct {
+	MinCVSS *float32
+	Sort    string
+	KEVOnly bool
 }
 
 // ownerPredicate restricts sbom_id to the SBOMs matching f, or returns ""
@@ -468,6 +539,10 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 		preds = append(preds, "advisory_source = ?")
 		args = append(args, f.Source)
 	}
+	if f.MinCVSS != nil {
+		preds = append(preds, "cvss_score >= ?")
+		args = append(args, *f.MinCVSS)
+	}
 	owner, ownerArgs := ownerPredicate(f, false)
 	if owner != "" {
 		preds = append(preds, owner)
@@ -476,6 +551,9 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 	if f.ExploitAvailable {
 		preds = append(preds, exploitPredicate)
 	}
+	if f.KEVOnly {
+		preds = append(preds, kevPredicate)
+	}
 	if len(preds) == 0 {
 		return "", nil
 	}
@@ -483,9 +561,25 @@ func vulnWhere(scope string, f VulnFilter) (string, []any) {
 }
 
 func vulnerabilityListSQL(scopeWhere string) string {
+	return vulnerabilityListSQLSorted(scopeWhere, "")
+}
+
+func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
+	orderBy := "v.severity ASC, if(" + kevPredicateFor("v") + ", 0, 1) ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
+	epssJoin := ""
+	switch sortBy {
+	case "cvss_score":
+		orderBy = "v.cvss_score DESC, " + orderBy
+	case "epss_score":
+		// Joins the external table withEPSSSortTable sends. Unscored
+		// findings join as 0 and sort with the lowest scores.
+		epssJoin = `
+		LEFT JOIN ` + epssSortTable + ` AS ep ON ep.vuln_id = v.vuln_id`
+		orderBy = "ep.epss_score DESC, " + orderBy
+	}
 	return `
 		SELECT
-			v.vuln_id, v.severity, v.purl, v.summary,
+			v.vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
 			v.dependency_depth, v.aliases, v.cwe_ids,
 			v.advisory_source, v.advisory_status, v.component_location,
@@ -533,8 +627,8 @@ func vulnerabilityListSQL(scopeWhere string) string {
 			GROUP BY f.sbom_id, f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id
 			AND vx.purl = v.purl
-			AND vx.sbom_id = toString(v.sbom_id)
-		ORDER BY v.severity ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC
+			AND vx.sbom_id = toString(v.sbom_id)` + epssJoin + `
+		ORDER BY ` + orderBy + `
 `
 }
 
@@ -547,7 +641,7 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	var components string
 	var hasNoDepGraph uint8
 	if err := rows.Scan(
-		&item.VulnID, &item.Severity, &item.PURL,
+		&item.VulnID, &item.Severity, &item.CVSSScore, &item.CVSSVector, &item.CVSSVersion, &item.PURL,
 		&item.Summary, &item.FixedVersion, &item.SourceFile,
 		&discoveredAt, &depth, &aliases, &item.CWEIDs,
 		&item.AdvisorySource, &item.AdvisoryStatus, &components,
@@ -584,23 +678,27 @@ func scanVulnerabilityListRow(rows driver.Rows) (dto.VulnerabilityListItem, erro
 	if !evidenceAt.IsZero() && evidenceAt.Unix() > 0 {
 		item.EvidenceAt = evidenceAt.Format(time.RFC3339)
 	}
+	remediation.ApplyToItem(remediation.GetPolicy(), &item, time.Now().UTC())
 	return item, nil
 }
 
 // VulnerabilityCursor streams the rows of the instance-wide finding listing
 // one at a time (#266). Close it when done.
 //
-// Rows are read ahead in batches of streamBatch so exploit references can be
-// looked up once per batch instead of once per row; memory stays bounded by
-// the batch, not by the export.
+// Rows are read ahead in batches of streamBatch so exploit references can
+// be looked up once per batch instead of once per row; memory stays bounded
+// by the batch, not by the export. EPSS scores are loaded once, before the
+// first row (preloadEPSSScores).
 type VulnerabilityCursor struct {
-	c    *Client
-	ctx  context.Context
-	rows driver.Rows
-	buf  []dto.VulnerabilityListItem
-	pos  int
-	item dto.VulnerabilityListItem
-	err  error
+	c          *Client
+	ctx        context.Context
+	rows       driver.Rows
+	kevEntries map[string][]kevEntry
+	buf        []dto.VulnerabilityListItem
+	pos        int
+	item       dto.VulnerabilityListItem
+	err        error
+	epss       map[string]epssScore // preloaded scores; nil: look up per batch
 }
 
 const streamBatch = 500
@@ -610,12 +708,33 @@ const streamBatch = 500
 // returns, so a failing query is reported here — before a caller has
 // written anything to its client.
 func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f VulnFilter) (*VulnerabilityCursor, error) {
+	kevEntries, err := c.QueryAllKEVEntries(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load KEV catalogue: %w", err)
+	}
 	where, args := vulnWhere(scope, f)
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQL(where), args...)
+	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
+	if f.Status != "" {
+		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
+		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
+		args = append(args, statusArgs...)
+		args = append(args, f.Status)
+	}
+	scores, err := c.preloadEPSSScores(ctx)
+	if err != nil {
+		return nil, err
+	}
+	queryCtx := ctx
+	if f.Sort == "epss_score" {
+		if queryCtx, err = c.withEPSSSortTable(ctx); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := c.Conn.Query(queryCtx, listSQL, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
-	return &VulnerabilityCursor{c: c, ctx: ctx, rows: rows}, nil
+	return &VulnerabilityCursor{c: c, ctx: ctx, rows: rows, kevEntries: kevEntries, epss: scores}, nil
 }
 
 // Next advances to the next finding. It returns false at the end or on an
@@ -632,7 +751,8 @@ func (cur *VulnerabilityCursor) Next() bool {
 	return true
 }
 
-// fill reads the next batch and attaches its exploit references.
+// fill reads the next batch and attaches its exploit references and EPSS
+// scores.
 func (cur *VulnerabilityCursor) fill() bool {
 	cur.buf, cur.pos = cur.buf[:0], 0
 	for len(cur.buf) < streamBatch && cur.rows.Next() {
@@ -647,10 +767,11 @@ func (cur *VulnerabilityCursor) fill() bool {
 		return false
 	}
 	if cur.c != nil {
-		if err := cur.c.enrichExploits(cur.ctx, cur.buf); err != nil {
+		if err := cur.c.enrichFindings(cur.ctx, cur.buf, cur.epss); err != nil {
 			cur.err = err
 			return false
 		}
+		attachKEV(cur.buf, cur.kevEntries)
 	}
 	return true
 }
@@ -691,17 +812,38 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	offset := (page - 1) * pageSize
 
 	scopeWhere, args := vulnWhere(scope, f)
-
-	var total uint64
-	if err := c.Conn.QueryRow(ctx, `
-		SELECT count() FROM (SELECT * FROM vulnerabilities FINAL)`+scopeWhere+`
-	`, args...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
+	listSQL := vulnerabilityListSQLSorted(scopeWhere, f.Sort)
+	listArgs := args
+	listCtx := ctx
+	if f.Sort == "epss_score" {
+		var err error
+		if listCtx, err = c.withEPSSSortTable(ctx); err != nil {
+			return nil, err
+		}
 	}
 
-	rows, err := c.Conn.Query(ctx, vulnerabilityListSQL(scopeWhere)+`
+	var total uint64
+	if f.Status == "" {
+		if err := c.Conn.QueryRow(ctx, `
+			SELECT count() FROM (SELECT * FROM vulnerabilities FINAL)`+scopeWhere+`
+		`, args...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("failed to count vulnerabilities: %w", err)
+		}
+	} else {
+		statusExpr, statusArgs := remediationStatusSQL(remediation.GetPolicy(), "discovered_at", "severity", "vex_status", "vex_action_statement")
+		listSQL = "SELECT * FROM (" + listSQL + ") WHERE " + statusExpr + " = ?"
+		listArgs = make([]any, 0, len(args)+len(statusArgs)+1)
+		listArgs = append(listArgs, args...)
+		listArgs = append(listArgs, statusArgs...)
+		listArgs = append(listArgs, f.Status)
+		if err := c.Conn.QueryRow(listCtx, "SELECT count() FROM ("+listSQL+")", listArgs...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("failed to count vulnerabilities by status: %w", err)
+		}
+	}
+
+	rows, err := c.Conn.Query(listCtx, listSQL+`
 		LIMIT ? OFFSET ?
-	`, append(args, pageSize, offset)...)
+	`, append(append([]any(nil), listArgs...), pageSize, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vulnerabilities: %w", err)
 	}
@@ -718,7 +860,10 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read vulnerability rows: %w", err)
 	}
-	if err := c.enrichExploits(ctx, items); err != nil {
+	if err := c.enrichFindings(ctx, items, nil); err != nil {
+		return nil, err
+	}
+	if err := c.enrichKEV(ctx, items); err != nil {
 		return nil, err
 	}
 

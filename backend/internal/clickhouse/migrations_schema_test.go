@@ -177,11 +177,11 @@ func TestMigrationsParseIntoASchema(t *testing.T) {
 	// Sanity: the core tables must exist with a few known columns, otherwise a
 	// silently broken parser would make every other test in this file vacuous.
 	want := map[string][]string{
-		"sboms":              {"sbom_id", "source_file", "document_name", "cluster", "namespace", "project", "origin", "image_ref", "image_digest"},
+		"sboms":              {"sbom_id", "source_file", "document_name", "cluster", "namespace", "project", "origin", "image_ref", "image_digest", "uploaded_by", "producer_identifiers"},
 		"sbom_packages":      {"sbom_id", "package_purls", "cluster", "namespace", "project", "image_digest", "license_discrepancy"},
 		"vulnerabilities":    {"sbom_id", "vuln_id", "purl", "cluster", "namespace", "project", "image_digest"},
 		"license_compliance": {"sbom_id", "license_id", "exempted_packages", "cluster", "namespace", "project"},
-		"ingestion_queue":    {"job_id", "status", "cluster", "namespace", "project", "origin", "image_ref", "image_digest"},
+		"ingestion_queue":    {"job_id", "status", "cluster", "namespace", "project", "origin", "image_ref", "image_digest", "uploaded_by"},
 		"vex_statements":     {"vuln_id", "product_purl", "cluster", "namespace", "project"},
 		"document_store":     {"sbom_id", "storage_ref", "content_encoding", "cluster", "namespace", "project"},
 	}
@@ -195,6 +195,26 @@ func TestMigrationsParseIntoASchema(t *testing.T) {
 		for _, col := range cols {
 			if !got[col] {
 				t.Errorf("table %s: column %q missing from the migrations", table, col)
+			}
+		}
+	}
+}
+
+func TestAddColumnMigrationsCanBeReapplied(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(migrationsDir(t), "*.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	addColumn := regexp.MustCompile(`(?i)\bADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?` + "`?([a-z_0-9]+)`?")
+	guarded := regexp.MustCompile(`(?i)\bADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\b`)
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range addColumn.FindAllString(stripSQLComments(string(raw)), -1) {
+			if !guarded.MatchString(match) {
+				t.Errorf("%s: %s is not safe to reapply", filepath.Base(file), match)
 			}
 		}
 	}
@@ -279,6 +299,7 @@ func TestInsertColumnsExistInSchema(t *testing.T) {
 	inserts := insertTargetsFromSource(t,
 		"insert.go",
 		"queries_exploit.go",
+		"queries_epss.go",
 		"queue.go",
 		"queries_images.go",
 		"queries_document_store.go",
@@ -312,6 +333,7 @@ func TestInsertsPersistOwnershipColumns(t *testing.T) {
 	inserts := insertTargetsFromSource(t,
 		"insert.go",
 		"queries_exploit.go",
+		"queries_epss.go",
 		"queue.go",
 		"queries_images.go",
 		"queries_document_store.go",

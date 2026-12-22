@@ -22,6 +22,8 @@ func TestArchivedRepoFor(t *testing.T) {
 		{"pkg:golang/github.com/pkg/errors/sub/pkg", "pkg/errors"},
 		{"pkg:github/pkg/errors", "pkg/errors"},
 		{"pkg:golang/gopkg.in/yaml.v3", "go-yaml/yaml"},
+		// Same code, served from the active yaml/go-yaml, not the archived repo.
+		{"pkg:golang/go.yaml.in/yaml/v3", ""},
 		{"pkg:golang/k8s.io/api", "kubernetes/api"},
 		{"pkg:golang/k8s.io/api/core/v1", "kubernetes/api"},
 		{"pkg:golang/oras.land/oras-go/v2", "oras-project/oras-go"},

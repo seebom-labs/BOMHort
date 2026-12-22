@@ -21,18 +21,24 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
 import { VulnAliasesComponent } from '../../shared/vuln-aliases/vuln-aliases.component';
 import { AdvisoryBadgeComponent } from '../../shared/advisory-badge/advisory-badge.component';
 import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.component';
+import { KevBadgeComponent } from '../../shared/kev-badge/kev-badge.component';
 import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { decidedAgo, firstActionStatementLine, vexDecidedAt, vexDecidedBy } from '../../shared/vex-remediation';
+import { CryptoPanelComponent } from './crypto-panel.component';
+import { CryptoStatusComponent } from '../sbom-explorer/crypto-status.component';
+import { groupDocumentsByVersion } from '../sbom-explorer/document-groups';
+import { cvssTooltip, formatSeverityBadge } from '../../shared/cvss';
 
-type Tab = 'overview' | 'versions' | 'vulns' | 'packages' | 'subprojects';
+type Tab = 'overview' | 'versions' | 'vulns' | 'packages' | 'subprojects' | 'crypto';
 
 // Segment colors for the top-weakness-classes donut (#409); cycled when a
 // project has more classes than colors.
 const CWE_COLORS = ['#C43030', '#C07012', '#0D6B5E', '#7c3aed', '#9ca3af'];
 
 type VulnRow = VulnerabilityListItem & { pkg_name: string; pkg_version: string };
+type DocumentRow = { kind: 'version'; version: string } | { kind: 'document'; document: SBOMListItem };
 
 /**
  * Splits a PURL into a display name (namespace/name) and version.
@@ -70,7 +76,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent, CryptoStatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="project-detail" *ngIf="detail">
@@ -78,7 +84,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         <a routerLink="/projects" class="back">← Projects</a>
         <h1>{{ detail.project_name }}</h1>
         <span class="product-version" *ngIf="detail.latest_version" [title]="'Latest version: ' + detail.latest_version">{{ detail.latest_version }}</span>
-        <span class="badge">{{ detail.sbom_count }} {{ detail.sbom_count === 1 ? 'version' : 'versions' }}</span>
+        <span class="badge">{{ detail.sbom_count }} {{ detail.sbom_count === 1 ? 'document' : 'documents' }}</span>
         <a class="download-btn" title="Download project attribution NOTICE file" [href]="getProjectNoticeUrl()" download>📄 NOTICE</a>
       </div>
 
@@ -144,6 +150,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
                 title="Distinct vulnerability IDs — one ID can affect several packages, or several versions of the same package. Click to open the list.">
           {{ distinctVulnIds | number }} distinct IDs
         </button>
+        <div class="stat critical" *ngIf="(detail.kev_count ?? 0) > 0" title="Distinct findings listed in the CISA KEV catalogue">{{ detail.kev_count | number }} KEV</div>
         <div class="stat critical" *ngIf="detail.critical_vulns">{{ detail.critical_vulns | number }} critical</div>
         <div class="stat high" *ngIf="detail.high_vulns">{{ detail.high_vulns | number }} high</div>
         <div class="stat medium" *ngIf="detail.medium_vulns">{{ detail.medium_vulns | number }} medium</div>
@@ -156,7 +163,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
           Overview
         </button>
         <button [class.active]="activeTab === 'versions'" (click)="activeTab = 'versions'">
-          Versions ({{ sboms.length | number }})
+          Documents ({{ sbomsTotal | number }})
         </button>
         <button [class.active]="activeTab === 'vulns'" (click)="activeTab = 'vulns'">
           Vulnerabilities ({{ vulns.length | number }})
@@ -164,17 +171,20 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         <button [class.active]="activeTab === 'packages'" (click)="selectPackages()">
           Packages ({{ packagesTotal | number }})
         </button>
+        <button [class.active]="activeTab === 'crypto'" (click)="activeTab = 'crypto'">Cryptography</button>
         <button *ngIf="detail.related_project_count" [class.active]="activeTab === 'subprojects'" (click)="selectSubprojects()">
           Sub-projects ({{ detail.related_project_count | number }})
         </button>
       </div>
+
+      <app-crypto-panel *ngIf="activeTab === 'crypto'" [name]="detail.project_name" />
 
       <!-- Overview: the dashboard, scoped to this project -->
       <div *ngIf="activeTab === 'overview'" class="tab-content overview">
         <div class="kpi-row">
           <div class="kpi-card">
             <span class="kpi-value">{{ detail.sbom_count | number }}</span>
-            <span class="kpi-label">{{ detail.sbom_count === 1 ? 'Version' : 'Versions' }}</span>
+            <span class="kpi-label">{{ detail.sbom_count === 1 ? 'Document' : 'Documents' }}</span>
           </div>
           <div class="kpi-card">
             <span class="kpi-value">{{ detail.package_count | number }}</span>
@@ -183,6 +193,11 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
           <div class="kpi-card warn">
             <span class="kpi-value">{{ effectiveVulns | number }}</span>
             <span class="kpi-label">{{ suppressedVulns > 0 ? 'Effective Vulns' : 'Vulnerabilities' }}</span>
+          </div>
+          <div class="kpi-card" [class.warn]="(detail.kev_count ?? 0) > 0"
+               title="Distinct findings in this project listed in the CISA KEV catalogue">
+            <span class="kpi-value">{{ (detail.kev_count ?? 0) | number }}</span>
+            <span class="kpi-label">CISA KEV</span>
           </div>
           <div class="kpi-card ok" *ngIf="suppressedVulns > 0">
             <span class="kpi-value">{{ suppressedVulns | number }}</span>
@@ -194,8 +209,14 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
           </div>
           <div class="kpi-card">
             <span class="kpi-value">{{ inEveryVersion | number }}</span>
-            <span class="kpi-label">Vulns in every version</span>
+            <span class="kpi-label">Vulns in every document</span>
           </div>
+          <a class="kpi-card warn" *ngIf="(detail.overdue_count ?? 0) > 0 || (detail.due_within_7d_count ?? 0) > 0"
+             [routerLink]="['/vulnerabilities']" [queryParams]="{ status: 'overdue', project: detail.project_name }"
+             title="Findings past their policy-derived SLA target date">
+            <span class="kpi-value">{{ (detail.overdue_count ?? 0) | number }}</span>
+            <span class="kpi-label">Overdue SLA</span>
+          </a>
         </div>
 
         <div class="charts-row">
@@ -275,16 +296,17 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         </div>
       </div>
 
-      <!-- Versions -->
       <div *ngIf="activeTab === 'versions'" class="tab-content">
+        <p class="document-hint">Documents grouped by recorded product version. Matching versions do not prove the same artifact.</p>
         <cdk-virtual-scroll-viewport itemSize="56" class="viewport">
-          <div *cdkVirtualFor="let sbom of sboms; trackBy: trackBySbom" class="row">
+          <div *cdkVirtualFor="let item of documentRows; trackBy: trackByDocumentRow" class="document-item">
+            <div *ngIf="item.kind === 'version'" class="version-heading">{{ item.version || 'Version not recorded' }}</div>
+            @if (item.kind === 'document') {
+            <div class="row">
+            <ng-container *ngIf="item.document as sbom">
             <a [routerLink]="['/sboms', sbom.sbom_id]" class="row-link">
               <div class="row-main">
-                <span class="row-title">
-                  {{ sbom.document_name }}
-                  <span class="product-version" *ngIf="sbom.document_version">{{ sbom.document_version }}</span>
-                </span>
+                <span class="row-title">{{ sbom.document_name || sbom.source_file }}</span>
                 <span class="row-meta">
                   <span class="owner-badge cluster-badge" *ngIf="sbom.cluster">{{ sbom.cluster }}</span>
                   <span class="owner-badge" *ngIf="sbom.namespace">{{ sbom.namespace }}</span>
@@ -292,11 +314,16 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
                 </span>
               </div>
               <div class="row-stats">
+                <span class="document-format">{{ sbom.spdx_version }}</span>
+                <app-crypto-status [inspected]="sbom.crypto_inspected" [count]="sbom.crypto_asset_count" />
                 <span class="stat-inline">{{ sbom.package_count | number }} pkgs</span>
                 <span class="stat-inline" [class.has-vulns]="sbom.vuln_count > 0">{{ sbom.vuln_count | number }} vulns</span>
                 <span class="date">{{ sbom.ingested_at | date:'mediumDate' }}</span>
               </div>
             </a>
+            </ng-container>
+            </div>
+            }
           </div>
         </cdk-virtual-scroll-viewport>
         <div *ngIf="sboms.length < sbomsTotal" class="load-more">
@@ -313,13 +340,14 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         </p>
         <cdk-virtual-scroll-viewport *ngIf="vulns.length > 0" itemSize="56" class="viewport">
           <div *cdkVirtualFor="let vuln of vulnRows; trackBy: trackByVuln" class="vuln-row">
-            <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()">{{ vuln.severity }}</span>
+            <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()" [title]="cvssTooltip(vuln)">{{ formatSeverityBadge(vuln) }}</span>
             <div class="vuln-info">
               <span class="id-line">
                 <a [routerLink]="['/cve-impact']" [queryParams]="{vuln: vulnLabel(vuln)}" class="vuln-id">{{ vulnLabel(vuln) }}</a>
                 <app-vuln-aliases [vuln]="vuln"></app-vuln-aliases>
               <app-cwe-chips [cwes]="vuln.cwe_ids"></app-cwe-chips>
               <app-advisory-badge [vuln]="vuln"></app-advisory-badge>
+              <app-kev-badge [vuln]="vuln"></app-kev-badge>
               <app-exploit-badge [vuln]="vuln"></app-exploit-badge>
               </span>
               <span class="summary">{{ vuln.summary }}</span>
@@ -334,7 +362,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
             <app-scope-badge [scope]="vuln.dependency_scope" [depth]="vuln.dependency_depth"></app-scope-badge>
             <span class="reach" *ngIf="vuln.affected_sboms"
                   [class.all]="vuln.affected_sboms === detail.sbom_count"
-                  [title]="'Present in ' + vuln.affected_sboms + ' of ' + detail.sbom_count + ' versions'">
+                  [title]="'Present in ' + vuln.affected_sboms + ' of ' + detail.sbom_count + ' documents'">
               {{ vuln.affected_sboms }}/{{ detail.sbom_count }}
             </span>
             <!-- Name and version separately: a truncated PURL cuts exactly the
@@ -364,7 +392,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
               <span class="pkg-version">{{ pkg.version }}</span>
             </div>
             <span class="reach" [class.all]="pkg.sbom_count === detail.sbom_count"
-                  [title]="'Shipped in ' + pkg.sbom_count + ' of ' + detail.sbom_count + ' versions'">
+                  [title]="'Present in ' + pkg.sbom_count + ' of ' + detail.sbom_count + ' documents'">
               {{ pkg.sbom_count }}/{{ detail.sbom_count }}
             </span>
             <span class="stat-inline vulns" [class.has-vulns]="pkg.vuln_count > 0" [title]="'Distinct vulnerability ids on this component'">
@@ -385,7 +413,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
             <a [routerLink]="['/projects', p.project_name]" class="row-link">
               <div class="row-main">
                 <span class="row-title">{{ p.project_name }}</span>
-                <span class="row-meta">{{ p.sbom_count }} {{ p.sbom_count === 1 ? 'version' : 'versions' }}</span>
+                <span class="row-meta">{{ p.sbom_count }} {{ p.sbom_count === 1 ? 'document' : 'documents' }}</span>
               </div>
               <div class="row-stats">
                 <span class="stat-inline">{{ p.package_count | number }} pkgs</span>
@@ -477,6 +505,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
     .kpi-label { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
     .kpi-card.warn .kpi-value { color: var(--severity-critical); }
     .kpi-card.ok .kpi-value { color: var(--status-success); }
+    a.kpi-card { text-decoration: none; }
     .charts-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
     .charts-row.two-col { grid-template-columns: repeat(2, 1fr); }
     .chart-card.wide { grid-column: 1 / -1; }
@@ -498,6 +527,10 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
     .quick-link:hover .arrow { color: var(--accent); }
 
     .row { height: 52px; display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+    .document-item { height: 56px; }
+    .version-heading { display: flex; align-items: center; height: 56px; padding: 0 12px; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); background: var(--surface-alt); }
+    .document-hint { margin: 0 0 12px; color: var(--text-secondary); font-size: 0.75rem; }
+    .document-format { color: var(--text-secondary); font-size: 0.72rem; white-space: nowrap; }
     .row-link { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0 12px; text-decoration: none; color: inherit; height: 100%; }
     .row-link:hover { background: var(--surface-alt); }
     .row-main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
@@ -513,7 +546,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
     .vuln-row { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid var(--border); }
     .severity-badge {
       padding: 2px 7px; border-radius: 2px; font-size: 0.65rem; font-weight: 600;
-      text-transform: uppercase; min-width: 64px; text-align: center; letter-spacing: 0.03em;
+      text-transform: uppercase; min-width: 100px; text-align: center; letter-spacing: 0.03em; white-space: nowrap;
     }
     .sev-critical { background: var(--severity-critical-bg); color: var(--severity-critical); }
     .sev-high { background: var(--severity-high-bg); color: var(--severity-high); }
@@ -670,6 +703,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   }
 
   sboms: SBOMListItem[] = [];
+  documentRows: DocumentRow[] = [];
   sbomsTotal = 0;
   vulns: VulnerabilityListItem[] = [];
   vulnRows: VulnRow[] = [];
@@ -748,6 +782,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
       }
       this.detail = res.detail;
       this.sboms = res.sboms.data;
+      this.updateDocumentRows();
       this.sbomsTotal = res.sboms.total;
       this.vulns = res.vulns;
       this.vulnRows = res.vulns.map((v) => ({ ...v, ...splitPurl(v.purl) }));
@@ -860,6 +895,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe((resp) => {
         this.sboms = [...this.sboms, ...resp.data];
+        this.updateDocumentRows();
         this.sbomsTotal = resp.total;
         this.cdr.markForCheck();
       });
@@ -895,6 +931,7 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
     this.detail = null;
     this.notFound = false;
     this.sboms = [];
+    this.documentRows = [];
     this.sbomsTotal = 0;
     this.vulns = [];
     this.vulnRows = [];
@@ -919,7 +956,16 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
     this.subprojectsLoaded = false;
   }
 
-  trackBySbom(_i: number, s: SBOMListItem): string { return s.sbom_id; }
+  private updateDocumentRows(): void {
+    this.documentRows = groupDocumentsByVersion(this.sboms).flatMap(group => [
+      { kind: 'version' as const, version: group.version },
+      ...group.documents.map(document => ({ kind: 'document' as const, document })),
+    ]);
+  }
+
+  trackByDocumentRow(_i: number, row: DocumentRow): string {
+    return row.kind === 'version' ? 'version:' + row.version : 'document:' + row.document.sbom_id;
+  }
   trackByVuln(_i: number, v: VulnerabilityListItem): string { return v.vuln_id + '|' + v.purl; }
 
   // Remediation cell helpers (#413). The title carries the full action
@@ -928,6 +974,8 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   readonly decidedAgo = decidedAgo;
   readonly vexDecidedAt = vexDecidedAt;
   readonly vexDecidedBy = vexDecidedBy;
+  readonly formatSeverityBadge = formatSeverityBadge;
+  readonly cvssTooltip = cvssTooltip;
 
   remediationTitle(v: VulnerabilityListItem): string {
     if (!v.vex_action_statement) return '';
@@ -938,10 +986,6 @@ export class ProjectDetailComponent implements OnInit, OnDestroy {
   trackByPackage(_i: number, p: ProjectPackageItem): string { return p.purl || p.name + '@' + p.version; }
   trackByProject(_i: number, p: ProjectListItem): string { return p.project_name; }
 }
-
-
-
-
 
 
 

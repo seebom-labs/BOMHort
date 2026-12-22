@@ -3,10 +3,12 @@ package advisory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
+	"github.com/seebom-labs/bomhort/backend/internal/osvutil"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -33,8 +35,10 @@ type Finding struct {
 	Source string
 	// Status is "" for a plain osv.dev finding, else a Status* value.
 	Status string
-	// FixedVersion is the feed's fixed version; "" keeps the entry's.
+	// FixedVersion is the feed's fixed version; "" keeps the entry's unless
+	// fixDecided is set (evaluated OS hit where this release has no fix).
 	FixedVersion string
+	fixDecided   bool
 	Components   []Component
 	// FeedOnly marks a finding osv.dev did not report: Entry is the feed
 	// record, which usually lacks severity (see Enrich).
@@ -99,7 +103,7 @@ func (m *Matcher) Match(ctx context.Context, purls []string, hits map[string][]o
 		pp, ok := parsePURL(p)
 		var verdicts []verdict
 		if ok {
-			verdicts = m.verdicts(pp, p, byKey[pp.key])
+			verdicts = m.verdicts(pp, p, recordsForPURL(pp, byKey))
 		}
 		out = append(out, combine(p, verdicts, hits[p])...)
 	}
@@ -111,8 +115,9 @@ func (m *Matcher) Match(ctx context.Context, purls []string, hits map[string][]o
 func (m *Matcher) recordsByKey(ctx context.Context, purls []string) (map[string][]StoredRecord, error) {
 	keys := map[string]struct{}{}
 	for _, p := range purls {
-		if k := PackageKey(p); k != "" {
-			keys[k] = struct{}{}
+		if pp, ok := parsePURL(p); ok {
+			keys[pp.key] = struct{}{}
+			keys[sourcePackage(pp).key] = struct{}{}
 		}
 	}
 	byKey := map[string][]StoredRecord{}
@@ -179,7 +184,7 @@ func (m *Matcher) Reconcile(ctx context.Context, stored []StoredFinding) ([]Clos
 		vs, done := verdictsFor[f.PURL]
 		if !done {
 			if pp, ok := parsePURL(f.PURL); ok {
-				vs = m.verdicts(pp, f.PURL, byKey[pp.key])
+				vs = m.verdicts(pp, f.PURL, recordsForPURL(pp, byKey))
 			}
 			verdictsFor[f.PURL] = vs
 		}
@@ -248,19 +253,59 @@ func (m *Matcher) verdicts(pp purl, raw string, recs []StoredRecord) []verdict {
 	return out
 }
 
-// evaluate reads what record e says about package p. ok is false when the
-// record has no entry for p that can be evaluated.
+func recordsForPURL(pp purl, byKey map[string][]StoredRecord) []StoredRecord {
+	src := sourcePackage(pp)
+	if src.key == pp.key {
+		return byKey[pp.key]
+	}
+	primary := byKey[pp.key]
+	sourceRecs := byKey[src.key]
+	if len(primary) == 0 {
+		return sourceRecs
+	}
+	if len(sourceRecs) == 0 {
+		return primary
+	}
+	seen := make(map[string]struct{}, len(primary))
+	out := make([]StoredRecord, 0, len(primary)+len(sourceRecs))
+	for _, r := range primary {
+		seen[r.Source+"\x00"+r.Record.ID] = struct{}{}
+		out = append(out, r)
+	}
+	for _, r := range sourceRecs {
+		if _, dup := seen[r.Source+"\x00"+r.Record.ID]; !dup {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func matchPackageTarget(p, src purl, key string) (purl, bool) {
+	if key == p.key {
+		return p, true
+	}
+	if src.key != p.key && key == src.key {
+		return src, true
+	}
+	return purl{}, false
+}
+
+// evaluate reads what record e says about package p, checking both the exact
+// PURL key and (when different) its normalized source package via sourcePackage.
+// ok is false when the record has no entry for p that can be evaluated.
 func evaluate(e osv.VulnEntry, p purl) (verdict, bool) {
 	v := verdict{record: e, ids: identity(e)}
 	found := false
+	src := sourcePackage(p)
 	for _, a := range e.Affected {
 		key, release := affectedKey(a.Package.PURL, a.Package.Ecosystem, a.Package.Name)
-		if key != p.key || !releaseMatches(p, release) {
+		target, ok := matchPackageTarget(p, src, key)
+		if !ok || !releaseMatches(target, release) {
 			continue
 		}
 		comps := components(a)
-		declared := declaredStatus(a, comps, p)
-		hit, ok := inRange(a, p)
+		declared := declaredStatus(a, comps, p, target)
+		hit, ok := inRange(a, target)
 		noBounds := len(a.Ranges) == 0 && len(a.Versions) == 0
 		var status string
 		switch {
@@ -292,9 +337,38 @@ func evaluate(e osv.VulnEntry, p purl) (verdict, bool) {
 
 // combine merges the feed verdicts and osv.dev hits of one PURL.
 func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
+	originalIDs := make(map[string]map[string]struct{}, len(hits))
+	for _, h := range hits {
+		originalIDs[h.ID] = identity(h)
+	}
+	folded := osvutil.Deduplicate(hits)
+	valid := FromOSV(p, hits)
+	for i := range folded {
+		for _, f := range valid {
+			if f.Entry.ID == folded[i].ID || slices.Contains(folded[i].Aliases, f.Entry.ID) {
+				aliases := append(slices.Clone(folded[i].Aliases), folded[i].ID)
+				summary := folded[i].Summary
+				folded[i] = f.Entry
+				aliases = slices.DeleteFunc(aliases, func(id string) bool { return strings.EqualFold(id, folded[i].ID) })
+				slices.Sort(aliases)
+				folded[i].Aliases = slices.Compact(aliases)
+				if folded[i].Summary == "" {
+					folded[i].Summary = summary
+				}
+				break
+			}
+		}
+	}
+	hits = folded
 	hitIDs := make([]map[string]struct{}, len(hits))
 	for i, h := range hits {
 		hitIDs[i] = identity(h)
+		// Feed matching also needs related/upstream links on discarded records.
+		for _, id := range append([]string{h.ID}, h.Aliases...) {
+			for linked := range originalIDs[id] {
+				hitIDs[i][linked] = struct{}{}
+			}
+		}
 	}
 	consumed := make([]bool, len(hits))
 	var decided []map[string]struct{}
@@ -348,15 +422,65 @@ func combine(p string, verdicts []verdict, hits []osv.VulnEntry) []Finding {
 	}
 	for i, h := range hits {
 		if !consumed[i] {
-			out = append(out, Finding{PURL: p, Entry: h, Source: OSVSource})
+			if f, ok := FilterOSVHit(p, h); ok {
+				out = append(out, f)
+			}
 		}
 	}
 	return out
 }
 
+// FilterOSVHit evaluates whether an OSV entry truly affects the given PURL.
+// For OS packages (deb, apk, rpm), OSV often returns hits across all releases
+// or misses distro-specific backports; FilterOSVHit verifies that the record
+// has an affected entry for this distro release and that the package version
+// is actually within the affected range. Hits for every other package type
+// pass through unchanged: osv.dev has already matched them by version.
+func FilterOSVHit(purlStr string, h osv.VulnEntry) (Finding, bool) {
+	f := Finding{PURL: purlStr, Entry: h, Source: OSVSource}
+	pp, ok := parsePURL(purlStr)
+	if !ok || (pp.typ != "deb" && pp.typ != "apk" && pp.typ != "rpm") {
+		return f, true
+	}
+
+	v, found := evaluate(h, pp)
+	if found {
+		if !IsOpen(v.status) {
+			// Version is past the fixed version or marked not affected.
+			return Finding{}, false
+		}
+		f.FixedVersion = v.fixed
+		f.fixDecided = true
+		return f, true
+	}
+
+	// If none of the affected entries matched p.key and release, check whether
+	// the record specifically describes this package for OTHER distro releases.
+	// If so, the advisory belongs to another release and must not be reported.
+	if hasOtherDistroReleases(h, pp) {
+		return Finding{}, false
+	}
+
+	return f, true
+}
+
+func hasOtherDistroReleases(e osv.VulnEntry, p purl) bool {
+	src := sourcePackage(p)
+	for _, a := range e.Affected {
+		key, release := affectedKey(a.Package.PURL, a.Package.Ecosystem, a.Package.Name)
+		target, ok := matchPackageTarget(p, src, key)
+		if ok && release != "" && !releaseMatches(target, release) {
+			return true
+		}
+	}
+	return false
+}
+
 // mergeAliases returns base's aliases plus every id the feed record is known
-// under, without base's own id. Feed records list the CVE under related, so
-// it is folded in here: VEX matching and the CVE column read aliases only.
+// under, without base's own id. Feed records list the CVE under related, and
+// osv.dev's distribution records under upstream (#882), so both are folded
+// in here: VEX matching and the CVE column read aliases only. upstream counts
+// only when it names one CVE (osvutil.UpstreamAliases), as in identity.
 func mergeAliases(base, feed osv.VulnEntry) []string {
 	set := map[string]struct{}{}
 	var out []string
@@ -378,12 +502,18 @@ func mergeAliases(base, feed osv.VulnEntry) []string {
 	for _, id := range base.Related {
 		add(id)
 	}
+	for _, id := range osvutil.UpstreamAliases(base) {
+		add(id)
+	}
 	if feed.ID != "" {
 		add(feed.ID)
 		for _, id := range feed.Aliases {
 			add(id)
 		}
 		for _, id := range feed.Related {
+			add(id)
+		}
+		for _, id := range osvutil.UpstreamAliases(feed) {
 			add(id)
 		}
 	}

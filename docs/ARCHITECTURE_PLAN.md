@@ -10,6 +10,43 @@ Kubernetes-native SBOM platform as a monorepo. Go backend with four binaries (Cr
 
 The API gateway also exposes the read-only Transparency Exchange API (TEA). It atomically publishes immutable collection and VEX snapshots to the shared original document store and indexes their versions and hashes in ClickHouse; see [TEA storage requirements](content/docs/tea/_index.md#versioning-and-storage).
 
+CycloneDX JSON ingestion also extracts declared cryptographic assets separately
+from software packages. The worker stores sanitized asset metadata and a
+per-document inspection marker. The read-only document, project and fleet
+inventory APIs report conservative quantum classifications without conflating
+separate artifacts. A controlled worker backfill checks captured SHA-256 or
+conditional source identity before inspecting historical documents; see the
+deployment guide for its single-worker requirement and limitations.
+Protocol suite indicators resolve algorithm references only within the source
+document and retain unknown or ambiguous references; merely seeing classical
+and PQC algorithms together does not prove a hybrid construction. Fleet
+inventory can filter declared metadata and order results by declared reference
+count, which is not a deployment count.
+Project history keeps version and ownership groups separate and reports document
+inspection coverage; an on-demand agility query aggregates declared suite
+references and function/name diversity without asserting runtime agility.
+An offline, journaled repair reconciles historical package rows with verified
+sources and updates affected license and vulnerability data. Ambiguous cases
+are rejected, and an interrupted repair must be resumed before services restart.
+Original-document storage remains byte-for-byte and must be protected if CBOMs
+contain key material.
+The gateway evaluates optional external crypto rules and expiring exceptions
+against declared assets at query time; rulesource provides live reload and
+last-known-good transport handling, while invalid updates are surfaced.
+The project crypto panel shows policy results for its selected, known product
+version. The dashboard summarizes declared classifications and the ten most
+frequent algorithm primitives; neither is a readiness score.
+An independent exact-PURL catalogue identifies crypto libraries in existing
+SBOMs; per-document vulnerability counts reuse SBOM-scoped VEX handling.
+The grouped library/version view counts distinct projects and documents and
+VEX-aware document/PURL findings, without merging the underlying declarations.
+Catalogued capability is not evidence of runtime use.
+TLS scan imports retain source-reported endpoint probe metadata separately
+from document-local asset associations. Negotiated probe values and supported
+groups must not be presented as passive runtime observations; key exchange
+and authentication are distinct cryptographic roles, not a project readiness
+score. Document provenance is producer-reported, not independently verified.
+
 ---
 
 ## 1. Monorepo Directory Structure
@@ -60,6 +97,7 @@ bomhort/
 │   │   │   ├── queries_search.go  # SBOM detail, CVE impact, license violations, dep stats
 │   │   │   ├── queries_refresh.go # CVE Refresh: PURL dedup, reverse-lookup, refresh log
 │   │   │   ├── queries_exploit.go # Public exploit code: snapshot write, per-finding lookup, ?exploit filter
+│   │   │   ├── queries_epss.go    # EPSS scores: day write and prune, per-finding lookup, ?sort=epss_score
 │   │   │   ├── queries_github_cache.go # GitHub license cache read/write
 │   │   │   └── queries_license_recheck.go # Stored compliance rows + latest recheck job
 │   │   ├── github/            # GitHub API client for license resolution (PURL→license)
@@ -68,6 +106,7 @@ bomhort/
 │   │   ├── osvutil/           # Shared OSV helpers (severity, fixed version, affected versions)
 │   │   ├── advisory/          # OSV-format advisory feeds (ADVISORY_SOURCES): sync, apk/dpkg/rpm version order, feed-first matching
 │   │   ├── exploit/           # Public exploit-code indexes (Nuclei, Metasploit, Exploit-DB): fetch, parse, snapshot sync
+│   │   ├── epss/              # FIRST EPSS daily feed: parse the gzip CSV, store one day, keep 30
 │   │   ├── s3/                # S3-compatible bucket client (AWS S3, MinIO, GCS)
 │   │   ├── license/           # License compliance + externalized policy + exceptions (+ Reevaluate)
 │   │   ├── rulesource/        # Rules documents from file / https / s3, polled with last-known-good
@@ -476,6 +515,8 @@ one bucket is nested and another flat.
 | `vex_statements` | ReplacingMergeTree | (vuln_id, product_purl, vex_id) | OpenVEX statements |
 | `cve_refresh_log` | MergeTree | (started_at, refresh_id) | CVE refresh run history (timestamp, results, status) |
 | `exploit_refs` | ReplacingMergeTree(last_seen) | (source, cve_id, ref) | Public exploit code per CVE (migration `033`): Nuclei templates, Metasploit modules, Exploit-DB entries. Reference data keyed by CVE, no ownership columns; each source is a snapshot (rows of its newest `last_seen` are current) |
+| `epss_scores` | ReplacingMergeTree, partitioned by day | (score_date, cve_id) | EPSS score and percentile per CVE and day (migration `044`, #64) with the EPSS `model_version`. Reference data keyed by CVE, no ownership columns; readers use the newest day, the refresher keeps 30 |
+| `epss_sync_status` | ReplacingMergeTree(last_attempt_at) | (source, status) | Newest EPSS sync attempt per outcome (`loaded`, `unchanged`, `failed`, `skipped`) with its error (migration `044`); `GET /api/v1/epss/status` reads it |
 | `github_license_cache` | ReplacingMergeTree | (repo) | Cache for resolved GitHub licenses (avoids API redundancy) |
 | `github_repo_metadata` | ReplacingMergeTree | (repo) | GitHub repo metadata (archived, fork, stars, pushed_at) for dependency health |
 | `registry_license_cache` | ReplacingMergeTree | (registry, package) | Cache for npm/NuGet/deps.dev/Packagist/PyPI resolved licenses; negatives stored as `!<reason>` |
@@ -539,6 +580,7 @@ cloned image identity, so separate sources remain distinguishable.
 - **Reconcile** (`Matcher.Reconcile`, cve-refresher step 1b): stored findings under the authoritative prefixes are re-evaluated against today's records. `fixed` removes the finding from every SBOM (`ALTER TABLE vulnerabilities DELETE … SETTINGS mutations_sync = 1`, the VEX rescue pattern); `not_affected` writes the feed's VEX statement per SBOM. Closing only — status changes on open findings wait for the lifecycle work.
 - **Match** (`advisory.Matcher`, parsing worker and cve-refresher): for every PURL, records of its package are evaluated with the package's own version order (apk, dpkg, rpm; SemVer for `SEMVER` ranges; anything else is skipped, never guessed). A feed authoritative for the PURL's prefix decides every flaw it has a record of (identity = id ∪ aliases ∪ related): in range → one finding attributed to the feed (built on osv.dev's entry when it has the flaw), past the fix → osv.dev's upstream match is dropped, `not_affected` → finding plus a feed-authored VEX statement (deterministic `vex_id`), so the existing suppression joins apply unchanged. Feeds without prefixes only add open findings.
 - **Columns:** `vulnerabilities.advisory_source` (`DEFAULT 'osv'`), `advisory_status`, `component_location` (JSON); API fields `advisory_source`, `advisory_status`, `advisory_components`.
+- **OSV alias deduplication (#936):** `osvutil.Deduplicate` folds osv.dev hits per full PURL by overlapping IDs/aliases (including transitive groups). The highest-severity record supplies metadata, with CVSS, summary and ID tie-breakers; a missing summary, affected data/fix and CWE ids are filled from group members without concatenating duplicate affected ranges. All other IDs remain aliases for VEX/search/KEV. `related` and `upstream` alone do not equate OSV hits. Worker and refresher share this rule; the refresher checks stored primary IDs, while advisory-feed matching also checks stored aliases. If a stored alias cannot be revalidated, the refresher skips the related new candidate rather than risking a duplicate. Historical rows are not rewritten or deleted: a newer primary ID can be added alongside an older alias row, and a full re-scan is needed to clean such legacy duplicates.
 - **Ordering:** feed lookups happen after osv.dev hydration and before the insert; a failed lookup fails the job (retried) instead of storing upstream matches the feed may have closed. Feed-only findings borrow severity from osv.dev's record of the related CVE/GHSA (`advisory.Enrich`).
 
 Operator documentation: `docs/content/docs/advisory-feeds/_index.md`.
@@ -601,6 +643,8 @@ Moved to Section 10 for comprehensive coverage including exemptions and visual r
 
 The signal is **not** copied onto `vulnerabilities`. Finding listings look it up at query time — one `cve_id IN (…)` lookup per page (per 500 rows for the CSV stream), matching `vuln_id` and every alias — and `?exploit=available` is a row-local predicate: each row's `vuln_id` and aliases are probed against the current exploit CVE set, built once per query, so a scoped listing reads only its own rows and the count query does not rescan `vulnerabilities`. A new template therefore shows on findings ingested long ago without rewriting them, and the remediation SLA policy can read the same table when it lands.
 
+**EPSS scores.** Next, the refresher downloads FIRST's daily EPSS feed (one ~3 MB gzip CSV, ~420k CVEs) and writes it to `epss_scores` as one day in one batch, unless that day is already stored or the feed fails its checks (a day ahead of the clock or older than the stored one, fewer than half the stored day's scores, above 32 MiB or 750,000 scores), and records the outcome in `epss_sync_status` for `GET /api/v1/epss/status`. It then deletes every day outside the 30-day window that ends at the newest stored one, so a stalled feed never empties the table. Like exploit references, scores are looked up per page at query time by `vuln_id` and every alias, never copied onto `vulnerabilities`; the CSV export loads the scores of every CVE the findings name once, before its first row, instead of per batch. `?sort=epss_score` first queries the highest score per `vuln_id` and sends it with the paged listing or export as an external table that its `ORDER BY` joins (only for that sort), so the sorted listing costs what the default order costs; the per-SBOM and per-project listings, which are assembled in full, are sorted after the lookup.
+
 **Shared Helpers:** `internal/osvutil` package (extracted from parsing-worker) for `ClassifySeverity`, `ExtractFixedVersion`, `ExtractAffectedVersions`.
 
 ## 9a. MCP Server (#399)
@@ -637,6 +681,10 @@ The HTTP transport is remote tool execution, so both guards are mandatory rather
 **Usage:**
 - Local: `make cve-refresh`
 - K8s: Automatic as CronJob (`cveRefresher.enabled: true` in values.yaml)
+
+## 9b. Prometheus Metrics (#460)
+
+`internal/metrics` owns one registry per process (`prometheus/client_golang`, direct dependency #8, approved for this). `api-gateway` serves `/metrics` on the API port behind the normal auth chain and, when `METRICS_PORT` is set, on a separate unauthenticated port for in-cluster scraping; `parsing-worker` serves it on `METRICS_PORT`. The ingestion watcher is a CronJob and is not scraped. Labels are bounded by design: routes are mux patterns, upload metrics carry `origin`/`result` only (no request-supplied cluster), and the queue-depth gauge is refreshed every 30s rather than per claim because it scans the whole queue. Helm ships opt-in `ServiceMonitor`, `PodMonitor` and `PrometheusRule` under `metrics.*`.
 
 ## 10. License Governance
 

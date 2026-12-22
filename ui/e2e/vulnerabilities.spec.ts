@@ -70,4 +70,78 @@ test.describe('Vulnerabilities', () => {
     await page.goto(`/cve-impact?cve=${alias}`);
     await expect(page.locator('.project-card').first()).toBeVisible();
   });
+
+  test('/vulnerabilities KEV filter updates URL/export link and renders KEV badges', async ({
+    page,
+  }) => {
+    const status = await api<{ state: string }>(page, '/kev/status');
+    expect(['ok', 'missing', 'disabled', 'sync_failed']).toContain(status.state);
+
+    // Augment the first two live vulnerability rows with KEV metadata so badge
+    // rendering is verified even when the demo stack has no KEV catalogue loaded.
+    await page.route('**/api/v1/vulnerabilities**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('/export')) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const body = await response.json();
+      if (Array.isArray(body.data) && body.data.length >= 2) {
+        body.data[0] = {
+          ...body.data[0],
+          kev_listed: true,
+          kev_ransomware: false,
+          kev_date_added: '2021-12-10',
+          kev_due_date: '2021-12-24',
+          kev_required_action: 'Apply updates per vendor instructions.',
+          kev_sources: ['cisa'],
+        };
+        body.data[1] = {
+          ...body.data[1],
+          kev_listed: true,
+          kev_ransomware: true,
+          kev_date_added: '2024-05-01',
+          kev_due_date: '2024-05-22',
+          kev_required_action: 'Apply mitigations.',
+          kev_sources: ['cisa'],
+        };
+      }
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.goto('/vulnerabilities');
+    const rows = page.locator('.vuln-row');
+    await expect(rows.first()).toBeVisible();
+
+    const firstBadge = rows.nth(0).locator('.kev-badge');
+    await expect(firstBadge).toBeVisible();
+    await expect(firstBadge).toHaveText('KEV');
+    await expect(firstBadge).not.toHaveClass(/kev-ransomware/);
+    await expect(firstBadge).toHaveAttribute('title', /Sources: CISA/);
+
+    const secondBadge = rows.nth(1).locator('.kev-badge');
+    await expect(secondBadge).toBeVisible();
+    await expect(secondBadge).toHaveText('KEV · Ransomware');
+    await expect(secondBadge).toHaveClass(/kev-ransomware/);
+    await expect(secondBadge).toHaveAttribute('title', /Known ransomware campaign use/);
+
+    // Selecting "KEV listed only" updates the URL and CSV export link.
+    const kevSelect = page.getByLabel('CISA KEV filter');
+    await kevSelect.selectOption('true');
+    await expect(page).toHaveURL(/[?&]kev=true/);
+    await expect(page.locator('.export-btn')).toHaveAttribute('href', /[?&]kev=true/);
+    await expect(page.locator('.viewport')).not.toHaveClass(/stale/);
+
+    // Resetting clears ?kev=true from the URL and export link.
+    await kevSelect.selectOption('');
+    await expect(page).not.toHaveURL(/[?&]kev=true/);
+    await expect(page.locator('.export-btn')).not.toHaveAttribute('href', /[?&]kev=true/);
+
+    // Deep-linking /vulnerabilities?kev=true pre-selects the KEV filter.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.goto('/vulnerabilities?kev=true');
+    await expect(page.getByLabel('CISA KEV filter')).toHaveValue('true');
+    await expect(page.locator('.export-btn')).toHaveAttribute('href', /[?&]kev=true/);
+  });
 });

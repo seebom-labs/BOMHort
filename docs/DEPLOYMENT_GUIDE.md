@@ -17,6 +17,51 @@ CI runs the migrations and every API query against that exact image and against 
 
 Running a newer ClickHouse via `clickhouse.installation.podTemplate.containerImage` works, but only 24.8 and 24.12 are tested. Older than 24.8 is unsupported.
 
+### ClickHouse TLS and client certificates
+
+Set TLS on the **client connection** with `clickhouse.tls.enabled`. Configure the host and native secure port exposed by your ClickHouse service (commonly `9440`). The chart mounts certificate material from an existing Kubernetes Secret into the API gateway, ingestion watcher, parsing worker, CVE refresher, and migration jobs. The private key is never stored in Helm values.
+
+Create a Secret with the server CA and, when the server requires mutual TLS, both client files:
+
+```sh
+kubectl -n bomhort create secret generic bomhort-clickhouse-tls \
+  --from-file=ca.crt=./ca.crt \
+  --from-file=client.crt=./client.crt \
+  --from-file=client.key=./client.key
+```
+
+Configure the chart:
+
+```yaml
+clickhouse:
+  host: clickhouse.example.com
+  port: 9440
+  tls:
+    enabled: true
+    skipVerify: false
+    existingSecret: bomhort-clickhouse-tls
+    caKey: ca.crt
+    clientCertKey: client.crt # omit for server-authenticated TLS only
+    clientKeyKey: client.key  # set together with clientCertKey
+```
+
+For a public CA, omit `existingSecret` and `caKey`; the clients use their system trust store. `skipVerify: true` disables server identity checks and is intended only for isolated development. The schema migration job and the target-side ClickHouse client in the data migration hook use the same TLS settings. This configures BOMHort's clients; enabling TLS on a ClickHouse Operator managed server remains a separate server-side ClickHouse configuration. `CLICKHOUSE_SECURE` and `CLICKHOUSE_SKIP_VERIFY` must be valid booleans, and certificate/key settings without TLS or an incomplete mTLS pair make the application fail at startup.
+
+Docker Compose accepts the same environment settings. Put the files under `CLICKHOUSE_TLS_DIR` (default `./certs/clickhouse`) and use container paths for file variables:
+
+```dotenv
+CLICKHOUSE_HOST=clickhouse.example.com
+CLICKHOUSE_PORT=9440
+CLICKHOUSE_SECURE=true
+CLICKHOUSE_SKIP_VERIFY=false
+CLICKHOUSE_TLS_DIR=./certs/clickhouse
+CLICKHOUSE_CA_FILE=/run/secrets/clickhouse-tls/ca.crt
+CLICKHOUSE_CERT_FILE=/run/secrets/clickhouse-tls/client.crt
+CLICKHOUSE_KEY_FILE=/run/secrets/clickhouse-tls/client.key
+```
+
+The Compose certificate directory is mounted read-only into every backend service. Leave all TLS variables at their defaults for the local plaintext ClickHouse service.
+
 ### Chart source: published release or working tree
 
 The examples below install from the working tree (`deploy/helm/bomhort/`). For a published release use the OCI chart — it deploys the images of exactly that release (leave `image.tag` unset):
@@ -693,6 +738,41 @@ cveRefresher:
 For air-gapped installs, mirror the three files and point `urls` at an internal `https://` location, or at `file:///path` on a volume you mount into the CronJob. Outside Helm the variables are `SKIP_EXPLOIT_REFS`, `EXPLOIT_SOURCES` (comma-separated) and `EXPLOIT_NUCLEI_URL` / `EXPLOIT_METASPLOIT_URL` / `EXPLOIT_EXPLOITDB_URL`. An unknown source name or URL scheme stops the refresher at startup. Plain `http://` is refused — in the URL and as a redirect target — because an index rewritten in transit would plant false exploit matches; use `https://` or `file://`.
 
 The data lives in `exploit_refs` (migration `033`). Findings are matched against it at query time, by `vuln_id` or any alias, so nothing has to be re-scanned when a new exploit appears.
+
+### CISA KEV Catalogue
+
+The `cve-refresher` CronJob also downloads the CISA Known Exploited Vulnerabilities (KEV) catalogue JSON (~2 MB, defaulting to CISA's official `cisagov/kev-data` GitHub mirror) on each run and stores it in `kev_catalog` with sync outcomes recorded in `kev_sync_status` (migration `043`). When both `catalogVersion` and `dateReleased` match the latest stored snapshot, the insert is skipped.
+
+```yaml
+cveRefresher:
+  kev:
+    enabled: true    # false: skip the KEV sync (SKIP_KEV=true)
+    feedUrl: ""      # empty = upstream CISA JSON feed
+    existingClaim: "" # optional read-only PVC for air-gapped file:// mirrors
+```
+
+For air-gapped installs, mirror the JSON file and point `feedUrl` (or `KEV_FEED_URL` outside Helm) at an internal `https://` URL, or set `cveRefresher.kev.existingClaim` to mount a read-only PVC (default `file:///data/kev/known_exploited_vulnerabilities.json`). Plain `http://` URLs and redirects away from `https://` are refused. When the stored catalogue has at least 50 entries, `cve-refresher` refuses any feed that drops the entry count by more than 50% (preserving the previous snapshot); if you intentionally switch to a much smaller custom mirror, clear `kev_catalog` first. Findings are matched against `kev_catalog` at query time by `vuln_id` or any alias.
+
+### EPSS scores
+
+`cve-refresher` also downloads, on every run, FIRST's daily [EPSS](https://www.first.org/epss/) feed (#64): for every published CVE, the probability that it is exploited in the next 30 days and that score's percentile. Findings carry `epss_score`, `epss_percentile`, `epss_date` and `epss_model_version`, and the listings and the CSV report take `?sort=epss_score` ([API reference](content/docs/api-reference/_index.md#epss)).
+
+The feed is one gzip-compressed CSV of about 3 MB (about 420,000 CVEs, a few seconds to store), from `https://epss.empiricalsecurity.com/epss_scores-current.csv.gz`; the older `epss.cyentia.com` address redirects there. The bulk file is used rather than FIRST's REST API, which is meant for single lookups. A day that is already stored is skipped, so running the refresher twice a day costs one download. A day older than the stored one fails the sync instead, so a mirror serving an old file shows up in the status.
+
+Thirty days are kept. After storing a new day the refresher deletes every day outside the 30-day window that ends at that day, counted from the newest stored day rather than by TTL: a feed that stops updating never empties the table. A download or parse failure keeps the stored days and is logged as a `WARNING`; a malformed line fails the whole day rather than storing part of it. Three more checks fail the sync and keep the stored days: a score date more than one day ahead of the clock, which would otherwise become the current day and prune every real one; a newer day with fewer than half the scores of the stored day; and a feed above 32 MiB decompressed or 750,000 scores (today about 13 MB and 425,000), which keeps the refresher inside its 512 MiB limit. The CVE refresh runs either way.
+
+```yaml
+cveRefresher:
+  epss:
+    enabled: true   # false: skip the download
+    url: ""         # empty = the newest upstream day
+```
+
+For air-gapped installs, mirror the file and point `url` at an internal `https://` location, or at `file:///path` on a volume you mount into the CronJob. Outside Helm the variables are `SKIP_EPSS` and `EPSS_FEED_URL`. Plain `http://` is refused, in the URL and as a redirect target; any other scheme stops the refresher at startup.
+
+The data lives in `epss_scores` (migration `044`), one row per CVE and day with the EPSS `model_version`, since scores of different models are not comparable. Findings are matched against the newest day at query time, by `vuln_id` or any alias.
+
+Every run records the outcome of its EPSS sync (`loaded`, `unchanged`, `failed` or `skipped`) in `epss_sync_status`, also migration `044`. A failed download only logs a warning in the refresher, so watch `GET /api/v1/epss/status` instead: its `state` is `sync_failed` until the next good run, and `missing` until the first day is stored.
 
 ## 8. Verifying the Deployment
 

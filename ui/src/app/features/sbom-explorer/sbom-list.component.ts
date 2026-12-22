@@ -8,6 +8,7 @@ import { debounceTime, distinctUntilChanged, takeUntil } from 'rxjs/operators';
 import { ApiService } from '../../core/api.service';
 import { SBOMListItem, ProjectGroupItem } from '../../core/api.models';
 import { ParentGroupListComponent } from './parent-group-list.component';
+import { CryptoStatusComponent } from './crypto-status.component';
 
 /** Flat lists one row per document; grouped lists one row per project (#58). */
 export type SbomViewMode = 'flat' | 'grouped';
@@ -15,15 +16,15 @@ export type SbomViewMode = 'flat' | 'grouped';
 @Component({
   selector: 'app-sbom-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, ParentGroupListComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, ParentGroupListComponent, CryptoStatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sbom-list">
       <div class="list-header">
-        <h1>SBOM Explorer</h1>
+        <h1>Document Explorer</h1>
         <span class="result-count" *ngIf="total > 0">
           <ng-container *ngIf="viewMode === 'flat'">
-            {{ sboms.length | number }} of {{ total | number }} SBOMs
+            {{ sboms.length | number }} of {{ total | number }} documents
           </ng-container>
           <ng-container *ngIf="viewMode === 'grouped'">
             {{ groups.length | number }} of {{ total | number }} {{ total === 1 ? 'entry' : 'entries' }}
@@ -32,11 +33,10 @@ export type SbomViewMode = 'flat' | 'grouped';
         </span>
 
         <!--
-          #58. The toggle is hidden inside a project scope: there the list is
-          already one project's versions, so grouping it into a single row
-          would collapse the page into the thing you clicked to get here.
+          #58. The toggle is hidden inside a project or workload scope: there the list is
+          already scoped, so grouping it would collapse or return unrelated rows.
         -->
-        <div class="view-toggle" *ngIf="!projectScope" role="group" aria-label="View mode">
+        <div class="view-toggle" *ngIf="!projectScope && !workloadNameScope && !workloadUIDScope" role="group" aria-label="View mode">
           <button
             type="button"
             class="toggle-btn"
@@ -61,8 +61,14 @@ export type SbomViewMode = 'flat' | 'grouped';
         and the way out.
       -->
       <div class="scope-banner" *ngIf="projectScope">
-        Versions of
+        Documents of
         <a [routerLink]="['/projects', projectScope]" class="scope-link">{{ projectScope }}</a>
+        <a routerLink="/sboms" class="scope-clear" title="Show all documents">✕ clear</a>
+      </div>
+
+      <div class="scope-banner" *ngIf="workloadNameScope || workloadUIDScope">
+        Workload
+        <strong>{{ workloadKindScope ? workloadKindScope + '/' : '' }}{{ workloadNameScope || workloadUIDScope }}</strong>
         <a routerLink="/sboms" class="scope-clear" title="Show all SBOMs">✕ clear</a>
       </div>
 
@@ -99,6 +105,9 @@ export type SbomViewMode = 'flat' | 'grouped';
       <div class="mode-hint" *ngIf="viewMode === 'grouped' && searchTerm">
         Matching project and parent names. Switch to <strong>Documents</strong> to search by file path.
       </div>
+      <div class="mode-hint">
+        SBOMs and documents with crypto declarations are shown separately. Matching project and version do not prove the same artifact.
+      </div>
 
       <!-- Flat: one row per document -->
       <cdk-virtual-scroll-viewport
@@ -109,9 +118,10 @@ export type SbomViewMode = 'flat' | 'grouped';
       >
         <div *cdkVirtualFor="let sbom of sboms; trackBy: trackBySbom" class="sbom-row">
           <a [routerLink]="['/sboms', sbom.sbom_id]" class="sbom-link">
-            <span class="name">{{ sbom.document_name || sbom.source_file }}</span>
+            <span class="name" [title]="sbom.source_file">{{ sbom.document_name || sbom.source_file }} <span class="source-file" *ngIf="sbom.document_name"> · {{ sbom.source_file }}</span></span>
             <span class="product-version" *ngIf="sbom.document_version" [title]="'Product version: ' + sbom.document_version">{{ sbom.document_version }}</span>
             <span class="version badge">{{ sbom.spdx_version }}</span>
+            <app-crypto-status [inspected]="sbom.crypto_inspected" [count]="sbom.crypto_asset_count" />
             <span class="owner-badge cluster-badge" *ngIf="sbom.cluster" [title]="'Cluster: ' + sbom.cluster">
               {{ sbom.cluster }}
             </span>
@@ -127,6 +137,9 @@ export type SbomViewMode = 'flat' | 'grouped';
             </span>
             <span class="owner-badge image-badge" *ngIf="sbom.image_digest" [title]="'Image: ' + (sbom.image_ref || sbom.image_digest)">
               image
+            </span>
+            <span class="owner-badge workload-badge" *ngIf="sbom.workload_name" [title]="'Workload: ' + (sbom.workload_kind ? sbom.workload_kind + '/' : '') + sbom.workload_name">
+              {{ sbom.workload_kind ? sbom.workload_kind + '/' : '' }}{{ sbom.workload_name }}
             </span>
             <span class="packages">{{ sbom.package_count | number }} packages</span>
             <span class="vulns" [class.has-vulns]="sbom.vuln_count > 0">
@@ -144,7 +157,7 @@ export type SbomViewMode = 'flat' | 'grouped';
             </span>
             <span class="date">{{ sbom.ingested_at | date:'short' }}</span>
           </a>
-          <button class="download-btn" title="Download SBOM" (click)="downloadSbom(sbom.sbom_id, $event)">⬇</button>
+          <button class="download-btn" title="Download original document" (click)="downloadSbom(sbom.sbom_id, $event)">⬇</button>
         </div>
       </cdk-virtual-scroll-viewport>
 
@@ -170,10 +183,10 @@ export type SbomViewMode = 'flat' | 'grouped';
       </div>
 
       <div *ngIf="!loading && total === 0 && searchTerm" class="empty-search">
-        No {{ viewMode === 'grouped' ? 'projects' : 'SBOMs' }} matching "{{ searchTerm }}"<span *ngIf="projectScope"> in {{ projectScope }}</span>
+        No {{ viewMode === 'grouped' ? 'projects' : 'documents' }} matching "{{ searchTerm }}"<span *ngIf="projectScope"> in {{ projectScope }}</span>
       </div>
       <div *ngIf="!loading && total === 0 && !searchTerm && projectScope" class="empty-search">
-        No SBOMs resolve to project "{{ projectScope }}"
+        No documents resolve to project "{{ projectScope }}"
       </div>
     </div>
   `,
@@ -236,6 +249,7 @@ export type SbomViewMode = 'flat' | 'grouped';
     }
     .download-btn:hover, .load-more-btn:hover { border-color: var(--accent); color: var(--accent); }
     .name { flex: 1; font-weight: 500; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .source-file { font-size: 0.72rem; color: var(--text-muted); font-weight: 400; }
     .badge { background: var(--bg); color: var(--text-secondary); padding: 2px 6px; border-radius: 2px; font-size: 0.7rem; font-weight: 500; }
     .product-version { color: var(--text-secondary); font-size: 0.8rem; font-weight: 600; }
     .owner-badge {
@@ -247,6 +261,7 @@ export type SbomViewMode = 'flat' | 'grouped';
     .owner-badge.cluster-badge { background: var(--status-info-bg); color: var(--accent-hover); border-color: transparent; }
     .owner-badge.origin-badge { background: rgba(147, 51, 234, 0.12); color: #a855f7; border-color: transparent; }
     .owner-badge.image-badge { background: var(--surface); color: var(--accent); border-color: var(--accent); }
+    .owner-badge.workload-badge { background: var(--status-success-bg, rgba(16, 185, 129, 0.1)); color: var(--success, #10b981); border-color: transparent; }
     .packages { color: var(--text-secondary); font-size: 0.8rem; width: 110px; }
     .vulns { font-size: 0.8rem; width: 80px; color: var(--text-secondary); }
     .has-vulns { color: var(--severity-critical); font-weight: 600; }
@@ -282,6 +297,10 @@ export class SbomListComponent implements OnInit, OnDestroy {
   projectScope = '';
   /** Minimum quality score filter (#537). 0 = all. */
   minQuality = 0;
+  /** Workload identity from ?workload_kind=, ?workload_name=, ?workload_uid= (#458); '' = unscoped. */
+  workloadKindScope = '';
+  workloadNameScope = '';
+  workloadUIDScope = '';
   /** #58. Linkable via ?view=grouped so a grouped list can be shared. */
   viewMode: SbomViewMode = 'flat';
 
@@ -317,11 +336,21 @@ export class SbomListComponent implements OnInit, OnDestroy {
       const search = params.get('search') || '';
       const minQualityRaw = parseInt(params.get('min_quality') || '0', 10);
       const minQuality = isNaN(minQualityRaw) || minQualityRaw < 0 ? 0 : minQualityRaw;
-      // A project scope is a list of that project's versions; grouping it
-      // would collapse the page into the row that was clicked to open it.
-      const view: SbomViewMode = !project && params.get('view') === 'grouped' ? 'grouped' : 'flat';
+      const workloadKind = params.get('workload_kind') || '';
+      const workloadName = params.get('workload_name') || '';
+      const workloadUID = params.get('workload_uid') || '';
+      const hasWorkloadScope = !!(workloadKind || workloadName || workloadUID);
+      // A project or workload scope is a list of that identity's versions/documents; grouping it
+      // would return unrelated projects. Disable grouped mode while a workload filter is active.
+      const view: SbomViewMode = !project && !hasWorkloadScope && params.get('view') === 'grouped' ? 'grouped' : 'flat';
 
-      const changed = project !== this.projectScope || search !== this.searchTerm || view !== this.viewMode || minQuality !== this.minQuality;
+      const changed = project !== this.projectScope ||
+        search !== this.searchTerm ||
+        view !== this.viewMode ||
+        minQuality !== this.minQuality ||
+        workloadKind !== this.workloadKindScope ||
+        workloadName !== this.workloadNameScope ||
+        workloadUID !== this.workloadUIDScope;
       if (this.loadedOnce && !changed) {
         return;
       }
@@ -332,6 +361,9 @@ export class SbomListComponent implements OnInit, OnDestroy {
       this.searchTerm = search;
       this.minQuality = minQuality;
       this.viewMode = view;
+      this.workloadKindScope = workloadKind;
+      this.workloadNameScope = workloadName;
+      this.workloadUIDScope = workloadUID;
       this.loadedOnce = true;
       this.load(search);
     });
@@ -348,7 +380,7 @@ export class SbomListComponent implements OnInit, OnDestroy {
     }
     return this.viewMode === 'grouped'
       ? 'Search projects and parents by name…'
-      : 'Search SBOMs by document name or path…';
+      : 'Search documents by name or path…';
   }
 
   /** Rows currently held, for the "load more" counter of either mode. */
@@ -421,7 +453,16 @@ export class SbomListComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.api.getSboms(this.page, this.pageSize, search, this.projectScope, this.minQuality).subscribe((response) => {
+    this.api.getSboms(
+      this.page,
+      this.pageSize,
+      search,
+      this.projectScope,
+      this.workloadKindScope,
+      this.workloadNameScope,
+      this.workloadUIDScope,
+      this.minQuality,
+    ).subscribe((response) => {
       this.sboms = append ? [...this.sboms, ...response.data] : response.data;
       this.total = response.total;
       this.loading = false;
@@ -445,8 +486,6 @@ export class SbomListComponent implements OnInit, OnDestroy {
     document.body.removeChild(a);
   }
 }
-
-
 
 
 

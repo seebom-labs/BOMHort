@@ -148,9 +148,30 @@ the tab appears by itself, with no configuration change.
 
 Projects can belong to a **parent** (a product). The CNCF subproject
 `argo-cd/argo-workflows` belongs to `argo`, an internal service to the product
-it is part of. The SBOM Explorer's **By project** view shows three levels —
-parent → project → version — and every project page names its parent and its
-subprojects.
+it is part of. The Document Explorer's **By project** view shows parent →
+project → recorded product version → individual documents. The project count
+is a document count, not a count of distinct versions. Expansion groups the
+first page of documents; use **show all** if more exist. Matching project and
+version do not establish that documents describe the same artifact.
+Every project page names its parent and its subprojects.
+The project page's **Documents** tab also groups loaded documents by recorded
+version. It loads more documents on demand, retaining separate document links
+and grouping later pages with earlier ones. Missing versions are shown as
+unrecorded, not inferred.
+
+The document list includes SBOMs and documents inspected for cryptographic
+assets. **Crypto not inspected** means no inspection is recorded, while
+**Crypto inspected: 0 assets** means no assets were declared in that document;
+neither establishes completeness or the absence of cryptography. A format
+such as CycloneDX alone does not determine whether a document is a CBOM.
+An inspected document opens on its **Cryptography** tab, with declared assets,
+their classifications and metadata; an inspected document with no assets
+shows an explicit empty state. Software tabs remain available because one
+document may contain both software and cryptographic information. Uninspected
+documents open on the software view instead.
+
+For help interpreting crypto findings, coverage and errors, see
+[Understanding the Cryptography Inventory](/docs/cryptography/).
 
 Folder names cannot tie parent and subproject together: they differ between
 sources (`argo/` in one bucket, `argo-cd/` in the other), and many setups have
@@ -260,19 +281,44 @@ across the fleet and report `cluster_count` so you can see the ambiguity. With
 
 ## How to configure it
 
-There are four mechanisms. They can be combined, and are applied in this
+There are five mechanisms. They can be combined, and are applied in this
 precedence order — **the first match wins**:
 
 | # | Mechanism | Use when |
-|---|-----------|----------|
+|---|---|---|
 | 1 | Upload parameters: `POST /api/v1/sboms/upload?cluster=…&namespace=…&project=…` | Push model: the CI job knows where the artifact belongs |
 | 2 | Per-bucket values in `S3_BUCKETS` JSON | One bucket per team or per cluster |
 | 3 | Global `CLUSTER_NAME` / `NAMESPACE` / `PROJECT` | One BOMHort instance per cluster |
 | 4 | Path derivation: `INGEST_PATH_LAYOUT` (or per-bucket `pathLayout`) | The source is already organised hierarchically |
+| 5 | Document-extracted producer identifiers (`k8s_cluster`, `k8s_namespace`, `k8s_workload_kind`, `k8s_workload_name`, `k8s_workload_uid`) | No path or upload dimension was set, and the SBOM carries `k8s_*` metadata |
 
 Explicit configuration always outranks derivation. An operator who names a
-dimension means it; silently overriding that from directory structure would be
-impossible to debug.
+dimension means it; silently overriding that from directory structure or
+document metadata would be impossible to debug (conflicts between explicit
+values and document-extracted identifiers are logged as warnings). The
+allowlisted document identifiers are retained in `sboms.producer_identifiers`,
+including values that lost a conflict, so operators can inspect the producer's
+claims in ClickHouse. Values over 200 bytes (1,024 bytes for `image`) or
+containing control characters are discarded with a warning. Image identifiers
+also reject whitespace, consistent with image reference validation. The stored
+values are not proof of ownership.
+
+The allowlist is `k8s_cluster`, `k8s_namespace`, `k8s_workload_kind`,
+`k8s_workload_name`, `k8s_workload_uid`, and `image`. The extractor reads:
+
+* CycloneDX `metadata.properties`: named properties and `waybill:identifiers`
+  containing an array of `{ "scheme": "...", "value": "..." }` objects.
+* SPDX 2.3 document `annotations[].comment`: `key=value` or a
+  `waybill-annotation/v1` envelope with `field: "waybill:identifiers"`.
+* SPDX 3 `SpdxDocument.externalIdentifier[]`: `externalIdentifierType: "other"`,
+  the value in `identifier`, and the key in `comment` as `original-scheme: key`.
+* In-toto envelopes: the same fields inside `predicate`.
+
+With `DEDUP_BY_IMAGE_DIGEST=true`, a reused image row retains the identifiers
+from the **source document**, as it also points to that document. The newly
+uploaded document is neither parsed nor stored; its identifiers are not
+available. Consequently, differences between the cloned row's ownership and
+the source identifiers do not necessarily indicate a conflict in the new upload.
 
 A scanner running inside each cluster uses mechanism 1: it knows the namespace
 and workload of every image it finds. What it should send is specified in
@@ -487,4 +533,3 @@ the newest findings were missing from every scoped view (#480). Migration
 * [Architecture – Ownership Data Model]({{< relref "/docs/architecture" >}}#ownership-data-model)
 * [Deployment – Labelling SBOMs by Cluster, Namespace and Project]({{< relref "/docs/deployment" >}})
 * [API Reference – Clusters & Namespaces]({{< relref "/docs/api-reference" >}}#clusters)
-

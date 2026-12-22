@@ -5,7 +5,9 @@ import (
 	"log"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
@@ -41,9 +43,10 @@ type vexRescuer interface {
 // lost. Failures only log; a VEX bookkeeping problem must not fail the SBOM
 // ingest that triggered it.
 func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string) {
+	safeSource := sanitize.LogParamLimit(sourceFile, 0)
 	stmts, err := store.QueryUnscopedVEXStatements(ctx)
 	if err != nil {
-		log.Printf("  WARNING: VEX rescue after %s: %v", sourceFile, err)
+		log.Printf("  WARNING: VEX rescue after %s: %v", safeSource, err)
 		return
 	}
 	if len(stmts) == 0 {
@@ -56,25 +59,32 @@ func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string)
 
 	// Same resolution rules as ingest (memoised per ref, sourcerepo-normalised
 	// retry); an empty job means no explicit ?sbom_id= mapping.
-	scopeVEXStatements(ctx, store, models.IngestionJob{}, stmts)
+	scoped := scopeVEXStatements(ctx, store, models.IngestionJob{}, stmts)
 
+	stillUnscoped := make(map[uuid.UUID]struct{})
 	var rescued []models.VEXStatement
-	var oldIDs []string
 	now := time.Now()
-	for i := range stmts {
-		if stmts[i].SBOMID == "" {
+	for i := range scoped {
+		if scoped[i].SBOMID == "" {
+			stillUnscoped[scoped[i].VEXID] = struct{}{}
 			continue
 		}
-		stmts[i].IngestedAt = now
-		rescued = append(rescued, stmts[i])
-		oldIDs = append(oldIDs, stmts[i].VEXID.String())
+		scoped[i].IngestedAt = now
+		rescued = append(rescued, scoped[i])
 	}
 	if len(rescued) == 0 {
 		return
 	}
 
+	var oldIDs []string
+	for i := range stmts {
+		if _, unresolved := stillUnscoped[stmts[i].VEXID]; !unresolved {
+			oldIDs = append(oldIDs, stmts[i].VEXID.String())
+		}
+	}
+
 	if err := store.InsertVEXStatements(ctx, rescued); err != nil {
-		log.Printf("  WARNING: VEX rescue after %s: insert failed: %v", sourceFile, err)
+		log.Printf("  WARNING: VEX rescue after %s: insert failed: %v", safeSource, err)
 		return
 	}
 	for _, stmt := range rescued {
@@ -85,8 +95,8 @@ func rescueUnscopedVEX(ctx context.Context, store vexRescuer, sourceFile string)
 		}
 	}
 	if err := store.DeleteUnscopedVEXStatements(ctx, oldIDs); err != nil {
-		log.Printf("  WARNING: VEX rescue after %s: cleanup failed (scoped copies are in place, unscoped originals linger): %v", sourceFile, err)
+		log.Printf("  WARNING: VEX rescue after %s: cleanup failed (scoped copies are in place, unscoped originals linger): %v", safeSource, err)
 		return
 	}
-	log.Printf("  Rescued %d previously unscoped VEX statement(s) after ingesting %s", len(rescued), sourceFile)
+	log.Printf("  Rescued %d previously unscoped VEX statement(s) after ingesting %s", len(rescued), safeSource)
 }

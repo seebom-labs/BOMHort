@@ -1,3 +1,206 @@
+export interface CryptoProjectDocument {
+  sbom_id: string;
+  source_file: string;
+  version: string;
+  cluster: string;
+  namespace: string;
+  inspected: boolean;
+  asset_count: number;
+}
+
+export interface CryptoProject extends PaginatedResponse<CryptoProjectDocument> {
+  project: string;
+  version: string;
+}
+
+export interface CryptoHistoryRow {
+  version: string;
+  cluster: string;
+  namespace: string;
+  documents: number;
+  inspected: number;
+  with_assets: number;
+  assets: number;
+  quantum_vulnerable: number;
+  quantum_reduced: number;
+  pqc: number;
+  hybrid: number;
+  unknown: number;
+}
+
+export type CryptoAssetScope = Pick<OwnerFilter, 'cluster' | 'namespace' | 'tag'> & {
+  q?: string; version?: string; primitive?: string; parameter_set?: string;
+  protocol_version?: string; cert_issuer?: string; suite_class?: string; sort?: string;
+};
+
+export interface CryptoAsset {
+  ref: string;
+  name: string;
+  quantum_class: 'quantum_vulnerable' | 'quantum_reduced' | 'pqc' | 'hybrid' | 'unknown';
+  used_by_refs: string[] | null;
+  used_by_components?: { ref: string; name: string }[];
+  used_by_truncated?: boolean;
+  signature_algorithm?: string;
+  certificate_evidence?: {
+    serial_number?: string;
+    sha256_fingerprint?: string;
+    schema_serial_number?: string;
+    schema_fingerprint?: { alg: string; content: string };
+  } | null;
+  suite_indicators?: { name: string; classes: CryptoAsset['quantum_class'][]; unresolved_refs: number }[];
+  properties: {
+    assetType: string;
+    algorithmProperties?: {
+      primitive: string;
+      parameterSetIdentifier: string;
+      curve: string;
+      ellipticCurve?: string;
+      classicalSecurityLevel?: number | null;
+      nistQuantumSecurityLevel?: number | null;
+      cryptoFunctions?: string[] | null;
+      mode?: string;
+      padding?: string;
+    } | null;
+    certificateProperties?: {
+      subjectName: string;
+      issuerName: string;
+      notValidBefore?: string;
+      notValidAfter: string;
+      signatureAlgorithmRef?: string;
+      subjectPublicKeyRef?: string;
+      certificateFormat?: string;
+    } | null;
+    protocolProperties?: Record<string, unknown> | null;
+    relatedCryptoMaterialProperties?: Record<string, unknown> | null;
+  };
+}
+
+export interface CryptoDocumentSource {
+  timestamp: string;
+  tools: string[];
+  description: string;
+}
+
+export interface CryptoProbeEvidence {
+  group: string;
+  group_class: CryptoProbeClass;
+  signature: string;
+  signature_class: CryptoProbeClass;
+  cipher_suite: string;
+}
+
+export type CryptoProbeClass = 'hybrid' | 'quantum_vulnerable' | 'pqc' | 'quantum_reduced' | 'unknown';
+
+export interface CryptoEndpointEvidence {
+  ref: string;
+  name: string;
+  default_probe: CryptoProbeEvidence;
+  tls12_probe: CryptoProbeEvidence;
+  tls13_accepted_groups: string[];
+  tls12_accepted_groups: string[];
+  ambiguous_properties: string[];
+  ambiguous_ref: boolean;
+  dependency_refs: string[];
+  dependency_refs_truncated: boolean;
+  dependency_refs_status?: 'complete' | 'unreported' | 'incomplete';
+}
+
+export interface CryptoDocument extends PaginatedResponse<CryptoAsset> {
+  inspected: boolean;
+  source?: CryptoDocumentSource;
+  endpoints?: CryptoEndpointEvidence[];
+  endpoints_truncated?: boolean;
+}
+
+export interface CryptoInventoryItem extends CryptoAsset {
+  project: string;
+  version: string;
+  sbom_id: string;
+  source_file: string;
+  cluster: string;
+  namespace: string;
+}
+
+export interface CryptoPolicyFinding {
+  rule_id?: string;
+  status: 'allowed' | 'violation' | 'warning' | 'deprecated' | 'exception' | 'unknown';
+  reason?: string;
+  sunset?: string;
+}
+
+export interface CryptoPolicyItem extends CryptoInventoryItem {
+  findings: CryptoPolicyFinding[];
+}
+
+export interface CryptoPolicyResponse extends PaginatedResponse<CryptoPolicyItem> {
+  policy_present: boolean;
+}
+
+export interface CryptoLibraryItem {
+  project: string;
+  version: string;
+  sbom_id: string;
+  source_file: string;
+  cluster: string;
+  namespace: string;
+  package_name: string;
+  package_version: string;
+  purl: string;
+  open_vulnerabilities: number;
+  project_count: number;
+  match: string;
+  name: string;
+  provides: string[] | null;
+  pqc_from?: string;
+  pqc_source?: string;
+  deprecated?: boolean;
+  pqc_capability: 'unknown' | 'catalogued_capability';
+  reason?: string;
+}
+
+export interface CryptoLibrarySummaryItem {
+  match: string;
+  name: string;
+  provides: string[] | null;
+  package_version: string;
+  project_count: number;
+  document_count: number;
+  open_vulnerabilities: number;
+  pqc_capability: 'unknown' | 'catalogued_capability';
+  pqc_from?: string;
+  pqc_source?: string;
+  deprecated?: boolean;
+  reason?: string;
+}
+
+export interface CryptoCoverage {
+  documents: number;
+  inspected: number;
+  with_assets: number;
+  without_assets: number;
+  uninspected: number;
+}
+
+export interface CryptoSummary {
+  total: number;
+  quantum_vulnerable: number;
+  quantum_reduced: number;
+  pqc: number;
+  hybrid: number;
+  unknown: number;
+  primitives: { primitive: string; count: number }[];
+}
+
+export interface CryptoAgility {
+  suites: number;
+  suites_pqc: number;
+  suites_hybrid: number;
+  suites_unresolved: number;
+  protocols_without_suite_indicators: number;
+  algorithms_without_function: number;
+  functions: { function: string; algorithms: number }[];
+}
+
 /** One severity breakdown; `scope_breakdown` carries one per dependency scope. */
 export interface SeverityCounts {
   total: number;
@@ -29,6 +232,10 @@ export interface DashboardStats {
   archived_repos_count?: number;
   low_quality_sboms?: number;
   average_quality_score?: number;
+  overdue_count?: number;
+  due_within_7d_count?: number;
+  /** Count of findings listed in the CISA KEV catalogue (#410). */
+  kev_count?: number;
 }
 
 export interface ArchivedPackageInfo {
@@ -73,6 +280,8 @@ export interface SBOMListItem {
   document_version?: string;
   package_count: number;
   vuln_count: number;
+  crypto_inspected?: boolean;
+  crypto_asset_count?: number;
   ingested_at: string;
   /** Source attribution (#332); omitted by the API when unknown. */
   source_repo?: string;
@@ -82,6 +291,10 @@ export interface SBOMListItem {
   namespace?: string;
   project?: string;
   origin?: string;
+  /** Workload identity (#458); omitted when unset. */
+  workload_kind?: string;
+  workload_name?: string;
+  workload_uid?: string;
   /** Quality evaluation score (0-100) and deduction flags (#537). */
   quality_score?: number;
   quality_flags?: string[];
@@ -112,6 +325,12 @@ export interface VulnerabilityListItem {
   /** Other OSV ids of the same flaw (GHSA <-> CVE <-> GO-…), sorted (#412). */
   aliases?: string[];
   severity: string;
+  /** Highest-version CVSS base score from OSV (v4 > v3.1 > v3.0, #408). */
+  cvss_score?: number;
+  /** Full CVSS vector string (#408); omitted when OSV carried only a numeric score or none. */
+  cvss_vector?: string;
+  /** CVSS specification version ("3.0", "3.1", "4.0", #408). */
+  cvss_version?: string;
   purl: string;
   summary: string;
   fixed_version: string;
@@ -181,8 +400,55 @@ export interface VulnerabilityListItem {
   exploit_available?: boolean;
   exploit_sources?: ExploitSource[];
   exploits?: ExploitRef[];
+  /** CISA KEV catalogue status and metadata (#410). */
+  kev_listed?: boolean;
+  kev_date_added?: string;
+  kev_due_date?: string;
+  kev_ransomware?: boolean;
+  kev_required_action?: string;
+  kev_sources?: string[];
+  /**
+   * FIRST EPSS score of the finding's CVE (#64): the probability (0-1) that
+   * it is exploited in the wild within the next 30 days, matched by vuln_id
+   * or any alias (the highest wins). `epss_percentile` ranks it among all
+   * scored CVEs (0-1), `epss_date` is the score day (YYYY-MM-DD) and
+   * `epss_model_version` the EPSS model that produced it: scores of
+   * different models are not comparable. All four are absent for a finding
+   * without a score, never 0; `getEpssStatus` tells whether scores are
+   * loaded at all.
+   */
+  epss_score?: number;
+  epss_percentile?: number;
+  epss_date?: string;
+  epss_model_version?: string;
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
+  /** Remediation SLA fields derived at query time (#411). */
+  sla_status?: RemediationStatus;
+  due_date?: string;
+  days_remaining?: number;
+}
+
+export type RemediationStatus =
+  | 'open'
+  | 'in_progress'
+  | 'mitigated'
+  | 'fixed'
+  | 'not_affected'
+  | 'overdue';
+
+export interface RemediationPolicy {
+  description?: string;
+  sla_days: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+  };
+  kev_overrides_sla: boolean;
+  clock_starts_at: string;
+  paused_by_vex_status: string[];
+  under_investigation_grace_days: number;
 }
 
 /** One image item in the container images list (#457). */
@@ -206,6 +472,9 @@ export interface ImageSBOM {
   cluster?: string;
   namespace?: string;
   project?: string;
+  workload_kind?: string;
+  workload_name?: string;
+  workload_uid?: string;
   ingested_at: string;
 }
 
@@ -216,6 +485,26 @@ export interface ImageDetail {
   total: number;
   page: number;
   page_size: number;
+}
+
+/** Per-source CISA KEV catalogue sync status (#410). */
+export interface KEVSourceStatus {
+  source: string;
+  state: 'ok' | 'sync_failed' | 'missing' | 'disabled' | string;
+  catalog_version?: string;
+  date_released?: string;
+  entry_count: number;
+  last_attempt_at?: string;
+  last_success_at?: string;
+  last_result?: 'loaded' | 'unchanged' | 'failed' | 'skipped' | string;
+  last_error?: string;
+}
+
+/** Returned by GET /api/v1/kev/status (#410). */
+export interface KEVStatusResponse {
+  enabled: boolean;
+  state: 'ok' | 'sync_failed' | 'missing' | 'disabled' | string;
+  sources: KEVSourceStatus[];
 }
 
 /** ReachabilitySummary is returned by POST /api/v1/sboms/{id}/evidence (#535). */
@@ -347,6 +636,10 @@ export interface SBOMDetail {
   namespace?: string;
   project?: string;
   origin?: string;
+  /** Workload identity (#458); omitted when unset. */
+  workload_kind?: string;
+  workload_name?: string;
+  workload_uid?: string;
   critical_vulns: number;
   high_vulns: number;
   medium_vulns: number;
@@ -423,6 +716,10 @@ export interface AffectedProject {
   /** Ownership of the SBOM (#459); '' when the instance has none. */
   cluster: string;
   namespace: string;
+  /** Workload identity (#458); omitted when unset. */
+  workload_kind?: string;
+  workload_name?: string;
+  workload_uid?: string;
   purl: string;
   package_name: string;
   version: string;
@@ -608,6 +905,10 @@ export interface ProjectDetail {
   high_vulns: number;
   medium_vulns: number;
   low_vulns: number;
+  overdue_count?: number;
+  due_within_7d_count?: number;
+  /** Distinct KEV-listed findings in this project (#410). */
+  kev_count?: number;
   scope_breakdown?: ScopeBreakdown;
 
   latest_ingested?: string;
@@ -759,6 +1060,11 @@ export interface OwnerFilter {
 export interface VulnListFilter extends OwnerFilter {
   exploit?: 'available' | '';
   source?: 'private' | 'osv' | string;
+  min_cvss?: number;
+  sort?: 'severity' | 'cvss_score' | 'epss_score' | '';
+  status?: RemediationStatus | '';
+  /** When true, keep only findings listed in the CISA KEV catalogue (#410). */
+  kev?: boolean;
 }
 
 export interface ClusterListItem {
@@ -805,4 +1111,28 @@ export interface NamespaceStats {
   low_vulns: number;
   license_breakdown: Record<string, number>;
   last_ingested?: string;
+}
+
+/**
+ * Returned by GET /api/v1/epss/status (#64): whether EPSS scores are loaded,
+ * so "not loaded" is told apart from "this CVE has no score".
+ */
+export interface EPSSStatusResponse {
+  /**
+   * `ok`, `missing` (no scores stored yet), `sync_failed` (the last sync
+   * failed; a stored day is still served) or `disabled` (SKIP_EPSS=true).
+   */
+  state: 'ok' | 'missing' | 'sync_failed' | 'disabled';
+  /** The day served on findings; absent (count 0) when none is stored. */
+  score_date?: string;
+  model_version?: string;
+  score_count: number;
+  /** Newest sync: `loaded`, `unchanged`, `failed` or `skipped`. */
+  last_result?: 'loaded' | 'unchanged' | 'failed' | 'skipped';
+  /** RFC 3339 UTC. */
+  last_attempt_at?: string;
+  /** Newest loaded or unchanged sync, RFC 3339 UTC. */
+  last_success_at?: string;
+  /** Set when the newest sync failed. */
+  last_error?: string;
 }

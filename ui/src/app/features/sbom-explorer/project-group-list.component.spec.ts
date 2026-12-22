@@ -53,11 +53,11 @@ describe('ProjectGroupListComponent (#58)', () => {
     const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('.project-row');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('payment-service');
-    expect(rows[0].textContent).toContain('11 versions');
+    expect(rows[0].textContent).toContain('11 documents');
     // Singular for a single version — "1 versions" is the kind of detail that
     // makes a list look generated.
-    expect(rows[1].textContent).toContain('1 version');
-    expect(rows[1].textContent).not.toContain('1 versions');
+    expect(rows[1].textContent).toContain('1 document');
+    expect(rows[1].textContent).not.toContain('1 documents');
   });
 
   /**
@@ -73,7 +73,7 @@ describe('ProjectGroupListComponent (#58)', () => {
     component.toggleProject('payment-service');
     expectVersionRequest().flush({
       data: [
-        version('v2', { document_version: '2.3.0', package_count: 400, vuln_count: 5 }),
+        version('v2', { document_version: '2.3.0', package_count: 400, vuln_count: 5, crypto_inspected: true, crypto_asset_count: 2 }),
         version('v1', { document_version: '2.2.0', package_count: 380, vuln_count: 6 }),
       ],
       total: 2, page: 1, page_size: 50,
@@ -88,7 +88,34 @@ describe('ProjectGroupListComponent (#58)', () => {
 
     const versionRows = (fixture.nativeElement as HTMLElement).querySelectorAll('.version-row');
     expect(versionRows.length).toBe(2);
-    expect(versionRows[0].textContent).toContain('2.3.0');
+    expect((fixture.nativeElement as HTMLElement).querySelector('.version-heading')?.textContent).toContain('2.3.0');
+    expect(versionRows[0].textContent).toContain('Crypto inspected: 2 assets');
+    expect(versionRows[1].textContent).toContain('Crypto not inspected');
+  });
+
+  it('groups documents by recorded version without merging them or counting them as versions', () => {
+    component.projects = [project({ sbom_count: 4 })];
+    fixture.detectChanges();
+    component.toggleProject('payment-service');
+    expectVersionRequest().flush({
+      data: [
+        version('sbom', { document_version: '1.0', source_file: 'sbom.json' }),
+        version('cbom', { document_version: '1.0', source_file: 'cbom.json', crypto_inspected: true, crypto_asset_count: 0 }),
+        version('other', { document_version: '2.0' }),
+        version('unknown'),
+      ],
+      total: 4, page: 1, page_size: 50,
+    });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.project-row')?.textContent).toContain('4 documents');
+    expect(Array.from(root.querySelectorAll('.version-heading')).map(el => el.textContent?.trim())).toEqual(['1.0', '2.0', 'Version not recorded']);
+    const rows = root.querySelectorAll('.version-row');
+    expect(rows.length).toBe(4);
+    expect(rows[0].textContent).toContain('sbom.json');
+    expect(rows[1].textContent).toContain('cbom.json');
+    expect(rows[1].textContent).toContain('Crypto inspected: 0 assets');
+    expect(rows[0].querySelector('a')?.getAttribute('href')).not.toBe(rows[1].querySelector('a')?.getAttribute('href'));
   });
 
   /**
@@ -198,4 +225,3 @@ describe('ProjectGroupListComponent (#58)', () => {
     expect(expander.getAttribute('aria-label')).toContain('Collapse');
   });
 });
-

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/seebom-labs/bomhort/backend/internal/clearlydefined"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 )
 
@@ -42,12 +41,13 @@ func resolvePackageLicenses(ctx context.Context, github githubLookup, resolvers 
 	counts = map[string]int{}
 	if github != nil {
 		for i, lic := range licenses {
-			if !isUnknownLicense(lic) || i >= len(purls) || purls[i] == "" || clearlydefined.IsPrivatePackage(purls[i], privatePrefixes) {
+			purl, ok := shouldResolveExternalLicense(i, lic, purls, privatePrefixes)
+			if !ok {
 				continue
 			}
-			spdx, err := github(ctx, purls[i])
+			spdx, err := github(ctx, purl)
 			if err != nil {
-				return nil, nil, fmt.Errorf("github lookup for %s: %w", purls[i], err)
+				return nil, nil, fmt.Errorf("github lookup for %s: %w", purl, err)
 			}
 			if spdx != "" {
 				licenses[i] = spdx

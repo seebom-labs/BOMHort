@@ -1,19 +1,24 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/seebom-labs/bomhort/backend/internal/clickhouse"
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // mockRescueStore records the rescue flow against an in-memory statement set.
 type mockRescueStore struct {
 	unscoped  []models.VEXStatement
-	resolves  map[string]string // product ref -> sbom id
+	resolves  map[string][]clickhouse.SBOMScopeTarget // product ref -> matching sboms
 	inserted  []models.VEXStatement
 	deleted   []string
 	queryErr  error
@@ -46,7 +51,7 @@ func (m *mockRescueStore) ApplyVEXReachability(_ context.Context, _, _, _, _, _,
 	return nil
 }
 
-func (m *mockRescueStore) ResolveSBOMByProductRef(_ context.Context, ref string) (string, error) {
+func (m *mockRescueStore) ResolveSBOMsByProductRef(_ context.Context, ref string) ([]clickhouse.SBOMScopeTarget, error) {
 	return m.resolves[ref], nil
 }
 
@@ -65,7 +70,7 @@ func TestRescueScopesProductWideStatement(t *testing.T) {
 			VulnID:      "CVE-2020-8203",
 			Status:      "not_affected",
 		}},
-		resolves: map[string]string{ref: "7298e78d-1fc7-577e-a19c-3b211be17aa6"},
+		resolves: map[string][]clickhouse.SBOMScopeTarget{ref: {{SBOMID: "7298e78d-1fc7-577e-a19c-3b211be17aa6"}}},
 	}
 
 	rescueUnscopedVEX(context.Background(), store, "payment-api-1.4.2.spdx.json")
@@ -96,7 +101,7 @@ func TestRescueKeepsSubcomponentPURL(t *testing.T) {
 			ProductPURL: "pkg:npm/lodash@4.17.15", // pinned by subcomponents[]
 			VulnID:      "CVE-2020-8203",
 		}},
-		resolves: map[string]string{ref: "7298e78d-1fc7-577e-a19c-3b211be17aa6"},
+		resolves: map[string][]clickhouse.SBOMScopeTarget{ref: {{SBOMID: "7298e78d-1fc7-577e-a19c-3b211be17aa6"}}},
 	}
 
 	rescueUnscopedVEX(context.Background(), store, "x.spdx.json")
@@ -120,7 +125,7 @@ func TestRescueLeavesUnresolvableAlone(t *testing.T) {
 			ProductPURL: "pkg:golang/github.com/sirupsen/logrus@v1.9.0",
 			VulnID:      "CVE-2022-0001",
 		}},
-		resolves: map[string]string{},
+		resolves: map[string][]clickhouse.SBOMScopeTarget{},
 	}
 
 	rescueUnscopedVEX(context.Background(), store, "x.spdx.json")
@@ -144,11 +149,83 @@ func TestRescueSwallowsErrors(t *testing.T) {
 			ProductRef:  "https://example.com/sbom/app",
 			ProductPURL: "https://example.com/sbom/app",
 		}},
-		resolves:  map[string]string{"https://example.com/sbom/app": "some-sbom"},
+		resolves:  map[string][]clickhouse.SBOMScopeTarget{"https://example.com/sbom/app": {{SBOMID: "some-sbom"}}},
 		insertErr: errors.New("insert failed"),
 	}
 	rescueUnscopedVEX(context.Background(), store2, "x.spdx.json")
 	if len(store2.deleted) != 0 {
 		t.Error("originals were deleted although the scoped copies failed to insert — statements would be lost")
+	}
+}
+
+func TestRescueScopesProductWideStatementToMultipleSBOMs(t *testing.T) {
+	ref := "https://example.com/sbom/payment-api-1.4.2"
+	id := uuid.New()
+	sbomA := "11111111-1111-1111-1111-111111111111"
+	sbomB := "22222222-2222-2222-2222-222222222222"
+	store := &mockRescueStore{
+		unscoped: []models.VEXStatement{{
+			VEXID:       id,
+			ProductRef:  ref,
+			ProductPURL: ref,
+			VulnID:      "CVE-2020-8203",
+			Status:      "not_affected",
+		}},
+		resolves: map[string][]clickhouse.SBOMScopeTarget{
+			ref: {
+				{SBOMID: sbomA, Cluster: "prod-a", Namespace: "team-a", Project: "app-a"},
+				{SBOMID: sbomB, Cluster: "prod-b", Namespace: "team-b", Project: "app-b"},
+			},
+		},
+	}
+
+	rescueUnscopedVEX(context.Background(), store, "payment-api-1.4.2.spdx.json")
+
+	if len(store.inserted) != 2 {
+		t.Fatalf("inserted %d statements, want 2", len(store.inserted))
+	}
+	if store.inserted[0].SBOMID != sbomA || store.inserted[0].Project != "app-a" || store.inserted[0].ProductPURL != models.VEXProductWide {
+		t.Errorf("first rescued statement = %+v", store.inserted[0])
+	}
+	if store.inserted[1].SBOMID != sbomB || store.inserted[1].Project != "app-b" || store.inserted[1].ProductPURL != models.VEXProductWide {
+		t.Errorf("second rescued statement = %+v", store.inserted[1])
+	}
+	if len(store.deleted) != 1 || store.deleted[0] != id.String() {
+		t.Errorf("deleted = %v, want unscoped original %s", store.deleted, id)
+	}
+}
+
+func TestLogSanitization_RescueAndScope(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	maliciousSource := "app.spdx.json\nERROR: forged log line\x1b[31m"
+
+	// 1. rescueUnscopedVEX: successful rescue logs sourceFile
+	store := &mockRescueStore{
+		unscoped: []models.VEXStatement{{
+			VEXID:       uuid.New(),
+			ProductRef:  "https://example.com/sbom/app",
+			ProductPURL: "https://example.com/sbom/app",
+		}},
+		resolves: map[string][]clickhouse.SBOMScopeTarget{"https://example.com/sbom/app": {{SBOMID: "sbom-1"}}},
+	}
+	rescueUnscopedVEX(context.Background(), store, maliciousSource)
+
+	// 2. scopeVEXStatements: unresolved product logs job.SourceFile
+	scopeVEXStatements(
+		context.Background(),
+		&mockRescueStore{resolves: map[string][]clickhouse.SBOMScopeTarget{}},
+		models.IngestionJob{SourceFile: maliciousSource},
+		[]models.VEXStatement{{ProductRef: "pkg:npm/unknown@1.0.0"}},
+	)
+
+	logged := buf.String()
+	if strings.Contains(logged, "ERROR: forged log line") && !strings.Contains(logged, "app.spdx.jsonERROR: forged log line") {
+		t.Errorf("log output contained unstripped newline/control chars: %q", logged)
+	}
+	if strings.Contains(logged, "\nERROR: forged log line") || strings.Contains(logged, "\x1b") {
+		t.Errorf("log injection detected in output: %q", logged)
 	}
 }
