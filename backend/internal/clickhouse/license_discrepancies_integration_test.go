@@ -10,14 +10,15 @@ import (
 	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
-// TestLicenseDiscrepanciesFilterByDerivedProject checks that the discrepancy
+// TestLicenseDiscrepanciesByDerivedProjectSeeded checks that the discrepancy
 // listing names and filters projects the way GET /api/v1/projects does
 // (#701): an SBOM without a project label belongs to the project derived
 // from its document name, not to "".
 //
 // Writes to sboms and sbom_packages, so run it only against a disposable
-// database. Skipped unless CLICKHOUSE_HOST is set.
-func TestLicenseDiscrepanciesFilterByDerivedProject(t *testing.T) {
+// database. Skipped unless CLICKHOUSE_HOST is set. Named *Seeded so CI's ClickHouse
+// smoke test runs it.
+func TestLicenseDiscrepanciesByDerivedProjectSeeded(t *testing.T) {
 	c := testClient(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
