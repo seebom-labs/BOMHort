@@ -114,14 +114,18 @@ ecosystem names a release (`Alpine:v3.18`) only applies to a PURL whose
 
 Distribution packages are not sent to osv.dev as PURLs: osv.dev returns
 nothing for Syft's Debian and Alpine PURLs and every release for RPMs. Debian,
-Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by ecosystem,
-release and name instead (`Debian:12`, `Alpine:v3.19`, `Red Hat`). Debian and
-Alpine records name the source package, so a binary package such as `libssl3`
-is queried as `openssl`, the name Syft keeps in the `upstream` qualifier, with
-the source version when the qualifier has one. Trivy PURLs carry no `upstream`
-qualifier, so binary names are queried for them (producing fewer matches when
-binary and source package names differ). Debian and RPM versions include the
-`epoch` qualifier when present. The hits then go through the same release and
+Ubuntu, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by
+ecosystem, release and name instead (`Debian:12`, `Ubuntu:22.04`,
+`Alpine:v3.19`, `Red Hat`). Debian, Ubuntu and Alpine records name the source
+package, so a binary package such as `libssl3` is queried as `openssl`, the
+name Syft keeps in the `upstream` qualifier, with the source version when the
+qualifier has one. Trivy PURLs carry no `upstream` qualifier, so binary names
+are queried for them (producing fewer matches when binary and source package
+names differ). Debian, Ubuntu and RPM versions include the `epoch` qualifier
+when present. Ubuntu kernel sources (`linux`, `linux-*`) are the exception:
+their packages are still sent as PURLs, so binaries such as `linux-libc-dev`
+get no osv.dev findings, because the records are too large for the worker's
+memory limit. The hits then go through the same release and
 version checks as feed records, so advisories for other releases, or already
 fixed in the installed version, are dropped, and rows matched to an affected
 release carry that release's fixed version (or empty if that release has no fix

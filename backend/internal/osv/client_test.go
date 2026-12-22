@@ -142,6 +142,34 @@ func TestQueryBatch_NoVulns(t *testing.T) {
 	}
 }
 
+func TestGetVulnerability_DropsBinaryList(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{
+			"id": "UBUNTU-CVE-2023-4911",
+			"affected": [{
+				"package": {"ecosystem": "Ubuntu:22.04:LTS", "name": "glibc"},
+				"ecosystem_specific": {"status": "affected", "binaries": [{"binary_name": "libc6", "binary_version": "2.35-0ubuntu3.4"}]}
+			}, {
+				"package": {"ecosystem": "Ubuntu:24.04:LTS", "name": "glibc"}
+			}]
+		}`))
+	}))
+	defer server.Close()
+	client := &Client{baseURL: server.URL, httpClient: server.Client(), limiter: getGlobalLimiter(), vulnCache: make(map[string]*VulnEntry)}
+
+	entry, err := client.GetVulnerability(context.Background(), "UBUNTU-CVE-2023-4911")
+	if err != nil {
+		t.Fatalf("GetVulnerability() error: %v", err)
+	}
+	spec := entry.Affected[0].EcosystemSpecific
+	if _, ok := spec["binaries"]; ok {
+		t.Error("binaries should be dropped")
+	}
+	if spec["status"] != "affected" {
+		t.Errorf("status = %v, want affected", spec["status"])
+	}
+}
+
 func TestHydrateVulns_CachesPreviousResults(t *testing.T) {
 	// Track how many times each vuln ID is requested.
 	fetchCount := 0
@@ -434,9 +462,61 @@ func TestPURLToQuery(t *testing.T) {
 			wantVersion:   "7.29.0-59.el7",
 		},
 		{
-			name:     "Ubuntu preserves PURL",
-			purl:     "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu-22.04",
-			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu-22.04",
+			name:          "Ubuntu with distro ubuntu-22.04.3",
+			purl:          "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu-22.04.3",
+			wantEcosystem: "Ubuntu:22.04",
+			wantName:      "openssl",
+			wantVersion:   "3.0.2-0ubuntu1.15",
+		},
+		{
+			name:          "Ubuntu with codename jammy",
+			purl:          "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=jammy",
+			wantEcosystem: "Ubuntu:22.04",
+			wantName:      "openssl",
+			wantVersion:   "3.0.2-0ubuntu1.15",
+		},
+		{
+			name:          "Ubuntu binary package uses the source name",
+			purl:          "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1.2?arch=arm64&distro=ubuntu-22.04&upstream=openssl",
+			wantEcosystem: "Ubuntu:22.04",
+			wantName:      "openssl",
+			wantVersion:   "3.0.2-0ubuntu1.2",
+		},
+		{
+			name:          "Ubuntu source version from the upstream qualifier",
+			purl:          "pkg:deb/ubuntu/bsdutils@1%3A2.37.2-4ubuntu3?distro=ubuntu-22.04&upstream=util-linux%402.37.2-4ubuntu3",
+			wantEcosystem: "Ubuntu:22.04",
+			wantName:      "util-linux",
+			wantVersion:   "2.37.2-4ubuntu3",
+		},
+		{
+			name:          "Ubuntu Trivy epoch qualifier",
+			purl:          "pkg:deb/ubuntu/passwd@4.8.1-2ubuntu2?distro=ubuntu-22.04&epoch=1",
+			wantEcosystem: "Ubuntu:22.04",
+			wantName:      "passwd",
+			wantVersion:   "1:4.8.1-2ubuntu2",
+		},
+		{
+			name:          "Ubuntu interim release",
+			purl:          "pkg:deb/ubuntu/libssl3t64@3.5.3-1ubuntu2?distro=ubuntu-25.10&upstream=openssl",
+			wantEcosystem: "Ubuntu:25.10",
+			wantName:      "openssl",
+			wantVersion:   "3.5.3-1ubuntu2",
+		},
+		{
+			name:     "Ubuntu kernel package keeps the PURL",
+			purl:     "pkg:deb/ubuntu/linux-libc-dev@6.8.0-90.91?distro=ubuntu-24.04&upstream=linux",
+			wantPURL: "pkg:deb/ubuntu/linux-libc-dev@6.8.0-90.91?distro=ubuntu-24.04&upstream=linux",
+		},
+		{
+			name:     "Ubuntu cloud kernel package keeps the PURL",
+			purl:     "pkg:deb/ubuntu/linux-modules-6.8.0-1008-aws@6.8.0-1008.8?distro=ubuntu-24.04&upstream=linux-aws",
+			wantPURL: "pkg:deb/ubuntu/linux-modules-6.8.0-1008-aws@6.8.0-1008.8?distro=ubuntu-24.04&upstream=linux-aws",
+		},
+		{
+			name:     "Ubuntu without a release keeps the PURL",
+			purl:     "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu",
+			wantPURL: "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.15?distro=ubuntu",
 		},
 		{
 			name:     "NPM preserves PURL",

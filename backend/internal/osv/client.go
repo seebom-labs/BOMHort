@@ -263,14 +263,15 @@ func isAllDigits(s string) bool {
 
 // PURLToQuery converts a package URL into an OSV BatchQuery. Language
 // packages, and distributions whose PURL query works as it is, keep the PURL.
-// Debian, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are queried by
-// ecosystem, release and name instead, because osv.dev returns nothing (or
-// every release) for their PURLs.
+// Debian, Ubuntu, Alpine, AlmaLinux, Rocky Linux and Red Hat packages are
+// queried by ecosystem, release and name instead, because osv.dev returns
+// nothing (or every release) for their PURLs.
 //
-// Debian and Alpine records are keyed by source package, so a binary package
-// (libssl3) is queried under the source name from Syft's upstream qualifier
-// (openssl), with the source version when the qualifier carries one. Debian
-// and RPM versions include the epoch qualifier when present.
+// Debian, Ubuntu and Alpine records are keyed by source package, so a binary
+// package (libssl3) is queried under the source name from Syft's upstream
+// qualifier (openssl), with the source version when the qualifier carries
+// one. Debian, Ubuntu and RPM versions include the epoch qualifier when
+// present.
 func PURLToQuery(s string) BatchQuery {
 	s = strings.TrimSpace(s)
 	p, ok := purl.Parse(s)
@@ -298,6 +299,15 @@ func PURLToQuery(s string) BatchQuery {
 		if p.Type == "deb" && ns == "debian" {
 			if rel := releaseParts(release, 1); rel != "" {
 				return byName("Debian:"+rel, name, version)
+			}
+		}
+		if p.Type == "deb" && ns == "ubuntu" {
+			// With an ":LTS" suffix osv.dev leaves out the Ubuntu:Pro records.
+			// shortcut: kernel sources keep the PURL, their records (about 480 KB
+			// each) OOM the worker; revisit when hydration is bounded by size.
+			kernel := name == "linux" || strings.HasPrefix(name, "linux-")
+			if rel := releaseParts(release, 2); rel != "" && !kernel {
+				return byName("Ubuntu:"+rel, name, version)
 			}
 		}
 		if p.Type == "apk" && ns == "alpine" {
@@ -571,6 +581,11 @@ func (c *Client) GetVulnerability(ctx context.Context, id string) (*VulnEntry, e
 				return nil, fmt.Errorf("failed to decode OSV vulnerability: %w", decErr)
 			}
 			resp.Body.Close()
+			// Most of an Ubuntu record is this list of binary packages, which
+			// nothing reads. Kept, it OOMs the worker.
+			for i := range entry.Affected {
+				delete(entry.Affected[i].EcosystemSpecific, "binaries")
+			}
 			return &entry, nil
 		}
 
