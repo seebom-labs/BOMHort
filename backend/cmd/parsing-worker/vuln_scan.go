@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
@@ -26,13 +27,20 @@ type vulnSource interface {
 // cve-refresher inserts them once osv.dev answers. A failed feed lookup is
 // an error, so the job is retried rather than storing upstream matches the
 // feed may have closed — the refresher never revisits a stored finding.
-func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.Matcher, purls []string) ([]advisory.Finding, error) {
+//
+// strict (a local OSV snapshot, #547) turns every failure into an error:
+// a batch that failed must not leave its PURLs looking clean, and there is
+// no later API answer that would fill the gap.
+func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.Matcher, purls []string, strict bool) ([]advisory.Finding, error) {
 	type vulnPURL struct{ id, purl string }
 	var discovered []vulnPURL
 	for i := 0; i < len(purls); i += osvChunkSize {
 		chunk := purls[i:min(i+osvChunkSize, len(purls))]
 		resp, err := src.QueryBatch(ctx, chunk)
 		if err != nil {
+			if strict {
+				return nil, fmt.Errorf("OSV snapshot query for chunk %d-%d: %w", i, i+len(chunk), err)
+			}
 			log.Printf("  WARNING: OSV query failed for chunk %d-%d: %v", i, i+len(chunk), err)
 			continue
 		}
@@ -62,6 +70,9 @@ func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.
 		}
 		hydrated, err := src.HydrateVulns(ctx, ids)
 		if err != nil {
+			if strict {
+				return nil, fmt.Errorf("OSV snapshot advisory details: %w", err)
+			}
 			log.Printf("  WARNING: Hydration failed: %v", err)
 		}
 		var skipped []string
@@ -77,6 +88,11 @@ func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.
 			hits[d.purl] = append(hits[d.purl], *h)
 		}
 		if len(skipped) > 0 {
+			if strict {
+				// Matched and hydrated from one snapshot: a missing record
+				// means the snapshot contradicts its own index.
+				return nil, fmt.Errorf("OSV snapshot has no record for matched %v", skipped[:min(5, len(skipped))])
+			}
 			log.Printf("  WARNING: %d findings skipped (hydration failed), e.g. %v; cve-refresher will add them",
 				len(skipped), skipped[:min(5, len(skipped))])
 		}
@@ -95,28 +111,32 @@ func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.
 		return nil, err
 	}
 	if err := advisory.Enrich(ctx, findings, src.HydrateVulns); err != nil {
+		if strict {
+			return nil, fmt.Errorf("OSV snapshot severity lookup: %w", err)
+		}
 		log.Printf("  WARNING: severity lookup for advisory-feed findings failed: %v", err)
 	}
 	return findings, nil
 }
 
 // evaluateWorkerVulnerabilities resolves the private vulnerability index from
-// privateVulns and evaluates both public OSV and private findings.
-func evaluateWorkerVulnerabilities(ctx context.Context, skipOSV bool, src vulnSource, matcher *advisory.Matcher, privateVulns func() *privatevuln.Index, purls []string) ([]advisory.Finding, error) {
+// privateVulns and evaluates both public OSV and private findings. strict is
+// passed to scanVulnerabilities.
+func evaluateWorkerVulnerabilities(ctx context.Context, skipOSV bool, src vulnSource, matcher *advisory.Matcher, privateVulns func() *privatevuln.Index, purls []string, strict bool) ([]advisory.Finding, error) {
 	var pvtIdx *privatevuln.Index
 	if privateVulns != nil {
 		pvtIdx = privateVulns()
 	}
-	return collectVulnerabilityFindings(ctx, skipOSV, src, matcher, pvtIdx, purls)
+	return collectVulnerabilityFindings(ctx, skipOSV, src, matcher, pvtIdx, purls, strict)
 }
 
 // collectVulnerabilityFindings gathers public OSV and advisory-feed findings
 // (unless skipOSV is set) and always merges active private vulnerability advisories.
-func collectVulnerabilityFindings(ctx context.Context, skipOSV bool, src vulnSource, matcher *advisory.Matcher, pvtIdx *privatevuln.Index, purls []string) ([]advisory.Finding, error) {
+func collectVulnerabilityFindings(ctx context.Context, skipOSV bool, src vulnSource, matcher *advisory.Matcher, pvtIdx *privatevuln.Index, purls []string, strict bool) ([]advisory.Finding, error) {
 	var findings []advisory.Finding
 	if !skipOSV {
 		var err error
-		findings, err = scanVulnerabilities(ctx, src, matcher, purls)
+		findings, err = scanVulnerabilities(ctx, src, matcher, purls, strict)
 		if err != nil {
 			return nil, err
 		}

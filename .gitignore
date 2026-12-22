@@ -53,6 +53,11 @@ __pycache__/
 tmp-*
 patch_api.py
 
+# Local OSV snapshots (#547): the snapshot directory of a local run and the
+# exports provisioned for Compose's cve-refresher. Advisory data, not source.
+osv-snapshots/
+osv-import/
+
 # Demo SBOMs, kept out of vulnerability scanners — not out of git.
 #
 # examples/ carries sample SBOMs with deliberately outdated packages so a fresh

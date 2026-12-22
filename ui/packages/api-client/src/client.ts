@@ -44,6 +44,7 @@ import type {
   QualityStatsResponse,
   EPSSStatusResponse,
   RemediationPolicy,
+  OSVStatus,
   SBOMDetail,
   SBOMLicenseBreakdownItem,
   SBOMListItem,
@@ -389,6 +390,10 @@ export class BomhortApiClient {
 
   getLicenseExceptions(signal?: AbortSignal): Promise<LicenseExceptionsFile> {
     return this.get('/license-exceptions', signal);
+  }
+
+  getOSVStatus(signal?: AbortSignal): Promise<OSVStatus> {
+    return this.get('/osv/status', signal);
   }
 
   getPrivateVulnerabilities(signal?: AbortSignal): Promise<any[]> {

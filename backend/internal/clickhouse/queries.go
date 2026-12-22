@@ -157,7 +157,7 @@ func (c *Client) QueryDashboardStats(ctx context.Context, f VulnFilter) (*dto.Da
 		if err := c.Conn.QueryRow(ctx, `
 			SELECT ifNull(new_vulns_found, 0)
 			FROM cve_refresh_log
-			WHERE status = 'completed'
+			WHERE status IN ('completed', 'incomplete')
 			ORDER BY finished_at DESC
 			LIMIT 1
 		`).Scan(&stats.NewVulnsSinceRefresh); err != nil && !isNoRows(err) {
