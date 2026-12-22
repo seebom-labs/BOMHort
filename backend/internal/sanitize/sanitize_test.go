@@ -72,3 +72,39 @@ func TestLogParam(t *testing.T) {
 		})
 	}
 }
+
+func TestVisibleStringRoundTrip(t *testing.T) {
+	for _, r := range []rune{
+		'\ufe00', '\ufe0f', '\U000e0100', '\U000e01ef', '\u034f', '\u3164', '\u115f', '\u1160',
+		'\uffa0', '\u2800', '\ue000', '\u2028', '\u2029', '\U000e0002', '\u200b', '\u200c', '\u200d',
+		'\u202e', '\x1b', '\u00a0', '\u2003', '\U0001d159', '\U00016fe4',
+	} {
+		if got := VisibleString(string(r)); !strings.HasPrefix(got, "<U+") {
+			t.Errorf("hidden rune %U remains as %q", r, got)
+		}
+	}
+	for _, s := range []string{
+		"\ufe00\ufe0f\U000e0100\U000e01ef\u034f\u3164\u115f\u1160\uffa0\u2800",
+		"\ue000\u2028\u2029\U000e0002\u200b\u200c\u200d\u202e\x1b\U0001d159\U00016fe4",
+		"literal <U+200B>, < and \t\n café فارسی 👩💻",
+	} {
+		got := VisibleString(s)
+		if RestoreVisibleString(got) != s {
+			t.Errorf("round trip %q -> %q -> %q", s, got, RestoreVisibleString(got))
+		}
+		for _, r := range got {
+			if HiddenRune(r) {
+				t.Errorf("VisibleString(%q) retains hidden rune %U", s, r)
+			}
+		}
+	}
+	if got := VisibleString("versions >= 1.0, < 2.0"); got != "versions >= 1.0, < 2.0" {
+		t.Errorf("ordinary angle brackets changed: %q", got)
+	}
+	if got := VisibleString("literal <U+0041> and <U+200B>"); got != "literal <U+0041> and <U+003C>U+200B>" {
+		t.Errorf("marker escaping = %q", got)
+	}
+	if got := VisibleString("a\tb\nc"); got != "a\tb\nc" {
+		t.Errorf("whitespace changed: %q", got)
+	}
+}

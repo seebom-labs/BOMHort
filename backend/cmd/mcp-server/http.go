@@ -68,6 +68,6 @@ func validBearer(r *http.Request, token string) bool {
 
 // sanitizeHeader makes hidden characters visible and prevents forged log lines.
 func sanitizeHeader(v string) string {
-	v = strings.NewReplacer("\n", "<U+000A>", "\t", "<U+0009>").Replace(scrubString(v))
+	v = strings.NewReplacer("\n", "<U+000A>", "\t", "<U+0009>").Replace(sanitize.VisibleString(v))
 	return sanitize.LogParam(v)
 }
