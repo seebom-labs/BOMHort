@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -45,11 +46,24 @@ type Coordinate struct {
 
 // String returns the canonical ClearlyDefined coordinate string.
 func (c Coordinate) String() string {
-	ns := c.Namespace
-	if ns == "" {
-		ns = "-"
+	return fmt.Sprintf("%s/%s/%s/%s/%s", c.Type, c.Provider, c.namespaceSegment(func(s string) string { return s }), c.Name, c.Revision)
+}
+
+// namespaceSegment returns the namespace segment with each element escaped. A
+// Go namespace is a module path prefix such as github.com/gorilla;
+// ClearlyDefined keeps it in one segment with the slashes written as %2f.
+func (c Coordinate) namespaceSegment(escape func(string) string) string {
+	if c.Namespace == "" {
+		return "-"
 	}
-	return fmt.Sprintf("%s/%s/%s/%s/%s", c.Type, c.Provider, ns, c.Name, c.Revision)
+	if c.Type != "go" {
+		return escape(c.Namespace)
+	}
+	elems := strings.Split(c.Namespace, "/")
+	for i, e := range elems {
+		elems[i] = escape(e)
+	}
+	return strings.Join(elems, "%2f")
 }
 
 // Valid reports whether the coordinate has non-empty required fields and is
@@ -61,7 +75,17 @@ func (c Coordinate) Valid() bool {
 	if !license.ValidVersion(c.Revision) || strings.ContainsAny(c.Revision, " \t\r\n") {
 		return false
 	}
-	if c.Namespace == "." || c.Namespace == ".." || strings.Contains(c.Namespace, "..") || strings.ContainsAny(c.Namespace, "/\\ \t\r\n") {
+	nsForbidden := "/\\ \t\r\n"
+	if c.Type == "go" {
+		// Slashes separate module path elements. Elements are limited to Go's
+		// module path characters, so a namespace joined with %2f cannot equal
+		// another module's.
+		nsForbidden = "\\ \t\r\n"
+		if !validGoPath(c.Namespace) || strings.Contains(c.Name, "/") || !validGoPath(c.Name) {
+			return false
+		}
+	}
+	if c.Namespace == "." || c.Namespace == ".." || strings.Contains(c.Namespace, "..") || strings.ContainsAny(c.Namespace, nsForbidden) {
 		return false
 	}
 	if c.Name == "." || c.Name == ".." || strings.Contains(c.Name, "..") || strings.ContainsAny(c.Name, "/\\ \t\r\n") {
@@ -72,17 +96,25 @@ func (c Coordinate) Valid() bool {
 
 // Path returns the URL path segment for querying the definition endpoint.
 func (c Coordinate) Path() string {
-	ns := c.Namespace
-	if ns == "" {
-		ns = "-"
-	}
 	return fmt.Sprintf("%s/%s/%s/%s/%s",
 		url.PathEscape(c.Type),
 		url.PathEscape(c.Provider),
-		url.PathEscape(ns),
+		c.namespaceSegment(url.PathEscape),
 		url.PathEscape(c.Name),
 		url.PathEscape(c.Revision),
 	)
+}
+
+// goPathElem matches one element of a Go module path.
+var goPathElem = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
+func validGoPath(p string) bool {
+	for e := range strings.SplitSeq(p, "/") {
+		if e == "." || e == ".." || !goPathElem.MatchString(e) {
+			return false
+		}
+	}
+	return true
 }
 
 // CoordinateFromPURL maps a standard Package URL to a ClearlyDefined Coordinate.
@@ -161,15 +193,16 @@ func CoordinateFromPURL(purl string) (Coordinate, bool) {
 		return Coordinate{}, false
 
 	case "golang", "go":
-		// pkg:golang/github.com/owner/repo@v1.0.0
-		if strings.HasPrefix(namePart, "github.com/") {
-			parts := strings.Split(strings.TrimPrefix(namePart, "github.com/"), "/")
-			if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
-				coord := Coordinate{Type: "git", Provider: "github", Namespace: parts[0], Name: parts[1], Revision: version}
-				return coord, coord.Valid()
-			}
+		// pkg:golang/github.com/gorilla/websocket@v1.5.3 ->
+		// go/golang/github.com%2fgorilla/websocket/v1.5.3. ClearlyDefined
+		// harvests Go modules under its go type; git/github coordinates
+		// with a version tag as revision are not harvested.
+		i := strings.LastIndex(namePart, "/")
+		if i <= 0 || i == len(namePart)-1 {
+			return Coordinate{}, false
 		}
-		return Coordinate{}, false
+		coord := Coordinate{Type: "go", Provider: "golang", Namespace: namePart[:i], Name: namePart[i+1:], Revision: version}
+		return coord, coord.Valid()
 
 	case "github":
 		owner, repo, ok := strings.Cut(namePart, "/")
