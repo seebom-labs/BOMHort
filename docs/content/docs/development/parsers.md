@@ -83,6 +83,9 @@ The conservative rules are:
    `tmp.` followed by at least six ASCII alphanumeric characters, including
    absolute filesystem paths ending in that pattern. It does not rewrite names
    merely containing `tmp`, such as `tmp-utils` or `org/tmp.tool`.
+   An absolute Unix or Windows path, which `syft /abs/path` writes as the name,
+   is cut to its last segment, so `/home/build/widget` is stored as `widget`
+   and the producer's file system is not shown.
 2. For SPDX JSON, use exactly one explicitly described package from
    `documentDescribes`, a `DESCRIBES` relationship originating at the document,
    or a `DESCRIBED_BY` relationship targeting the document. Append its version
