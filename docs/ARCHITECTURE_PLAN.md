@@ -456,8 +456,10 @@ decides which row is a job's current state. Two rules keep it honest:
   Kubernetes that is a Lease (`bomhort-ingestion-queue-claims`, client-go
   leader election, 15 s/10 s/2 s, RBAC in `claim-lock-rbac.yaml`,
   `POD_NAMESPACE` from the downward API); outside Kubernetes an in-process
-  mutex, which is why Compose runs one worker (`WORKER_REPLICAS=1`). A claim
-  whose critical section outlived `maxHold` (5 s) or lost the Lease is
+  mutex, which is why Compose runs one worker (`WORKER_REPLICAS=1`). `maxHold`
+  (5 s) is counted from the Lease write that won the lock, so time spent waiting
+  for another holder does not count against it. A claim
+  whose critical section outlived `maxHold` or lost the Lease is
   discarded (`ErrLeaseLost`); the rows it already wrote are `processing`
   under this worker's id, and the worker's next `ClaimJobs` requeues its own
   leftover claims before claiming again, so they do not wait for the hourly

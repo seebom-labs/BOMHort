@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/leaderelection/resourcelock"
 )
@@ -254,5 +255,56 @@ func TestKubernetesSerializesCallbacksAcrossLockers(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatalf("second WithLock did not finish: %v", ctx.Err())
+	}
+}
+
+// Waiting out a dead holder's Lease must not consume the new holder's maxHold.
+func TestKubernetesWaitDoesNotConsumeMaxHold(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	dead := newTestLocker(t, client, "dead").(*kubernetesLocker)
+	now := metav1.Now()
+	if err := dead.lock.Create(context.Background(), resourcelock.LeaderElectionRecord{
+		HolderIdentity: "dead", LeaseDurationSeconds: 1, AcquireTime: now, RenewTime: now,
+	}); err != nil {
+		t.Fatalf("create abandoned lease: %v", err)
+	}
+	// The waiter needs about 1s to take over, twice its maxHold.
+	waiter := newTestLocker(t, client, "waiter").(*kubernetesLocker)
+	waiter.maxHold = 500 * time.Millisecond
+	waiter.retryPeriod = 200 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := waiter.WithLock(ctx, func(ctx context.Context) error { return ctx.Err() }); err != nil {
+		t.Fatalf("WithLock after waiting: %v", err)
+	}
+}
+
+func TestAcquireClockKeepsFirstSuccessfulWrite(t *testing.T) {
+	ctx := context.Background()
+	locker := newTestLocker(t, fake.NewSimpleClientset(), "holder").(*kubernetesLocker)
+	clock := &acquireClock{Interface: locker.lock}
+	record := resourcelock.LeaderElectionRecord{HolderIdentity: "holder"}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	failing := func(ctx context.Context, _ resourcelock.LeaderElectionRecord) error { return ctx.Err() }
+	if err := clock.write(cancelled, record, failing); err == nil || !clock.start.IsZero() {
+		t.Fatalf("failed write: err = %v, start = %v, want an error and no start", err, clock.start)
+	}
+
+	if err := clock.Create(ctx, record); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	acquired := clock.start
+	if acquired.IsZero() {
+		t.Fatal("acquiring write did not set start")
+	}
+	time.Sleep(time.Millisecond)
+	if err := clock.Update(ctx, record); err != nil {
+		t.Fatalf("renewal Update: %v", err)
+	}
+	if !clock.start.Equal(acquired) {
+		t.Fatalf("renewal moved start from %v to %v", acquired, clock.start)
 	}
 }

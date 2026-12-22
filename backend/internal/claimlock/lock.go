@@ -28,7 +28,8 @@ var (
 	// maxHold bounds one critical section. client-go releases a Lease whose
 	// renewal failed no earlier than renewDeadline after it started, and
 	// other holders wait leaseDuration, so a result that is ready before
-	// maxHold (measured from before acquisition) was written while we held it.
+	// maxHold (measured from the start of the Lease write that acquired it, see
+	// acquireClock) was written while we held it.
 	maxHold = renewDeadline / 2
 )
 
@@ -205,18 +206,46 @@ func newKubernetesLocker(workerID, namespace, name string, maxHold time.Duration
 	}, nil
 }
 
+// acquireClock records when the Lease write that won leadership started, so
+// that waiting for another holder does not count against maxHold. Only the
+// first successful write counts: renewals must not move the deadline. Use one
+// per elector run.
+type acquireClock struct {
+	resourcelock.Interface
+	start time.Time
+}
+
+func (c *acquireClock) Create(ctx context.Context, record resourcelock.LeaderElectionRecord) error {
+	return c.write(ctx, record, c.Interface.Create)
+}
+
+func (c *acquireClock) Update(ctx context.Context, record resourcelock.LeaderElectionRecord) error {
+	return c.write(ctx, record, c.Interface.Update)
+}
+
+func (c *acquireClock) write(ctx context.Context, record resourcelock.LeaderElectionRecord,
+	do func(context.Context, resourcelock.LeaderElectionRecord) error) error {
+	// Taken before the request, so API latency counts against maxHold.
+	attempt := time.Now()
+	err := do(ctx, record)
+	if err == nil && c.start.IsZero() {
+		c.start = attempt
+	}
+	return err
+}
+
 func (l *kubernetesLocker) WithLock(ctx context.Context, fn func(context.Context) error) error {
 	return l.local.WithLock(ctx, func(ctx context.Context) error {
 		runCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		// shortcut: monotonic time stops during host suspend, so a suspended
 		// (not merely paused) node can overrun maxHold unnoticed; acceptable for pods.
-		start := time.Now()
+		lock := &acquireClock{Interface: l.lock}
 		started := make(chan struct{})
 		result := make(chan error, 1)
 		runDone := make(chan struct{})
 		elector, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
-			Lock:            l.lock,
+			Lock:            lock,
 			LeaseDuration:   l.leaseDuration,
 			RenewDeadline:   l.renewDeadline,
 			RetryPeriod:     l.retryPeriod,
@@ -225,6 +254,8 @@ func (l *kubernetesLocker) WithLock(ctx context.Context, fn func(context.Context
 			Callbacks: leaderelection.LeaderCallbacks{
 				OnStartedLeading: func(leaderCtx context.Context) {
 					close(started)
+					// Set before client-go started this callback.
+					start := lock.start
 					fnCtx, cancelFn := context.WithDeadline(leaderCtx, start.Add(l.maxHold))
 					stopCancel := context.AfterFunc(ctx, cancelFn)
 					err := fn(fnCtx)
