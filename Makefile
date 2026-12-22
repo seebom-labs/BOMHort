@@ -344,11 +344,11 @@ cherry-pick: ## Backport a PR merged on main to a release branch, as a PR (PR=43
 
 
 # ─── Kind (local Kubernetes) ─────────────────────────────────────────────────
-kind-up: ## Deploy BOMHort to a local Kind cluster (see local/secrets.env)
-	./local/setup.sh
+kind-up: ## Deploy BOMHort to a local Kind cluster (see examples/kind/README.md)
+	./hack/kind/setup.sh
 
 kind-down: ## Destroy the local Kind cluster (deletes everything)
-	./local/teardown.sh
+	./hack/kind/teardown.sh
 
 kind-stop: ## Stop the Kind cluster without losing data (docker stop)
 	@echo "⏸️  Stopping Kind cluster 'bomhort'..."
@@ -396,14 +396,15 @@ kind-build: images ## Build dev images and load them into the Kind cluster
 
 kind-deploy: kind-build ## Build images, load into Kind, and upgrade Helm release
 	@source local/secrets.env 2>/dev/null; \
-	helm upgrade bomhort deploy/helm/bomhort/ \
-		-n bomhort \
-		-f local/values-local.yaml \
+	helm upgrade --install bomhort deploy/helm/bomhort/ \
+		--kube-context kind-bomhort \
+		-n bomhort --create-namespace \
+		-f "$(KIND_VALUES)" \
 		--set clickhouse.password="$${CLICKHOUSE_PASSWORD:-bomhort}" \
 		--set github.token="$${GITHUB_TOKEN:-}" \
 		--set s3.accessKey="$${S3_ACCESS_KEY:-}" \
 		--set s3.secretKey="$${S3_SECRET_KEY:-}"
-	@kubectl rollout restart deployment/bomhort-api-gateway deployment/bomhort-parsing-worker -n bomhort
+	@kubectl --context kind-bomhort rollout restart deployment/bomhort-api-gateway deployment/bomhort-parsing-worker -n bomhort
 	@echo "✅ Deployed. Pods restarting with new images."
 
 # Install a *published* release or RC into the Kind cluster (chart + images from
