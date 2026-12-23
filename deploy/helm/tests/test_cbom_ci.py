@@ -23,7 +23,7 @@ class CBOMCITest(unittest.TestCase):
         self.assertIn('--database "$db"', job)
 
         crypto_step = job.split("- name: Run CBOM ClickHouse integration tests", 1)[1].split("\n      - name:", 1)[0]
-        worker_step = job.split("- name: Run CBOM worker integration tests", 1)[1]
+        worker_step = job.split("- name: Run CBOM worker integration tests", 1)[1].split("\n      - name:", 1)[0]
         clickhouse = re.findall(r"go test ./internal/clickhouse/ .*?-run '([^']+)'", crypto_step)
         worker = re.findall(r"go test ./cmd/parsing-worker/ .*?-run '([^']+)'", worker_step)
         names = []
