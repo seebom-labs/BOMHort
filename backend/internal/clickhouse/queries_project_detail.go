@@ -333,7 +333,8 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 			ifNull(vx.vex_author, '')            AS vex_author,
 			ifNull(vx.vex_tooling, '')           AS vex_tooling,
 			f.has_no_dep_graph                   AS has_no_dep_graph,
-			f.reachability, f.evidence_source, f.evidence_ref, f.evidence_at
+			f.reachability, f.evidence_source, f.evidence_ref, f.evidence_at,
+			toUInt64(ifNull(vs.vex_suppressed_sboms, 0)) AS vex_suppressed_sboms
 		FROM (
 			SELECT
 				v.vuln_id AS vuln_id, v.purl AS purl,
@@ -383,9 +384,30 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 				ON st.vuln_id = m.match_id
 			WHERE st.product_purl = m.purl OR st.product_purl = '*'
 			GROUP BY m.vuln_id, m.purl
-		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl%s
+		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
+		LEFT JOIN (
+			SELECT
+				vuln_id, purl,
+				toUInt64(countIf(sbom_vex_status IN ('not_affected', 'fixed'))) AS vex_suppressed_sboms
+			FROM (
+				SELECT
+					m.vuln_id AS vuln_id, m.purl AS purl, st.sbom_id AS sbom_id,
+					argMax(st.status, st.vex_timestamp) AS sbom_vex_status
+				FROM (
+					SELECT DISTINCT toString(v.sbom_id) AS sbom_id, v.vuln_id AS vuln_id, v.purl AS purl,
+						arrayJoin(arrayConcat([v.vuln_id], v.aliases)) AS match_id
+					FROM (SELECT * FROM vulnerabilities FINAL) AS v
+					WHERE v.sbom_id IN (SELECT sbom_id FROM scope)%s
+				) AS m
+				INNER JOIN (SELECT * FROM vex_statements FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)) AS st
+					ON st.sbom_id = m.sbom_id AND st.vuln_id = m.match_id
+				WHERE st.product_purl = m.purl OR st.product_purl = '*'
+				GROUP BY m.vuln_id, m.purl, st.sbom_id
+			)
+			GROUP BY vuln_id, purl
+		) AS vs ON vs.vuln_id = f.vuln_id AND vs.purl = f.purl%s
 		ORDER BY %s
-	`, projectSBOMs, scopeAnd, minCVSSWhere, orderBy)
+	`, projectSBOMs, scopeAnd, scopeAnd, minCVSSWhere, orderBy)
 	return query, args
 }
 
@@ -418,6 +440,7 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 			&item.VEXStatementID, &item.VEXAuthor, &item.VEXTooling,
 			&hasNoDepGraph,
 			&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt,
+			&item.VEXSuppressedSBOMs,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan project vulnerability row: %w", err)
 		}

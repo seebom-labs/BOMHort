@@ -146,9 +146,14 @@ func (f *fakeVulnLister) QueryVulnerabilities(_ context.Context, _, _ uint64, _ 
 }
 
 type fakeSBOMVulnQuerier struct {
+	missing bool
 	items   []dto.VulnerabilityListItem
 	gotOpts clickhouse.VulnListOptions
 	called  bool
+}
+
+func (f *fakeSBOMVulnQuerier) SBOMExists(_ context.Context, _ interface{}) (bool, error) {
+	return !f.missing, nil
 }
 
 func (f *fakeSBOMVulnQuerier) QuerySBOMVulnerabilitiesWithOptions(_ context.Context, _, _, _, _ string, opts clickhouse.VulnListOptions) ([]dto.VulnerabilityListItem, error) {

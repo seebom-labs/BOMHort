@@ -37,7 +37,7 @@ type vulnerabilityStreamFunc func(ctx context.Context, scope string, f clickhous
 
 // reportFormats are the accepted ?format= values. A whitelist so a future
 // "pdf" is an addition, not a rework, and anything else is a clear 400.
-var reportFormats = map[string]bool{"csv": true}
+var reportFormats = map[string]bool{"csv": true, "sarif": true}
 
 // vulnerabilityCSVHeader: cve_id first — the id an auditor's questionnaire
 // asks for (#412) — then OSV's id and every other alias. The remediation
@@ -123,8 +123,17 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 		q := r.URL.Query()
 		format := q.Get("format")
 		if !reportFormats[format] {
-			writeError(w, http.StatusBadRequest, "Invalid format (expected csv)")
+			writeError(w, http.StatusBadRequest, "Invalid format (expected csv or sarif)")
 			return
+		}
+		var sarifLimit, sarifOffset int
+		if format == "sarif" {
+			var pageErr string
+			sarifLimit, sarifOffset, pageErr = parseSARIFPagination(r)
+			if pageErr != "" {
+				writeError(w, http.StatusBadRequest, pageErr)
+				return
+			}
 		}
 		scope, ok := parseScope(q.Get("scope"))
 		if !ok {
@@ -163,6 +172,39 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 			return
 		}
 		defer rows.Close()
+
+		if format == "sarif" {
+			col := newSARIFStreamCollector(sarifLimit)
+			skipped := 0
+			hasMore := false
+			for rows.Next() {
+				if skipped < sarifOffset {
+					skipped++
+					continue
+				}
+				if col.count >= sarifLimit {
+					hasMore = true
+					break
+				}
+				if err := col.add(rows.Item()); err != nil {
+					logRequestError(r, "ERROR: build SARIF report", err)
+					writeError(w, http.StatusInternalServerError, "Failed to export vulnerabilities")
+					return
+				}
+			}
+			if err := rows.Err(); err != nil {
+				logRequestError(r, "ERROR: vulnerability report", err)
+				writeError(w, http.StatusInternalServerError, "Failed to export vulnerabilities")
+				return
+			}
+			filename := "bomhort-vulnerabilities-" + now().UTC().Format("2006-01-02") + ".sarif"
+			setSARIFHeaders(w, r, filename, hasMore, sarifLimit, sarifOffset)
+			w.WriteHeader(http.StatusOK)
+			if err := col.writeTo(w); err != nil {
+				logRequestError(r, "WARNING: vulnerability report", err)
+			}
+			return
+		}
 
 		filename := "bomhort-vulnerabilities-" + now().UTC().Format("2006-01-02") + ".csv"
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")

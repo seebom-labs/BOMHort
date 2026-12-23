@@ -244,7 +244,24 @@ func onlySource(items []dto.VulnerabilityListItem, source string) []dto.Vulnerab
 
 // sbomVulnQuerier loads findings for one SBOM.
 type sbomVulnQuerier interface {
+	SBOMExists(ctx context.Context, sbomID interface{}) (bool, error)
 	QuerySBOMVulnerabilitiesWithOptions(ctx context.Context, sbomID, scope, reachability, cwe string, opts clickhouse.VulnListOptions) ([]dto.VulnerabilityListItem, error)
+}
+
+type projectVulnQuerier interface {
+	ProjectExists(ctx context.Context, name string) (bool, error)
+	QueryProjectVulnerabilitiesWithOptions(ctx context.Context, name string, depScope string, opts clickhouse.VulnListOptions) ([]dto.VulnerabilityListItem, error)
+}
+
+func parseVulnListFormat(raw string) (string, bool) {
+	switch strings.TrimSpace(raw) {
+	case "", "json":
+		return "json", true
+	case "sarif":
+		return "sarif", true
+	default:
+		return "", false
+	}
 }
 
 // sbomVulnerabilitiesHandler serves findings for a specific SBOM with optional
@@ -255,6 +272,20 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 		if !isValidUUID(sbomID) {
 			writeError(w, http.StatusBadRequest, "Invalid SBOM ID")
 			return
+		}
+		format, ok := parseVulnListFormat(r.URL.Query().Get("format"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid format (expected json or sarif)")
+			return
+		}
+		var sarifLimit, sarifOffset int
+		if format == "sarif" {
+			var pageErr string
+			sarifLimit, sarifOffset, pageErr = parseSARIFPagination(r)
+			if pageErr != "" {
+				writeError(w, http.StatusBadRequest, pageErr)
+				return
+			}
 		}
 		scope, ok := parseScope(r.URL.Query().Get("scope"))
 		if !ok {
@@ -286,6 +317,18 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			writeError(w, optStatus, optMsg)
 			return
 		}
+		if format == "sarif" {
+			exists, err := querier.SBOMExists(r.Context(), sbomID)
+			if err != nil {
+				log.Printf("ERROR: sbom exists check for %s: %v", sanitizeLogParam(sbomID), err)
+				writeError(w, http.StatusInternalServerError, "Failed to verify SBOM")
+				return
+			}
+			if !exists {
+				writeError(w, http.StatusNotFound, "SBOM not found")
+				return
+			}
+		}
 		vulns, err := querier.QuerySBOMVulnerabilitiesWithOptions(r.Context(), sbomID, scope, reachability, cwe, opts)
 		if err != nil {
 			log.Printf("ERROR: sbom vulns for %s: %v", sanitizeLogParam(sbomID), err)
@@ -296,7 +339,84 @@ func sbomVulnerabilitiesHandler(querier sbomVulnQuerier) http.HandlerFunc {
 			vulns = onlyExploitable(vulns)
 		}
 		vulns = onlySource(vulns, source)
+		if format == "sarif" {
+			writeSARIFSlice(w, r, vulns, "bomhort-sbom-"+sbomID+".sarif", sarifLimit, sarifOffset)
+			return
+		}
 		writeJSON(w, http.StatusOK, vulns)
+	}
+}
+
+// projectVulnerabilitiesHandler serves findings aggregated across a project's SBOMs.
+func projectVulnerabilitiesHandler(querier projectVulnQuerier) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := sanitizeProjectName(r.PathValue("name"))
+		if name == "" {
+			writeError(w, http.StatusBadRequest, "Invalid project name")
+			return
+		}
+		format, ok := parseVulnListFormat(r.URL.Query().Get("format"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid format (expected json or sarif)")
+			return
+		}
+		var sarifLimit, sarifOffset int
+		if format == "sarif" {
+			var pageErr string
+			sarifLimit, sarifOffset, pageErr = parseSARIFPagination(r)
+			if pageErr != "" {
+				writeError(w, http.StatusBadRequest, pageErr)
+				return
+			}
+		}
+		scope, ok := parseScope(r.URL.Query().Get("scope"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
+			return
+		}
+		exploitOnly, ok := parseExploit(r.URL.Query().Get("exploit"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, invalidExploitMsg)
+			return
+		}
+		source, ok := parseSource(r.URL.Query().Get("source"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
+			return
+		}
+		opts, optStatus, optMsg := parseVulnListOptions(r)
+		if optStatus != 0 {
+			writeError(w, optStatus, optMsg)
+			return
+		}
+		if format == "sarif" {
+			exists, err := querier.ProjectExists(r.Context(), name)
+			if err != nil {
+				logRequestErrorf(r, "ERROR: project exists check for %s: %v", sanitizeLogParam(name), err)
+				writeError(w, http.StatusInternalServerError, "Failed to verify project")
+				return
+			}
+			if !exists {
+				writeError(w, http.StatusNotFound, "Project not found")
+				return
+			}
+		}
+		items, err := querier.QueryProjectVulnerabilitiesWithOptions(r.Context(), name, scope, opts)
+		if err != nil {
+			logRequestErrorf(r, "ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
+			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")
+			return
+		}
+		if exploitOnly {
+			items = onlyExploitable(items)
+		}
+		items = onlySource(items, source)
+		if format == "sarif" {
+			safeName := strings.ReplaceAll(name, "/", "_")
+			writeSARIFSlice(w, r, items, "bomhort-project-"+safeName+".sarif", sarifLimit, sarifOffset)
+			return
+		}
+		writeJSON(w, http.StatusOK, items)
 	}
 }
 

@@ -385,3 +385,13 @@ func (c *Client) QueryTags(ctx context.Context) ([]dto.TagListItem, error) {
 
 	return items, rows.Err()
 }
+
+// ProjectExists reports whether at least one SBOM resolves to project name.
+func (c *Client) ProjectExists(ctx context.Context, name string) (bool, error) {
+	var count uint64
+	query := fmt.Sprintf("SELECT count() FROM (SELECT 1 FROM %s WHERE project_name = ? LIMIT 1)", projectSBOMs)
+	if err := c.Conn.QueryRow(ctx, query, name).Scan(&count); err != nil {
+		return false, fmt.Errorf("failed to check project existence: %w", err)
+	}
+	return count > 0, nil
+}
