@@ -91,7 +91,7 @@ type Resolver struct {
 	registrationBase string
 	httpClient       *http.Client
 	license.ResolverCache
-	limiter      *ratelimit.TokenBucket
+	source       *ratelimit.Source
 	repoResolver RepoResolver // optional
 }
 
@@ -105,7 +105,7 @@ func NewResolverWithBase(registrationBase string, repoResolver RepoResolver) *Re
 	return &Resolver{
 		registrationBase: strings.TrimRight(registrationBase, "/"),
 		httpClient:       &http.Client{Timeout: 15 * time.Second},
-		limiter:          ratelimit.NewTokenBucket(defaultRate, defaultBurst),
+		source:           ratelimit.NewSource(defaultRate, defaultBurst),
 		repoResolver:     repoResolver,
 	}
 }
@@ -132,7 +132,7 @@ func (r *Resolver) Resolve(ctx context.Context, purl string) string {
 		return lic
 	}
 
-	if err := r.limiter.Wait(ctx); err != nil {
+	if err := r.source.Wait(ctx); err != nil {
 		return ""
 	}
 
@@ -186,7 +186,7 @@ func (r *Resolver) fetchLicense(ctx context.Context, id, version string) (string
 		if !strings.HasPrefix(catalogURL, "https://") && !strings.HasPrefix(catalogURL, "http://") {
 			return "", ""
 		}
-		if err := r.limiter.Wait(ctx); err != nil {
+		if err := r.source.Wait(ctx); err != nil {
 			return "", ""
 		}
 		if err := r.getJSON(ctx, catalogURL, &entry); err != nil {
@@ -239,7 +239,7 @@ func (r *Resolver) getJSON(ctx context.Context, u string, out any) error {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bomhort-license-resolver")
 
-	resp, err := r.httpClient.Do(req)
+	resp, err := r.source.Do(r.httpClient, req)
 	if err != nil {
 		log.Printf("  NuGet request failed for %s: %v", u, err)
 		return err

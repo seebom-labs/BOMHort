@@ -52,7 +52,7 @@ const (
 type Resolver struct {
 	baseURL    string
 	httpClient *http.Client
-	limiter    *ratelimit.TokenBucket
+	source     *ratelimit.Source
 	// "vendor/name@version" → license, latestMarker+license, or a
 	// license.NegativeCacheValue. Persisted to registry_license_cache.
 	license.ResolverCache
@@ -70,7 +70,7 @@ func NewResolverWithBaseURL(baseURL string) *Resolver {
 	return &Resolver{
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{Timeout: 15 * time.Second},
-		limiter:    ratelimit.NewTokenBucket(defaultRate, defaultBurst),
+		source:     ratelimit.NewSource(defaultRate, defaultBurst),
 	}
 }
 
@@ -265,7 +265,7 @@ func (r *Resolver) versions(ctx context.Context, file string) ([]composerVersion
 	if cached, found := r.files.Load(file); found {
 		return cached.([]composerVersion), true
 	}
-	if err := r.limiter.Wait(ctx); err != nil {
+	if err := r.source.Wait(ctx); err != nil {
 		return nil, false
 	}
 	u := fmt.Sprintf("%s/p2/%s.json", r.baseURL, file)
@@ -275,7 +275,7 @@ func (r *Resolver) versions(ctx context.Context, file string) ([]composerVersion
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bomhort-license-resolver")
-	resp, err := r.httpClient.Do(req)
+	resp, err := r.source.Do(r.httpClient, req)
 	if err != nil {
 		log.Printf("  Packagist request failed for %s: %v", file, err)
 		return nil, false
