@@ -154,6 +154,8 @@ func TestQueriesExecute(t *testing.T) {
 			_, err := c.ImageExists(ctx, "sha256:"+strings.Repeat("a", 64))
 			return err
 		}},
+		{"SBOMExists", func() error { _, err := c.SBOMExists(ctx, someID); return err }},
+		{"ProjectExists", func() error { _, err := c.ProjectExists(ctx, "no-such-project"); return err }},
 		{"QuerySBOMDetail", func() error { _, err := c.QuerySBOMDetail(ctx, someID); return err }},
 		{"QuerySBOMSource", func() error {
 			_, _, _, err := c.QuerySBOMSource(ctx, someID)

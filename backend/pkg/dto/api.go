@@ -208,6 +208,10 @@ type VulnerabilityListItem struct {
 	// the project's SBOMs carry this (vuln_id, purl) pair. Omitted on
 	// per-SBOM listings where it would always be 1.
 	AffectedSBOMs uint64 `json:"affected_sboms,omitempty"`
+	// VEXSuppressedSBOMs counts how many of the project's AffectedSBOMs have
+	// an active suppression (not_affected or fixed) as their latest VEX
+	// statement for this finding (#512).
+	VEXSuppressedSBOMs uint64 `json:"vex_suppressed_sboms,omitempty"`
 	// DependencyScope says how the affected package is pulled in: "root",
 	// "direct", "transitive" or "unknown" (no relationship graph, or ingested
 	// before depths were recorded). DependencyDepth is the shortest path

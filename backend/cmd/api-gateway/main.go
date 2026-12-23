@@ -752,44 +752,7 @@ func main() {
 		writeJSON(w, http.StatusOK, resp)
 	})
 
-	mux.HandleFunc("GET /api/v1/projects/{name}/vulnerabilities", func(w http.ResponseWriter, r *http.Request) {
-		name := sanitizeProjectName(r.PathValue("name"))
-		if name == "" {
-			writeError(w, http.StatusBadRequest, "Invalid project name")
-			return
-		}
-		scope, ok := parseScope(r.URL.Query().Get("scope"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
-			return
-		}
-		exploitOnly, ok := parseExploit(r.URL.Query().Get("exploit"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, invalidExploitMsg)
-			return
-		}
-		source, ok := parseSource(r.URL.Query().Get("source"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
-			return
-		}
-		opts, optStatus, optMsg := parseVulnListOptions(r)
-		if optStatus != 0 {
-			writeError(w, optStatus, optMsg)
-			return
-		}
-		items, err := chClient.QueryProjectVulnerabilitiesWithOptions(r.Context(), name, scope, opts)
-		if err != nil {
-			logRequestErrorf(r, "ERROR: project vulnerabilities for %s: %v", sanitizeLogParam(name), err)
-			writeError(w, http.StatusInternalServerError, "Failed to fetch project vulnerabilities")
-			return
-		}
-		if exploitOnly {
-			items = onlyExploitable(items)
-		}
-		items = onlySource(items, source)
-		writeJSON(w, http.StatusOK, items)
-	})
+	mux.HandleFunc("GET /api/v1/projects/{name}/vulnerabilities", projectVulnerabilitiesHandler(chClient))
 
 	mux.HandleFunc("GET /api/v1/projects/{name}/packages", func(w http.ResponseWriter, r *http.Request) {
 		name := sanitizeProjectName(r.PathValue("name"))

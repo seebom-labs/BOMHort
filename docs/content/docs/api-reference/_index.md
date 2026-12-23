@@ -1148,8 +1148,11 @@ All vulnerabilities found in a specific SBOM, including the effective VEX statem
 | `exploit` | string | all | `available`: only findings with [public exploit code](#exploit-code) |
 | `cwe` | string | all | Only findings of this weakness class, e.g. `CWE-79` (#409). Case-insensitive; normalised to `CWE-<number>`. |
 | `source` | string | all | Filter by advisory source: `private`, `osv`, or an advisory feed name |
-| `min_cvss` | number | — | Keep only findings with `cvss_score >= min_cvss` (`0`–`10`, #408) |
+| `min_cvss` | number | all | Keep only findings with `cvss_score >= min_cvss` (`0` to `10`, #408) |
 | `sort` | string | `severity` | Sort order: `severity` (default), `cvss_score` (highest CVSS first, #408) or `epss_score` (highest [EPSS](#epss) first, unscored last, #64) |
+| `format` | string | `json` | Output format: `json` (default) or `sarif` (SARIF 2.1.0, `application/sarif+json`). Returns `404` if the SBOM ID does not exist. |
+| `limit` | integer | `25000` | Maximum SARIF results per response (`1` to `25000`, `format=sarif` only). |
+| `offset` | integer | `0` | Result offset for partitioned SARIF exports (`>= 0`, `format=sarif` only). Sets `X-Has-More` and `Link` (`rel="next"`). |
 
 **Response:** `200 OK`
 ```json
@@ -1478,7 +1481,9 @@ Every finding of [`GET /api/v1/vulnerabilities`](#get-apiv1vulnerabilities) as a
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `format` | string | ✅ | `csv`. The only format today; anything else is a `400`. |
+| `format` | string | yes | `csv` or `sarif` (SARIF 2.1.0); anything else returns `400`. |
+| `limit` | integer | no | SARIF partition size (`1` to `25000`, default `25000`, `format=sarif` only). |
+| `offset` | integer | no | SARIF partition start offset (`>= 0`, default `0`, `format=sarif` only). |
 | `scope` | string | — | Only `root`, `direct`, `transitive` or `unknown` findings (see [Dependency scope](#dependency-scope)) |
 | `cluster` | string | — | Only findings of SBOMs in these clusters |
 | `namespace` | string | — | Only findings of SBOMs in these namespaces |
@@ -1515,9 +1520,15 @@ CVE-2024-45338,GO-2024-3333,CVE-2024-45338;GHSA-w32m-9786-jp63,HIGH,pkg:golang/g
 - Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`, so a spreadsheet shows them as text instead of running them as formulas (CSV injection). Summaries come from OSV, and PURLs and file names come from uploaded SBOMs, so the export cannot trust them.
 - The status line goes out before the first row. If the database fails mid-export, the file is cut short and the gateway logs `vulnerability report truncated`. A query that fails up front returns `500` with a JSON error and no file.
 
+**SARIF output (`?format=sarif`):**
+Returns `200 OK` with `Content-Type: application/sarif+json`, `Content-Disposition: attachment; filename=bomhort-vulnerabilities-<YYYY-MM-DD>.sarif`, `X-Has-More`, and `Link: <...>; rel="next"` (preserving query filters) when more results remain beyond `offset + limit`:
+- Rules set `properties["security-severity"]` only when an actual numeric CVSS score exists (`cvss_score > 0`), using the highest score across findings for that rule.
+- Results set `partialFingerprints["bomhort/v1"]` and `correlationGuid`, strip ephemeral `pushed/<uuid>-` upload prefixes from repo-relative `locations`, and omit `locations` with `properties.location_available: false` when only a remote URI or no path exists.
+- Findings with winning VEX status `not_affected` or `fixed` include SARIF `suppressions` carrying the VEX justification.
+
 **Errors:**
-- `400` — Missing or unsupported `format`, invalid `scope` or invalid `exploit`
-- `500` — The query failed before any row was sent
+- `400` - Missing or unsupported `format`, invalid `limit`/`offset`, invalid `scope`, or invalid `exploit`
+- `500` - The query failed before any row was sent
 
 ---
 
@@ -1808,11 +1819,19 @@ The project's SBOMs (versions), newest first. Same row shape and `page` /
 ### `GET /api/v1/projects/{name}/vulnerabilities`
 
 One row per distinct `(vuln_id, purl)` across every SBOM of the project, with
-`affected_sboms` (in how many versions it occurs) and the effective VEX status:
-among all statements scoped to any of the project's SBOMs that cover the pair,
-the newest wins. Same row shape as `GET /api/v1/vulnerabilities`; not paginated.
+`affected_sboms` (in how many versions it occurs), `vex_suppressed_sboms`, and
+the effective VEX status: among all statements scoped to any of the project's
+SBOMs that cover the pair, the newest wins. Same row shape as
+`GET /api/v1/vulnerabilities`; accepts `?scope=`, `?exploit=available`,
+`?source=` (e.g. `private` or `osv`), `?min_cvss=`, `?kev=true`, and
+`?sort=cvss_score` or `?sort=epss_score`.
 `dependency_scope` is the shallowest depth the package has in any of the
-project's SBOMs. Accepts `?scope=`, `?exploit=available`, `?source=` (e.g. `private` or `osv`), `?min_cvss=`, and `?sort=cvss_score` or `?sort=epss_score` like `GET /api/v1/vulnerabilities`.
+project's SBOMs.
+
+Pass `?format=sarif` (with optional `?limit=1..25000` and `?offset>=0`) to
+download SARIF 2.1.0 (`404` if the project does not exist). Project SARIF only
+marks a finding suppressed when every affected SBOM has an active suppressing
+VEX statement (`vex_suppressed_sboms == affected_sboms`).
 
 ### `GET /api/v1/projects/{name}/packages`
 
@@ -2703,4 +2722,44 @@ curl -s "http://localhost:8080/api/v1/packages/search?q=crypto" | jq .
       echo "::error::$CRITICAL critical vulnerabilities detected"
       exit 1
     fi
+```
+
+### Gate a pull request on BOMHort findings
+
+Upload the build SBOM, wait for ingestion to complete, download SARIF for that
+SBOM (or add `&limit=25000&offset=...` partitions on large corpora), and upload
+to GitHub Code Scanning:
+
+```yaml
+- name: Upload SBOM to BOMHort
+  id: upload
+  run: |
+    JOB_ID=$(curl -sf -X POST \
+      -H "X-API-Key: ${{ secrets.BOMHORT_API_KEY }}" \
+      -F "file=@sbom.cdx.json" \
+      -F "project=${{ github.repository }}" \
+      "$BOMHORT_URL/api/v1/sboms/upload" | jq -r '.job_id')
+
+    for _ in $(seq 1 60); do
+      JOB_JSON=$(curl -sf -H "X-API-Key: ${{ secrets.BOMHORT_API_KEY }}" \
+        "$BOMHORT_URL/api/v1/jobs/$JOB_ID")
+      STATUS=$(echo "$JOB_JSON" | jq -r '.status')
+      [ "$STATUS" = "completed" ] && break
+      [ "$STATUS" = "failed" ] && exit 1
+      sleep 2
+    done
+
+    SBOM_ID=$(echo "$JOB_JSON" | jq -r '.target_sbom_id')
+    echo "sbom_id=$SBOM_ID" >> "$GITHUB_OUTPUT"
+
+- name: Download SARIF report
+  run: |
+    curl -sf -H "X-API-Key: ${{ secrets.BOMHORT_API_KEY }}" \
+      "$BOMHORT_URL/api/v1/sboms/${{ steps.upload.outputs.sbom_id }}/vulnerabilities?format=sarif" \
+      -o bomhort.sarif
+
+- name: Upload SARIF to GitHub Code Scanning
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: bomhort.sarif
 ```
