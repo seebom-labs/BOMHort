@@ -18,6 +18,9 @@ data:
     # Bounded wait, and credentials errors fail at once so migration failures
     # are visible in kubectl and Argo health.
     ch_client() {
+      if [ -n "$CH_PASSWORD" ]; then
+        set -- --password="$CH_PASSWORD" "$@"
+      fi
       if [ "${CH_SECURE:-false}" = "true" ]; then
         clickhouse-client --secure --config-file=/scripts/clickhouse-client.xml "$@"
       else
@@ -27,7 +30,7 @@ data:
     echo "⏳ Waiting for ClickHouse to be ready..."
     tries=0
     until out=$(ch_client --host="$CH_HOST" --port="$CH_PORT" \
-          --user="$CH_USER" --password="$CH_PASSWORD" \
+          --user="$CH_USER" \
           --query="SELECT 1" 2>&1); do
       case "$out" in
         *AUTHENTICATION_FAILED*|*UNKNOWN_USER*|*REQUIRED_PASSWORD*)
@@ -48,7 +51,7 @@ data:
 
     echo "⏳ Creating database '$CH_DATABASE'..."
     ch_client --host="$CH_HOST" --port="$CH_PORT" \
-      --user="$CH_USER" --password="$CH_PASSWORD" \
+      --user="$CH_USER" \
       --query="CREATE DATABASE IF NOT EXISTS $CH_DATABASE"
 
     echo "⏳ Running migrations..."
@@ -56,7 +59,7 @@ data:
       echo "  → $(basename $f)"
       if [ "$(basename "$f")" = "028_ingestion_queue_created_at_datetime64.up.sql" ]; then
         applied="$(ch_client --host="$CH_HOST" --port="$CH_PORT" \
-          --user="$CH_USER" --password="$CH_PASSWORD" \
+          --user="$CH_USER" \
           --database="$CH_DATABASE" \
           --query="SELECT count() FROM data_migrations FINAL WHERE name = 'ingestion_queue_created_at_datetime64'")"
         if [ "$applied" != "0" ]; then
@@ -65,7 +68,7 @@ data:
         fi
       fi
       ch_client --host="$CH_HOST" --port="$CH_PORT" \
-        --user="$CH_USER" --password="$CH_PASSWORD" \
+        --user="$CH_USER" \
         --database="$CH_DATABASE" --multiquery < "$f"
     done
     echo "✅ Database initialized."
