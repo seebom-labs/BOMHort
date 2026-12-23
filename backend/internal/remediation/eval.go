@@ -32,12 +32,13 @@ func ValidStatus(s string) bool {
 type Result struct {
 	Status        string
 	DueDate       string
+	DueDateSource string
 	DaysRemaining *int
 }
 
 // Evaluate computes the remediation status, target due date, and remaining days
 // for a single finding at reference time now.
-func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discoveredAt, now time.Time) Result {
+func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discoveredAt time.Time, kevListed bool, kevDueDate string, now time.Time) Result {
 	vex := strings.ToLower(strings.TrimSpace(vexStatus))
 	action := strings.TrimSpace(vexActionStatement)
 
@@ -69,6 +70,17 @@ func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discover
 	}
 
 	due := discoveredAt.UTC().AddDate(0, 0, slaDays)
+	dueSource := "sla"
+	if p.KEVOverridesSLA && kevListed {
+		if kevDay, err := time.Parse("2006-01-02", kevDueDate); err == nil && kevDay.Year() > 1970 {
+			// A date-only KEV deadline remains due throughout its UTC calendar day.
+			kevDeadline := kevDay.AddDate(0, 0, 1).Add(-time.Second)
+			if kevDeadline.Before(due) {
+				due = kevDeadline
+				dueSource = "kev"
+			}
+		}
+	}
 	daysRem := int(math.Floor(due.Sub(now.UTC()).Hours() / 24))
 
 	status := baseStatus
@@ -79,6 +91,7 @@ func Evaluate(p Policy, severity, vexStatus, vexActionStatement string, discover
 	return Result{
 		Status:        status,
 		DueDate:       due.Format("2006-01-02"),
+		DueDateSource: dueSource,
 		DaysRemaining: &daysRem,
 	}
 }
@@ -89,9 +102,10 @@ func ApplyToItem(p Policy, item *dto.VulnerabilityListItem, now time.Time) {
 		return
 	}
 	discovered, _ := parseTimestamp(item.DiscoveredAt)
-	res := Evaluate(p, item.Severity, item.VEXStatus, item.VEXActionStatement, discovered, now)
+	res := Evaluate(p, item.Severity, item.VEXStatus, item.VEXActionStatement, discovered, item.KEVListed, item.KEVDueDate, now)
 	item.SLAStatus = res.Status
 	item.DueDate = res.DueDate
+	item.DueDateSource = res.DueDateSource
 	item.DaysRemaining = res.DaysRemaining
 }
 
