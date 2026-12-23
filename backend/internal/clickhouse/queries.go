@@ -566,6 +566,14 @@ func vulnerabilityListSQL(scopeWhere string) string {
 }
 
 func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
+	return vulnerabilityListSQLWithOrder(scopeWhere, sortBy, true)
+}
+
+func vulnerabilityListSQLUnsorted(scopeWhere string) string {
+	return vulnerabilityListSQLWithOrder(scopeWhere, "", false)
+}
+
+func vulnerabilityListSQLWithOrder(scopeWhere, sortBy string, ordered bool) string {
 	orderBy := "v.severity ASC, if(" + kevPredicateFor("v") + ", 0, 1) ASC, v.discovered_at DESC, v.vuln_id ASC, v.purl ASC, v.sbom_id ASC"
 	epssJoin := ""
 	switch sortBy {
@@ -578,7 +586,7 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 		LEFT JOIN ` + epssSortTable + ` AS ep ON ep.vuln_id = v.vuln_id`
 		orderBy = "ep.epss_score DESC, " + orderBy
 	}
-	return `
+	query := `
 		SELECT
 			v.vuln_id AS vuln_id, v.severity, v.cvss_score, v.cvss_vector, v.cvss_version, v.purl AS purl, v.summary,
 			v.fixed_version, v.source_file, v.discovered_at,
@@ -629,25 +637,33 @@ func vulnerabilityListSQLSorted(scopeWhere, sortBy string) string {
 			GROUP BY f.sbom_id, f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id
 			AND vx.purl = v.purl
-			AND vx.sbom_id = toString(v.sbom_id)` + epssJoin + `
-		ORDER BY ` + orderBy + `
-`
+			AND vx.sbom_id = toString(v.sbom_id)` + epssJoin
+	if ordered {
+		query += " ORDER BY " + orderBy
+	}
+	return query
 }
 
 // A status filter wraps the listing in another SELECT. Apply the requested
 // ordering again after the KEV join, because ClickHouse does not preserve the
 // subquery's order across a JOIN.
-func vulnerabilityStatusListSQL(listSQL, statusExpr, sortBy string, policy remediation.Policy) string {
+func vulnerabilityStatusListSQL(listSQL, statusExpr, sortBy, scopeWhere string, policy remediation.Policy, ordered bool) string {
 	query := "SELECT filtered.* FROM (" + listSQL + ") AS filtered " +
-		kevDueJoinSQL(policy, "SELECT sbom_id, vuln_id, purl, aliases FROM vulnerabilities FINAL", "filtered", "sbom_id", "vuln_id", "purl")
+		kevDueJoinSQL(policy, "SELECT sbom_id, vuln_id, purl, aliases FROM vulnerabilities FINAL"+scopeWhere, "filtered", "sbom_id", "vuln_id", "purl")
+	if ordered && sortBy == "epss_score" {
+		query += " LEFT JOIN " + epssSortTable + " AS sort_ep ON sort_ep.vuln_id = filtered.vuln_id"
+	}
+	query += " WHERE " + statusExpr + " = ?"
+	if !ordered {
+		return query
+	}
 	orderBy := "filtered.severity ASC, if(" + kevPredicateFor("filtered") + ", 0, 1) ASC, filtered.discovered_at DESC, filtered.vuln_id ASC, filtered.purl ASC, filtered.sbom_id ASC"
 	if sortBy == "cvss_score" {
 		orderBy = "filtered.cvss_score DESC, " + orderBy
 	} else if sortBy == "epss_score" {
-		query += " LEFT JOIN " + epssSortTable + " AS sort_ep ON sort_ep.vuln_id = filtered.vuln_id"
 		orderBy = "sort_ep.epss_score DESC, " + orderBy
 	}
-	return query + " WHERE " + statusExpr + " = ? ORDER BY " + orderBy
+	return query + " ORDER BY " + orderBy
 }
 
 // scanVulnerabilityListRow scans one row of vulnerabilityListSQL.
@@ -730,12 +746,16 @@ func (c *Client) StreamVulnerabilities(ctx context.Context, scope string, f Vuln
 	if err != nil {
 		return nil, fmt.Errorf("failed to load KEV catalogue: %w", err)
 	}
-	where, args := vulnWhere(scope, f)
+	where, whereArgs := vulnWhere(scope, f)
+	args := append([]any(nil), whereArgs...)
 	listSQL := vulnerabilityListSQLSorted(where, f.Sort)
 	if f.Status != "" {
 		policy := remediation.GetPolicy()
 		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement")
-		listSQL = vulnerabilityStatusListSQL(listSQL, statusExpr, f.Sort, policy)
+		listSQL = vulnerabilityStatusListSQL(vulnerabilityListSQLUnsorted(where), statusExpr, f.Sort, where, policy, true)
+		if policy.KEVOverridesSLA {
+			args = append(args, whereArgs...)
+		}
 		args = append(args, statusArgs...)
 		args = append(args, f.Status)
 	}
@@ -834,13 +854,6 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	scopeWhere, args := vulnWhere(scope, f)
 	listSQL := vulnerabilityListSQLSorted(scopeWhere, f.Sort)
 	listArgs := args
-	listCtx := ctx
-	if f.Sort == "epss_score" {
-		var err error
-		if listCtx, err = c.withEPSSSortTable(ctx); err != nil {
-			return nil, err
-		}
-	}
 
 	var total uint64
 	if f.Status == "" {
@@ -852,16 +865,28 @@ func (c *Client) QueryVulnerabilities(ctx context.Context, page, pageSize uint64
 	} else {
 		policy := remediation.GetPolicy()
 		statusExpr, statusArgs := remediationStatusSQL(policy, "filtered.discovered_at", "filtered.severity", "filtered.vex_status", "filtered.vex_action_statement")
-		listSQL = vulnerabilityStatusListSQL(listSQL, statusExpr, f.Sort, policy)
-		listArgs = make([]any, 0, len(args)+len(statusArgs)+1)
+		baseSQL := vulnerabilityListSQLUnsorted(scopeWhere)
+		listSQL = vulnerabilityStatusListSQL(baseSQL, statusExpr, f.Sort, scopeWhere, policy, true)
+		countSQL := vulnerabilityStatusListSQL(baseSQL, statusExpr, f.Sort, scopeWhere, policy, false)
+		listArgs = make([]any, 0, 2*len(args)+len(statusArgs)+1)
 		listArgs = append(listArgs, args...)
+		if policy.KEVOverridesSLA {
+			listArgs = append(listArgs, args...)
+		}
 		listArgs = append(listArgs, statusArgs...)
 		listArgs = append(listArgs, f.Status)
-		if err := c.Conn.QueryRow(listCtx, "SELECT count() FROM ("+listSQL+")", listArgs...).Scan(&total); err != nil {
+		if err := c.Conn.QueryRow(ctx, "SELECT count() FROM ("+countSQL+")", listArgs...).Scan(&total); err != nil {
 			return nil, fmt.Errorf("failed to count vulnerabilities by status: %w", err)
 		}
 	}
 
+	listCtx := ctx
+	if f.Sort == "epss_score" {
+		var err error
+		if listCtx, err = c.withEPSSSortTable(ctx); err != nil {
+			return nil, err
+		}
+	}
 	rows, err := c.Conn.Query(listCtx, listSQL+`
 		LIMIT ? OFFSET ?
 	`, append(append([]any(nil), listArgs...), pageSize, offset)...)

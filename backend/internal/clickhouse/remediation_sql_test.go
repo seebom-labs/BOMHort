@@ -64,3 +64,27 @@ func TestRemediationStatusSQL_ClausesAndBoundArgs(t *testing.T) {
 		t.Error("KEV deadline join must be conditional and must not build a catalogue map")
 	}
 }
+
+func TestVulnerabilityStatusListSQLScopesKEVAndSkipsCountSort(t *testing.T) {
+	where := " WHERE sbom_id = ?"
+	base := vulnerabilityListSQLUnsorted(where)
+	statusExpr := "filtered.sla_status"
+	policy := remediation.DefaultPolicy()
+	countSQL := vulnerabilityStatusListSQL(base, statusExpr, "epss_score", where, policy, false)
+	listSQL := vulnerabilityStatusListSQL(base, statusExpr, "epss_score", where, policy, true)
+
+	if got := strings.Count(countSQL, where); got != 2 {
+		t.Errorf("scoped base and KEV join appear %d times, want 2:\n%s", got, countSQL)
+	}
+	if strings.Contains(countSQL, "ORDER BY") || strings.Contains(countSQL, "sort_ep") || strings.Contains(base, " ORDER BY ") {
+		t.Errorf("status count must not sort or join EPSS:\n%s", countSQL)
+	}
+	if !strings.Contains(listSQL, "LEFT JOIN "+epssSortTable+" AS sort_ep") || !strings.Contains(listSQL, "ORDER BY sort_ep.epss_score DESC") {
+		t.Errorf("status listing lost EPSS ordering:\n%s", listSQL)
+	}
+
+	policy.KEVOverridesSLA = false
+	if got := strings.Count(vulnerabilityStatusListSQL(base, statusExpr, "", where, policy, false), where); got != 1 {
+		t.Errorf("disabled KEV join repeated scope %d times, want 1", got)
+	}
+}
