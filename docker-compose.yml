@@ -24,15 +24,17 @@ services:
       timeout: 3s
       retries: 10
 
-  # One-shot: hand the originals volume to uid 65534 ("nobody", the user the
-  # backend images run as). Named volumes are created root-owned, which would
-  # make every ingestion fail with "permission denied" (#256).
+  # One-shot: hand the originals volume and the gateway push-upload staging
+  # directory to uid 65534 ("nobody", the user the backend images run as).
+  # Named volumes and Docker-created host directories are root-owned, which
+  # would make writes fail with "permission denied" (#256, #861).
   originals-init:
     image: alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
     user: "0:0"
-    command: ["sh", "-c", "chown 65534:65534 /data/originals && chmod 0755 /data/originals"]
+    command: ["sh", "-c", "chown 65534:65534 /data/originals /data/sboms/pushed && chmod 0755 /data/originals /data/sboms/pushed"]
     volumes:
       - originals_data:/data/originals
+      - ${SBOM_SOURCE_DIR:-./sboms}/pushed:/data/sboms/pushed
     restart: "no"
   api-gateway:
     build:
@@ -122,6 +124,7 @@ services:
       CORS_MAX_AGE: ${CORS_MAX_AGE:-86400}
     volumes:
       - ${SBOM_SOURCE_DIR:-./sboms}:/data/sboms:ro
+      - ${SBOM_SOURCE_DIR:-./sboms}/pushed:/data/sboms/pushed
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro
       - ./sboms/license-exceptions.json:/data/config/license-exceptions.json:ro
       - ./sboms/private-vulnerabilities.json:/data/config/private-vulnerabilities.json:ro

@@ -86,3 +86,6 @@ backend/**/testdata/**/*.cdx.json
 
 # Local ClickHouse client TLS material (docker-compose CLICKHOUSE_TLS_DIR default)
 certs/
+
+# Runtime push-upload directory created by docker-compose (#861)
+sboms/pushed/
