@@ -48,7 +48,7 @@ const (
 type Resolver struct {
 	baseURL    string
 	httpClient *http.Client
-	limiter    *ratelimit.TokenBucket
+	source     *ratelimit.Source
 	license.ResolverCache
 }
 
@@ -61,7 +61,7 @@ func NewResolverWithBaseURL(baseURL string) *Resolver {
 	return &Resolver{
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		httpClient: &http.Client{Timeout: 15 * time.Second},
-		limiter:    ratelimit.NewTokenBucket(defaultRate, defaultBurst),
+		source:     ratelimit.NewSource(defaultRate, defaultBurst),
 	}
 }
 
@@ -123,7 +123,7 @@ func (r *Resolver) Resolve(ctx context.Context, purl string) string {
 	if lic, _, found := r.Load(key); found {
 		return lic
 	}
-	if err := r.limiter.Wait(ctx); err != nil {
+	if err := r.source.Wait(ctx); err != nil {
 		return ""
 	}
 	value := r.fetch(ctx, name, version)
@@ -164,7 +164,7 @@ func (r *Resolver) fetch(ctx context.Context, name, version string) string {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "bomhort-license-resolver")
-	resp, err := r.httpClient.Do(req)
+	resp, err := r.source.Do(r.httpClient, req)
 	if err != nil {
 		log.Printf("  PyPI request failed for %s: %v", cacheKey(name, version), err)
 		return ""

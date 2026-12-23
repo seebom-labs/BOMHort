@@ -239,3 +239,44 @@ func TestOversizedResponseIsNotDecoded(t *testing.T) {
 		t.Fatal("oversized response must not be cached")
 	}
 }
+
+func TestResolver_PausesOnOutageAndRetryAfter(t *testing.T) {
+	t.Run("503 trips pause after 3 requests", func(t *testing.T) {
+		hits := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		defer srv.Close()
+
+		r := NewResolverWithBase(srv.URL, nil)
+		for i := 0; i < 10; i++ {
+			if got := r.Resolve(context.Background(), fmt.Sprintf("pkg:nuget/Pkg.%d@1.0.0", i)); got != "" {
+				t.Fatalf("got %q, want empty", got)
+			}
+		}
+		if hits != 3 {
+			t.Fatalf("requests = %d, want 3", hits)
+		}
+	})
+
+	t.Run("429 Retry-After pauses on first response", func(t *testing.T) {
+		hits := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer srv.Close()
+
+		r := NewResolverWithBase(srv.URL, nil)
+		for i := 0; i < 5; i++ {
+			if got := r.Resolve(context.Background(), fmt.Sprintf("pkg:nuget/RL.%d@1.0.0", i)); got != "" {
+				t.Fatalf("got %q, want empty", got)
+			}
+		}
+		if hits != 1 {
+			t.Fatalf("requests = %d, want 1", hits)
+		}
+	})
+}
