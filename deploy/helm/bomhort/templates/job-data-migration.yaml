@@ -101,11 +101,21 @@ data:
     set -e
 
     new_ch_client() {
+      if [ -n "$NEW_CH_PASSWORD" ]; then
+        set -- --password="$NEW_CH_PASSWORD" "$@"
+      fi
       if [ "${NEW_CH_SECURE:-false}" = "true" ]; then
         clickhouse-client --secure --config-file=/scripts/clickhouse-client.xml "$@"
       else
         clickhouse-client "$@"
       fi
+    }
+
+    old_ch_client() {
+      if [ -n "$OLD_CH_PASSWORD" ]; then
+        set -- --password="$OLD_CH_PASSWORD" "$@"
+      fi
+      clickhouse-client "$@"
     }
 
     # ── Tables to migrate (order matters: parent tables first) ──
@@ -122,7 +132,7 @@ data:
     # ── Wait for the NEW ClickHouse to be ready ──
     echo "⏳ Waiting for target ClickHouse ($NEW_CH_HOST) ..."
     until new_ch_client --host="$NEW_CH_HOST" --port="$NEW_CH_PORT" \
-          --user="$NEW_CH_USER" --password="$NEW_CH_PASSWORD" \
+          --user="$NEW_CH_USER" \
           --query="SELECT 1" >/dev/null 2>&1; do
       echo "  target not ready, retrying in 5s..."
       sleep 5
@@ -131,8 +141,8 @@ data:
 
     # ── Wait for the OLD ClickHouse to be reachable ──
     echo "⏳ Waiting for source ClickHouse ($OLD_CH_HOST) ..."
-    until clickhouse-client --host="$OLD_CH_HOST" --port="$OLD_CH_PORT" \
-          --user="$OLD_CH_USER" --password="$OLD_CH_PASSWORD" \
+    until old_ch_client --host="$OLD_CH_HOST" --port="$OLD_CH_PORT" \
+          --user="$OLD_CH_USER" \
           --query="SELECT 1" >/dev/null 2>&1; do
       echo "  source not ready, retrying in 5s..."
       sleep 5
@@ -146,8 +156,8 @@ data:
       echo "── Migrating table: $TABLE ──"
 
       # Check if the table exists in the source database.
-      SRC_EXISTS=$(clickhouse-client --host="$OLD_CH_HOST" --port="$OLD_CH_PORT" \
-        --user="$OLD_CH_USER" --password="$OLD_CH_PASSWORD" \
+      SRC_EXISTS=$(old_ch_client --host="$OLD_CH_HOST" --port="$OLD_CH_PORT" \
+        --user="$OLD_CH_USER" \
         --query="SELECT count() FROM system.tables WHERE database='$OLD_CH_DATABASE' AND name='$TABLE'" 2>/dev/null || echo "0")
 
       if [ "$SRC_EXISTS" = "0" ]; then
@@ -156,8 +166,8 @@ data:
       fi
 
       # Count rows in source.
-      SRC_ROWS=$(clickhouse-client --host="$OLD_CH_HOST" --port="$OLD_CH_PORT" \
-        --user="$OLD_CH_USER" --password="$OLD_CH_PASSWORD" \
+      SRC_ROWS=$(old_ch_client --host="$OLD_CH_HOST" --port="$OLD_CH_PORT" \
+        --user="$OLD_CH_USER" \
         --database="$OLD_CH_DATABASE" \
         --query="SELECT count() FROM $TABLE" 2>/dev/null || echo "0")
       echo "  Source rows: $SRC_ROWS"
@@ -169,7 +179,7 @@ data:
 
       # Check if the target table already has data (avoid duplicating).
       DST_ROWS=$(new_ch_client --host="$NEW_CH_HOST" --port="$NEW_CH_PORT" \
-        --user="$NEW_CH_USER" --password="$NEW_CH_PASSWORD" \
+        --user="$NEW_CH_USER" \
         --database="$NEW_CH_DATABASE" \
         --query="SELECT count() FROM $TABLE" 2>/dev/null || echo "0")
 
@@ -181,12 +191,12 @@ data:
       # INSERT … SELECT FROM remote()
       echo "  ⏳ Copying $SRC_ROWS rows via remote() ..."
       if new_ch_client --host="$NEW_CH_HOST" --port="$NEW_CH_PORT" \
-        --user="$NEW_CH_USER" --password="$NEW_CH_PASSWORD" \
+        --user="$NEW_CH_USER" \
         --database="$NEW_CH_DATABASE" --multiquery \
         --query="SET log_queries=0; INSERT INTO $TABLE SELECT * FROM remote('$OLD_CH_HOST:$OLD_CH_PORT', '$OLD_CH_DATABASE', '$TABLE', '$OLD_CH_USER', '$OLD_CH_PASSWORD')"; then
 
         NEW_ROWS=$(new_ch_client --host="$NEW_CH_HOST" --port="$NEW_CH_PORT" \
-          --user="$NEW_CH_USER" --password="$NEW_CH_PASSWORD" \
+          --user="$NEW_CH_USER" \
           --database="$NEW_CH_DATABASE" \
           --query="SELECT count() FROM $TABLE")
         echo "  ✅ Done — $NEW_ROWS rows in target."
