@@ -1005,6 +1005,8 @@ func main() {
 		writeJSON(w, http.StatusOK, result)
 	})
 
+	mux.HandleFunc("GET /api/v1/blast-radius", blastRadiusHandler(chClient.QueryBlastRadius, time.Now))
+
 	// ── Global Search ─────────────────────────────────────────────────
 	// Faceted search across packages, projects, vulnerabilities, licenses.
 	mux.HandleFunc("GET /api/v1/search", func(w http.ResponseWriter, r *http.Request) {

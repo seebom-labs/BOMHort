@@ -825,6 +825,35 @@ export interface PackageDetailResponse {
   page_size: number;
 }
 
+export interface BlastRadiusProject {
+  project_name: string;
+  version: string;
+  sbom_id: string;
+  purl: string;
+  dependency_scope: string;
+  dependency_depth: number;
+  known_vulnerabilities?: string[];
+}
+
+export interface BlastRadiusVulnerability {
+  id: string;
+  severity: string;
+  fixed_in?: string;
+}
+
+export interface BlastRadiusResponse {
+  package_name: string;
+  version_constraint?: string;
+  total_affected_projects: number;
+  total_affected_sboms: number;
+  severity_distribution: SeverityCounts;
+  scope_distribution: Record<string, number>;
+  known_vulnerabilities: BlastRadiusVulnerability[];
+  projects: BlastRadiusProject[];
+  page: number;
+  page_size: number;
+}
+
 export interface ProjectListItem {
   project_name: string;
   sbom_count: number;
