@@ -757,3 +757,34 @@ func TestResolver_HostilePURL_NoOutboundRequest(t *testing.T) {
 		t.Fatalf("expected 0 HTTP requests for hostile PURLs, got %d", requestCount)
 	}
 }
+
+func TestCoordinateFromPURL_StripsQueryAndFragment(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "npm query", raw: "pkg:npm/express@4.18.2?foo=bar", want: "pkg:npm/express@4.18.2"},
+		{name: "npm fragment", raw: "pkg:npm/express@4.18.2#fragment", want: "pkg:npm/express@4.18.2"},
+		{name: "npm both", raw: "pkg:npm/express@4.18.2?foo=bar#fragment", want: "pkg:npm/express@4.18.2"},
+		{name: "pypi query", raw: "pkg:pypi/flask@2.0.1?checksum=abc", want: "pkg:pypi/flask@2.0.1"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := CoordinateFromPURL(tc.raw)
+			if !ok {
+				t.Fatalf("CoordinateFromPURL(%q) ok = false, want true", tc.raw)
+			}
+
+			want, ok := CoordinateFromPURL(tc.want)
+			if !ok {
+				t.Fatalf("CoordinateFromPURL(%q) ok = false, want true", tc.want)
+			}
+
+			if got != want {
+				t.Errorf("CoordinateFromPURL(%q) = %+v, want %+v", tc.raw, got, want)
+			}
+		})
+	}
+}
