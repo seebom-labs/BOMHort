@@ -120,41 +120,16 @@ const csvFlushEvery = 500
 
 func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStreamFunc, now func() time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		format := q.Get("format")
+		format := r.URL.Query().Get("format")
 		if !reportFormats[format] {
 			writeError(w, http.StatusBadRequest, "Invalid format (expected csv)")
 			return
 		}
-		scope, ok := parseScope(q.Get("scope"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid scope (expected direct, transitive, root or unknown)")
-			return
-		}
-		exploitOnly, ok := parseExploit(q.Get("exploit"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, invalidExploitMsg)
-			return
-		}
-		source, ok := parseSource(q.Get("source"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, "Invalid source (expected private or osv)")
-			return
-		}
-		remStatus, ok := parseRemediationStatus(q.Get("status"))
-		if !ok {
-			writeError(w, http.StatusBadRequest, invalidStatusMsg)
-			return
-		}
-
-		f, status, msg := filter(r)
+		scope, f, status, msg := parseVulnListingFilters(r, filter)
 		if status != 0 {
 			writeError(w, status, msg)
 			return
 		}
-		f.ExploitAvailable = exploitOnly
-		f.Source = source
-		f.Status = remStatus
 
 		rows, err := stream(r.Context(), scope, f)
 		if err != nil {
