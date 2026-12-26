@@ -66,6 +66,7 @@ func TestVulnFilterParent(t *testing.T) {
 func TestVulnListHandlerRejects(t *testing.T) {
 	for _, tc := range []struct{ pattern, url string }{
 		{"GET /x", "/x?scope=indirect"},
+		{"GET /x", "/x?reachability=bogus"},
 		{"GET /x", "/x?cluster=" + strings.Repeat("c", maxOwnerNameLen+1)},
 		{"GET /c/{name}", "/c/" + strings.Repeat("c", maxOwnerNameLen+1)},
 		{"GET /c/{name}", "/c/a?cluster=b"},

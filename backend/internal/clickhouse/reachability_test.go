@@ -1,6 +1,7 @@
 package clickhouse
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/seebom-labs/bomhort/backend/internal/evidence"
@@ -160,5 +161,20 @@ func TestPurlMatchesModule(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("purlMatchesModule(%q, %q) = %v, want %v", tc.purl, tc.module, got, tc.want)
 		}
+	}
+}
+
+func TestVulnWhere_Reachability(t *testing.T) {
+	for _, r := range []string{"reachable", "not_reachable", "unknown"} {
+		where, args := vulnWhere("", VulnFilter{Reachability: r})
+		if !strings.Contains(where, "reachability = ?") {
+			t.Errorf("reachability=%q: where = %q, want contains 'reachability = ?'", r, where)
+		}
+		if len(args) != 1 || args[0] != r {
+			t.Errorf("reachability=%q: args = %v, want [%q]", r, args, r)
+		}
+	}
+	if where, args := vulnWhere("", VulnFilter{}); strings.Contains(where, "reachability") || len(args) != 0 {
+		t.Errorf("unfiltered vulnWhere = (%q, %v), want no reachability predicate", where, args)
 	}
 }
