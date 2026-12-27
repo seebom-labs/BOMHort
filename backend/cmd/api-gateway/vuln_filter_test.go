@@ -20,14 +20,26 @@ var noParents = newVulnFilter(func(context.Context) (map[string]projectgroup.Ass
 })
 
 func TestVulnFilterParsing(t *testing.T) {
-	r := httptest.NewRequest(http.MethodGet, "/x?cluster=a,%20b,,&namespace=ns&project=p&tag=Sandbox,cncf", nil)
+	r := httptest.NewRequest(http.MethodGet, "/x?cluster=a,%20b,,&namespace=ns&project=p&tag=Sandbox,cncf&kind=malicious", nil)
 	f, status, _ := noParents(r)
 	if status != 0 {
 		t.Fatalf("status = %d", status)
 	}
-	want := clickhouse.VulnFilter{Clusters: []string{"a", "b"}, Namespaces: []string{"ns"}, Projects: []string{"p"}, Tags: []string{"cncf", "sandbox"}}
+	want := clickhouse.VulnFilter{Clusters: []string{"a", "b"}, Namespaces: []string{"ns"}, Projects: []string{"p"}, Tags: []string{"cncf", "sandbox"}, Kind: "malicious"}
 	if !reflect.DeepEqual(f, want) {
 		t.Fatalf("got %+v, want %+v", f, want)
+	}
+
+	rVuln := httptest.NewRequest(http.MethodGet, "/x?kind=vulnerability", nil)
+	fVuln, status, _ := noParents(rVuln)
+	if status != 0 || fVuln.Kind != "vulnerability" {
+		t.Fatalf("got status = %d, kind = %s, want vulnerability", status, fVuln.Kind)
+	}
+
+	rInvalid := httptest.NewRequest(http.MethodGet, "/x?kind=invalid", nil)
+	_, status, msg := noParents(rInvalid)
+	if status != http.StatusBadRequest || !strings.Contains(msg, "Invalid kind") {
+		t.Fatalf("got status = %d, msg = %q, want 400 with Invalid kind", status, msg)
 	}
 
 	long := strings.Repeat("x", maxOwnerNameLen+1)
@@ -186,15 +198,15 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 	mux.HandleFunc("GET /api/v1/sboms/{id}/vulnerabilities", sbomVulnerabilitiesHandler(querier))
 
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=private&min_cvss=7.5&sort=cvss_score", nil))
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=private&min_cvss=7.5&sort=cvss_score&kind=vulnerability", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "ACME-2026-001") || strings.Contains(rec.Body.String(), "CVE-2024-0001") {
 		t.Fatalf("expected only private finding in body, got %s", rec.Body.String())
 	}
-	if querier.gotOpts.MinCVSS == nil || *querier.gotOpts.MinCVSS != float32(7.5) || querier.gotOpts.Sort != "cvss_score" {
-		t.Fatalf("gotOpts = %+v, want min_cvss=7.5 sort=cvss_score", querier.gotOpts)
+	if querier.gotOpts.MinCVSS == nil || *querier.gotOpts.MinCVSS != float32(7.5) || querier.gotOpts.Sort != "cvss_score" || querier.gotOpts.Kind != "vulnerability" {
+		t.Fatalf("gotOpts = %+v, want min_cvss=7.5 sort=cvss_score kind=vulnerability", querier.gotOpts)
 	}
 
 	querier.called = false
@@ -202,6 +214,13 @@ func TestSBOMVulnerabilitiesHandlerSourceFilter(t *testing.T) {
 	mux.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?source=invalid%20src", nil))
 	if recBad.Code != http.StatusBadRequest || querier.called {
 		t.Fatalf("invalid source: code = %d, called = %v; want 400 without querying", recBad.Code, querier.called)
+	}
+
+	querier.called = false
+	recBadKind := httptest.NewRecorder()
+	mux.ServeHTTP(recBadKind, httptest.NewRequest(http.MethodGet, "/api/v1/sboms/"+sbomID+"/vulnerabilities?kind=bogus", nil))
+	if recBadKind.Code != http.StatusBadRequest || querier.called {
+		t.Fatalf("invalid kind: code = %d, called = %v; want 400 without querying", recBadKind.Code, querier.called)
 	}
 }
 
@@ -266,9 +285,26 @@ func TestVulnFilterCVSSAndSort(t *testing.T) {
 	if f.MinCVSS == nil || *f.MinCVSS != float32(7.0) || f.Sort != "cvss_score" {
 		t.Fatalf("got %+v", f)
 	}
-	for _, bad := range []string{"/x?min_cvss=11", "/x?min_cvss=bad", "/x?sort=bogus"} {
+	for _, bad := range []string{"/x?min_cvss=11", "/x?min_cvss=bad", "/x?sort=bogus", "/x?kind=bogus"} {
 		if _, st, _ := noParents(httptest.NewRequest(http.MethodGet, bad, nil)); st != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", bad, st)
 		}
+	}
+}
+
+func TestVulnListHandlerPassesKindFilter(t *testing.T) {
+	store := &fakeVulnLister{
+		resp: &dto.PaginatedResponse[dto.VulnerabilityListItem]{Data: []dto.VulnerabilityListItem{}},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/vulnerabilities", vulnListHandler(store, noParents, nil))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/vulnerabilities?kind=malicious", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if store.gotFilter.Kind != "malicious" {
+		t.Fatalf("gotFilter.Kind = %q, want \"malicious\"", store.gotFilter.Kind)
 	}
 }

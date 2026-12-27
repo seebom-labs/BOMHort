@@ -304,13 +304,18 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 	if opts.KEVOnly {
 		outerPreds = append(outerPreds, kevPredicateFor("f"))
 	}
+	if opts.Kind == "vulnerability" || opts.Kind == "malicious" {
+		outerPreds = append(outerPreds, "f.finding_kind = ?")
+		args = append(args, opts.Kind)
+	}
 	minCVSSWhere := ""
 	if len(outerPreds) > 0 {
 		minCVSSWhere = " WHERE " + strings.Join(outerPreds, " AND ")
 	}
-	orderBy := "multiIf(f.severity = 'CRITICAL', 0, f.severity = 'HIGH', 1, f.severity = 'MEDIUM', 2, f.severity = 'LOW', 3, 4) ASC, if(" + kevPredicateFor("f") + ", 0, 1) ASC, f.affected_sboms DESC, f.vuln_id ASC"
+	tailOrder := "multiIf(f.severity = 'CRITICAL', 0, f.severity = 'HIGH', 1, f.severity = 'MEDIUM', 2, f.severity = 'LOW', 3, 4) ASC, if(" + kevPredicateFor("f") + ", 0, 1) ASC, f.affected_sboms DESC, f.vuln_id ASC"
+	orderBy := "(f.finding_kind = 'malicious') DESC, " + tailOrder
 	if opts.Sort == "cvss_score" {
-		orderBy = "f.cvss_score DESC, " + orderBy
+		orderBy = "f.cvss_score DESC, " + tailOrder
 	}
 	query := fmt.Sprintf(`
 		WITH scope AS (
@@ -332,6 +337,7 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 			ifNull(vx.vex_statement_id, '')      AS vex_statement_id,
 			ifNull(vx.vex_author, '')            AS vex_author,
 			ifNull(vx.vex_tooling, '')           AS vex_tooling,
+			f.finding_kind,
 			f.has_no_dep_graph                   AS has_no_dep_graph,
 			f.reachability, f.evidence_source, f.evidence_ref, f.evidence_at
 		FROM (
@@ -349,6 +355,7 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 				min(v.dependency_depth)                  AS dependency_depth,
 				groupUniqArrayArray(v.aliases)           AS aliases,
 				groupUniqArrayArray(v.cwe_ids)           AS cwe_ids,
+				argMax(v.finding_kind, v.discovered_at)       AS finding_kind,
 				argMax(v.advisory_source, v.discovered_at)    AS advisory_source,
 				argMax(v.advisory_status, v.discovered_at)    AS advisory_status,
 				argMax(v.component_location, v.discovered_at) AS component_location,
@@ -375,13 +382,14 @@ func projectVulnerabilitiesQuery(name, depScope string, opts VulnListOptions) (s
 				argMax(st.tooling, st.vex_timestamp)         AS vex_tooling,
 				max(st.vex_timestamp)                        AS winning_timestamp
 			FROM (
-				SELECT DISTINCT vuln_id, purl,
+				SELECT DISTINCT vuln_id, purl, finding_kind,
 					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
 				FROM vulnerabilities FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)
 			) AS m
 			INNER JOIN (SELECT * FROM vex_statements FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)) AS st
 				ON st.vuln_id = m.match_id
-			WHERE st.product_purl = m.purl OR st.product_purl = '*'
+			WHERE (m.finding_kind != 'malicious' AND (st.product_purl = m.purl OR st.product_purl = '*'))
+			   OR (m.finding_kind = 'malicious' AND st.product_purl = m.purl)
 			GROUP BY m.vuln_id, m.purl
 		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl%s
 		ORDER BY %s
@@ -416,6 +424,7 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 			&item.VEXActionStatement, &item.VEXImpactStatement,
 			&actionAt, &vexTimestamp,
 			&item.VEXStatementID, &item.VEXAuthor, &item.VEXTooling,
+			&item.FindingKind,
 			&hasNoDepGraph,
 			&item.Reachability, &item.EvidenceSource, &item.EvidenceRef, &evidenceAt,
 		); err != nil {
@@ -562,6 +571,18 @@ func (c *Client) QueryProjectPackages(ctx context.Context, name string, page, pa
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("rows error: %w", err)
+	}
+	if len(items) > 0 {
+		purls := make([]string, len(items))
+		for i := range items {
+			purls[i] = items[i].PURL
+		}
+		cache := c.queryLookalikesForPURLs(ctx, purls)
+		for i := range items {
+			if lks := resolveNodeLookalikes("", items[i].PURL, cache); len(lks) > 0 {
+				items[i].LookalikeOf = lks
+			}
+		}
 	}
 	if items == nil {
 		items = []dto.ProjectPackageItem{}

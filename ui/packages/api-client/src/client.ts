@@ -284,8 +284,28 @@ export class BomhortApiClient {
     return this.get(`/sboms/${sbomId}/dependencies`, signal);
   }
 
-  getSbomVulnerabilities(sbomId: string, scope = '', reachability = '', signal?: AbortSignal): Promise<VulnerabilityListItem[]> {
-    return this.get(`/sboms/${sbomId}/vulnerabilities${query({ scope, reachability })}`, signal);
+  getSbomVulnerabilities(sbomId: string, signal?: AbortSignal): Promise<VulnerabilityListItem[]>;
+  getSbomVulnerabilities(sbomId: string, scope?: string, signal?: AbortSignal): Promise<VulnerabilityListItem[]>;
+  getSbomVulnerabilities(sbomId: string, scope?: string, reachability?: string, signal?: AbortSignal): Promise<VulnerabilityListItem[]>;
+  getSbomVulnerabilities(sbomId: string, scope?: string, reachability?: string, kind?: string, signal?: AbortSignal): Promise<VulnerabilityListItem[]>;
+  getSbomVulnerabilities(
+    sbomId: string,
+    scopeOrSignal?: string | AbortSignal,
+    reachabilityOrSignal?: string | AbortSignal,
+    kindOrSignal?: string | AbortSignal,
+    signal?: AbortSignal,
+  ): Promise<VulnerabilityListItem[]> {
+    const scope = typeof scopeOrSignal === 'string' ? scopeOrSignal : '';
+    const reachability = typeof reachabilityOrSignal === 'string' ? reachabilityOrSignal : '';
+    const kind = typeof kindOrSignal === 'string' ? kindOrSignal : '';
+    const sig = isSignal(scopeOrSignal)
+      ? scopeOrSignal
+      : isSignal(reachabilityOrSignal)
+        ? reachabilityOrSignal
+        : isSignal(kindOrSignal)
+          ? kindOrSignal
+          : signal;
+    return this.get(`/sboms/${sbomId}/vulnerabilities${query({ scope, reachability, kind })}`, sig);
   }
 
   getSbomVex(sbomId: string, signal?: AbortSignal): Promise<VEXStatementItem[]> {
@@ -411,8 +431,18 @@ export class BomhortApiClient {
     return this.get(`/packages/search${query({ q, page, page_size: pageSize })}`, signal);
   }
 
-  getPackageDetail(name: string, page = 1, pageSize = 50, signal?: AbortSignal): Promise<PackageDetailResponse> {
-    return this.get(`/packages/detail${query({ name, page, page_size: pageSize })}`, signal);
+  getPackageDetail(name: string, page?: number, pageSize?: number, signal?: AbortSignal): Promise<PackageDetailResponse>;
+  getPackageDetail(name: string, page?: number, pageSize?: number, ecosystem?: string, signal?: AbortSignal): Promise<PackageDetailResponse>;
+  getPackageDetail(
+    name: string,
+    page = 1,
+    pageSize = 50,
+    ecosystemOrSignal?: string | AbortSignal,
+    signal?: AbortSignal,
+  ): Promise<PackageDetailResponse> {
+    const ecosystem = typeof ecosystemOrSignal === 'string' ? ecosystemOrSignal : '';
+    const sig = isSignal(ecosystemOrSignal) ? ecosystemOrSignal : signal;
+    return this.get(`/packages/detail${query({ name, page, page_size: pageSize, ecosystem: ecosystem || undefined })}`, sig);
   }
 
   getProjects(page?: number, pageSize?: number, search?: string, tag?: string, signal?: AbortSignal): Promise<PaginatedResponse<ProjectListItem>>;
@@ -521,8 +551,17 @@ export class BomhortApiClient {
     return this.get(`/projects/${encodeURIComponent(name)}/sboms${query({ page, page_size: pageSize })}`, signal);
   }
 
-  getProjectVulnerabilities(name: string, scope = '', signal?: AbortSignal): Promise<VulnerabilityListItem[]> {
-    return this.get(`/projects/${encodeURIComponent(name)}/vulnerabilities${query({ scope })}`, signal);
+  getProjectVulnerabilities(name: string, scope?: string, signal?: AbortSignal): Promise<VulnerabilityListItem[]>;
+  getProjectVulnerabilities(name: string, scope?: string, kind?: string, signal?: AbortSignal): Promise<VulnerabilityListItem[]>;
+  getProjectVulnerabilities(
+    name: string,
+    scope = '',
+    kindOrSignal?: string | AbortSignal,
+    signal?: AbortSignal,
+  ): Promise<VulnerabilityListItem[]> {
+    const kind = typeof kindOrSignal === 'string' ? kindOrSignal : '';
+    const sig = isSignal(kindOrSignal) ? kindOrSignal : signal;
+    return this.get(`/projects/${encodeURIComponent(name)}/vulnerabilities${query({ scope, kind })}`, sig);
   }
 
   getProjectPackages(name: string, page = 1, pageSize = 50, search = '', signal?: AbortSignal): Promise<PaginatedResponse<ProjectPackageItem>> {

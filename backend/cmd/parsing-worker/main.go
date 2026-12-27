@@ -78,6 +78,7 @@ func main() {
 		log.Fatalf("Failed to connect to ClickHouse: %v", err)
 	}
 	defer chClient.Close()
+	defer WaitLookalikes()
 	chClient.SetMetrics(m)
 
 	claimLocker, err := claimlock.New(cfg.WorkerID)
@@ -733,7 +734,13 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 		result.SBOM.ImageRef, result.SBOM.ImageDigest = job.ImageRef, job.ImageDigest
 	}
 
-	// 4. Insert package arrays (with resolved licenses).
+	// 4. Populate cached lookalikes (typosquatting) and queue uncached packages,
+	// then insert package arrays (with resolved licenses).
+	var rawStore lookalikePersister
+	if rawClient != nil {
+		rawStore = rawClient
+	}
+	resolveSBOMLookalikes(ctx, rawStore, cfg.SkipDepsDevResolve, findDepsDevResolver(registryResolvers), &result.Packages, cfg.PrivatePackagePrefixes)
 	own.applyPackages(&result.Packages)
 	result.Packages.ImageDigest = result.SBOM.ImageDigest
 	if err := store.InsertSBOMPackages(ctx, &result.Packages); err != nil {

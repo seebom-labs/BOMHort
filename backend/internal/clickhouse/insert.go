@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
@@ -83,6 +84,7 @@ func (c *Client) InsertSBOMPackages(ctx context.Context, pkg *models.SBOMPackage
 			rel_source_indices, rel_target_indices, rel_types,
 			package_depths,
 			license_discrepancy,
+			lookalike_of,
 			cluster, namespace, project, image_digest
 		)`)
 	if err != nil {
@@ -104,6 +106,7 @@ func (c *Client) InsertSBOMPackages(ctx context.Context, pkg *models.SBOMPackage
 		pkg.RelTypes,
 		depthsFor(pkg),
 		licenseDiscrepanciesFor(pkg),
+		lookalikesFor(pkg),
 		pkg.Cluster,
 		pkg.Namespace,
 		pkg.Project,
@@ -120,6 +123,14 @@ func (c *Client) InsertSBOMPackages(ctx context.Context, pkg *models.SBOMPackage
 func licenseDiscrepanciesFor(pkg *models.SBOMPackages) []string {
 	out := make([]string, len(pkg.PackageNames))
 	copy(out, pkg.LicenseDiscrepancy)
+	return out
+}
+
+// lookalikesFor returns the lookalike hints padded or trimmed to one entry
+// per package, so the parallel arrays never disagree in length.
+func lookalikesFor(pkg *models.SBOMPackages) []string {
+	out := make([]string, len(pkg.PackageNames))
+	copy(out, pkg.LookalikeOf)
 	return out
 }
 
@@ -155,7 +166,7 @@ func (c *Client) InsertVulnerabilities(ctx context.Context, vulns []models.Vulne
 			severity, cvss_score, cvss_vector, cvss_version,
 			summary, affected_versions, fixed_version, osv_json, aliases,
 			cwe_ids,
-			dependency_depth,
+			dependency_depth, finding_kind,
 			advisory_source, advisory_status, component_location,
 			cluster, namespace, project,
 			image_digest,
@@ -166,6 +177,13 @@ func (c *Client) InsertVulnerabilities(ctx context.Context, vulns []models.Vulne
 	}
 
 	for _, v := range vulns {
+		kind := v.FindingKind
+		if kind == "" {
+			kind = models.FindingKindVulnerability
+			if strings.HasPrefix(v.VulnID, "MAL-") {
+				kind = models.FindingKindMalicious
+			}
+		}
 		reachability := v.Reachability
 		if reachability == "" {
 			reachability = models.ReachabilityUnknown
@@ -191,6 +209,7 @@ func (c *Client) InsertVulnerabilities(ctx context.Context, vulns []models.Vulne
 			v.Aliases,
 			v.CWEIDs,
 			v.DependencyDepth,
+			kind,
 			advisorySourceOrOSV(v.AdvisorySource),
 			v.AdvisoryStatus,
 			v.ComponentLocation,
