@@ -64,7 +64,22 @@ func newRegistryResolvers(ctx context.Context, cfg *config.Config, chClient *cli
 			log.Printf("Preloaded %d %s license cache entries", len(cached), rr.name)
 		}
 	}
+	if dd := findDepsDevResolver(out); dd != nil {
+		if cached, err := chClient.QueryLookalikeCache(ctx); err == nil && len(cached) > 0 {
+			dd.PreloadLookalikeCache(cached)
+			log.Printf("Preloaded %d lookalike cache entries", len(cached))
+		}
+	}
 	return out
+}
+
+func findDepsDevResolver(resolvers []registryResolver) *depsdev.Resolver {
+	for _, rr := range resolvers {
+		if dd, ok := rr.resolver.(*depsdev.Resolver); ok {
+			return dd
+		}
+	}
+	return nil
 }
 
 // buildRegistryResolvers returns the enabled registry resolvers in chain

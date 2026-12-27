@@ -83,7 +83,7 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 				argMax(s.status, s.vex_timestamp) AS vex_status,
 				argMax(s.action_statement, s.vex_timestamp) AS vex_action_statement
 			FROM (
-				SELECT DISTINCT sbom_id, vuln_id, purl,
+				SELECT DISTINCT sbom_id, vuln_id, purl, finding_kind,
 					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
 				FROM vulnerabilities FINAL` + ownerWhereSQL + `
 			) AS f
@@ -92,7 +92,8 @@ func (c *Client) queryRemediationCounts(ctx context.Context, ownerWhereSQL strin
 				FROM vex_statements FINAL
 				WHERE sbom_id != ''
 			) AS s ON s.vuln_id = f.match_id AND s.sbom_id = toString(f.sbom_id)
-			WHERE s.product_purl = f.purl OR s.product_purl = '*'
+			WHERE (f.finding_kind != 'malicious' AND (s.product_purl = f.purl OR s.product_purl = '*'))
+			   OR (f.finding_kind = 'malicious' AND s.product_purl = f.purl)
 			GROUP BY f.sbom_id, f.vuln_id, f.purl
 		) AS vx ON vx.vuln_id = v.vuln_id
 			AND vx.purl = v.purl
@@ -148,7 +149,7 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 				argMax(st.status, st.vex_timestamp) AS vex_status,
 				argMax(st.action_statement, st.vex_timestamp) AS vex_action_statement
 			FROM (
-				SELECT DISTINCT vuln_id, purl,
+				SELECT DISTINCT vuln_id, purl, finding_kind,
 					arrayJoin(arrayConcat([vuln_id], aliases)) AS match_id
 				FROM vulnerabilities FINAL WHERE sbom_id IN (SELECT sbom_id FROM scope)
 			) AS m
@@ -156,7 +157,8 @@ func (c *Client) queryProjectRemediationCounts(ctx context.Context, name string)
 				SELECT sbom_id, vuln_id, product_purl, status, action_statement, vex_timestamp
 				FROM vex_statements FINAL WHERE sbom_id IN (SELECT toString(sbom_id) FROM scope)
 			) AS st ON st.vuln_id = m.match_id
-			WHERE st.product_purl = m.purl OR st.product_purl = '*'
+			WHERE (m.finding_kind != 'malicious' AND (st.product_purl = m.purl OR st.product_purl = '*'))
+			   OR (m.finding_kind = 'malicious' AND st.product_purl = m.purl)
 			GROUP BY m.vuln_id, m.purl
 		) AS vx ON vx.vuln_id = f.vuln_id AND vx.purl = f.purl
 	`, projectSBOMs, statusExpr, statusExpr, dueExpr, dueExpr)

@@ -996,7 +996,11 @@ func main() {
 		page, _ := strconv.ParseUint(r.URL.Query().Get("page"), 10, 64)
 		pageSize, _ := strconv.ParseUint(r.URL.Query().Get("page_size"), 10, 64)
 		pageSize = clampPageSize(pageSize)
-		result, err := chClient.QueryPackageDetail(r.Context(), name, page, pageSize)
+		ecosystem := strings.TrimSpace(r.URL.Query().Get("ecosystem"))
+		if ecosystem == "" {
+			ecosystem = strings.TrimSpace(r.URL.Query().Get("system"))
+		}
+		result, err := chClient.QueryPackageDetail(r.Context(), name, ecosystem, page, pageSize)
 		if err != nil {
 			logRequestErrorf(r, "ERROR: package detail name=%s: %v", sanitizeLogParam(name), err)
 			writeError(w, http.StatusInternalServerError, "Failed to fetch package detail")

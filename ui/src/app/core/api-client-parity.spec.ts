@@ -15,10 +15,10 @@ const calls: Record<string, unknown[]> = {
   getSboms: [2, 25, 'gin', 'payment-api'],
   getSbomDetail: ['id-1'],
   getSbomDependencies: ['id-1'],
-  getSbomVulnerabilities: ['id-1', 'direct'],
+  getSbomVulnerabilities: ['id-1', 'direct', 'reachable', 'malicious'],
   getSbomVex: ['id-1'],
   getSbomLicenses: ['id-1'],
-  getVulnerabilities: [3, 10, 'transitive', { cluster: 'prod-eu,prod-us', tag: 'sandbox' }],
+  getVulnerabilities: [3, 10, 'transitive', { cluster: 'prod-eu,prod-us', tag: 'sandbox', kind: 'malicious' }],
   getAffectedProjectsByCVE: ['CVE-2024-1', { namespace: 'payments' }],
   getLicenseCompliance: ['GPL-3.0-only'],
   getLicenseSources: [],
@@ -34,7 +34,7 @@ const calls: Record<string, unknown[]> = {
   getArchivedPackages: ['id-1'],
   getArchivedRepos: [2, 20],
   searchPackages: ['net', 2, 10],
-  getPackageDetail: ['golang.org/x/net', 1, 50],
+  getPackageDetail: ['golang.org/x/net', 1, 50, 'golang'],
   getProjects: [1, 50, '', 'sandbox'],
   getProjectGroups: [1, 50, 'api', ''],
   getTags: [],
@@ -52,7 +52,7 @@ const calls: Record<string, unknown[]> = {
   getCryptoAgility: [{ project: 'org/project', version: '2', cluster: 'prod', namespace: 'ns', tag: 'cncf', historical: true }],
   getCryptoCertificates: ['org/project', true, 30, 2, { cluster: 'prod', namespace: 'ns', tag: 'cncf' }],
   getProjectSboms: ['org/project', 1, 50],
-  getProjectVulnerabilities: ['org/project', 'root'],
+  getProjectVulnerabilities: ['org/project', 'root', 'malicious'],
   getProjectPackages: ['org/project', 1, 50, 'x'],
   globalSearch: ['go', 5],
   getFleet: [],
@@ -257,6 +257,19 @@ describe('ApiService ↔ @bomhort/api-client parity', () => {
     await client.getSboms(1, 50, '', '', '', 0, 'sha256:xyz', controller2.signal);
     expect(capturedSignal).toBe(controller2.signal);
     expect(capturedUrl).toContain('digest=sha256%3Axyz');
+
+    // 8. getSbomVulnerabilities / getPackageDetail / getProjectVulnerabilities AbortSignal compatibility
+    await client.getSbomVulnerabilities('id-1', 'direct', 'unknown', controller.signal);
+    expect(capturedUrl).toBe('/api/v1/sboms/id-1/vulnerabilities?scope=direct&reachability=unknown');
+    expect(capturedSignal).toBe(controller.signal);
+
+    await client.getPackageDetail('requests', 1, 50, controller.signal);
+    expect(capturedUrl).toBe('/api/v1/packages/detail?name=requests&page=1&page_size=50');
+    expect(capturedSignal).toBe(controller.signal);
+
+    await client.getProjectVulnerabilities('org/project', 'direct', controller.signal);
+    expect(capturedUrl).toBe('/api/v1/projects/org%2Fproject/vulnerabilities?scope=direct');
+    expect(capturedSignal).toBe(controller.signal);
   });
 
   it('checkImage returns true on 200, false on 404, and throws ApiError on 401/500', async () => {

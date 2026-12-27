@@ -77,6 +77,13 @@ import { ScopeMatrixComponent } from '../../shared/scope-matrix/scope-matrix.com
             <span class="kpi-value">{{ stats.total_vex_statements | number }}</span>
             <span class="kpi-label">VEX Statements</span>
           </div>
+          <a class="kpi-card kpi-link" [class.warn]="(stats.compromised_packages ?? 0) > 0"
+             routerLink="/vulnerabilities"
+             [queryParams]="cluster ? { kind: 'malicious', cluster } : { kind: 'malicious' }"
+             title="Malicious packages flagged across your SBOMs">
+            <span class="kpi-value">{{ (stats.compromised_packages ?? 0) | number }}</span>
+            <span class="kpi-label">Compromised Packages</span>
+          </a>
           <div class="kpi-card">
             <span class="kpi-value">{{ (stats.average_quality_score ?? 0) | number:'1.0-0' }}%</span>
             <span class="kpi-label">Avg Quality</span>

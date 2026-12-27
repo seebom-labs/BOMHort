@@ -26,6 +26,7 @@ import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
 import { decidedAgo, firstActionStatementLine, vexDecidedAt, vexDecidedBy } from '../../shared/vex-remediation';
+import { purlEcosystem } from '../../shared/purl';
 import { CryptoPanelComponent } from './crypto-panel.component';
 import { CryptoStatusComponent } from '../sbom-explorer/crypto-status.component';
 import { groupDocumentsByVersion } from '../sbom-explorer/document-groups';
@@ -341,6 +342,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         <cdk-virtual-scroll-viewport *ngIf="vulns.length > 0" itemSize="56" class="viewport">
           <div *cdkVirtualFor="let vuln of vulnRows; trackBy: trackByVuln" class="vuln-row">
             <span class="severity-badge" [class]="'sev-' + vuln.severity.toLowerCase()" [title]="cvssTooltip(vuln)">{{ formatSeverityBadge(vuln) }}</span>
+            <span class="malicious-badge" *ngIf="vuln.finding_kind === 'malicious'">MALICIOUS</span>
             <div class="vuln-info">
               <span class="id-line">
                 <a [routerLink]="['/cve-impact']" [queryParams]="{vuln: vulnLabel(vuln)}" class="vuln-id">{{ vulnLabel(vuln) }}</a>
@@ -388,8 +390,9 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
         <cdk-virtual-scroll-viewport *ngIf="packages.length > 0" itemSize="48" class="viewport">
           <div *cdkVirtualFor="let pkg of packages; trackBy: trackByPackage" class="pkg-row">
             <div class="pkg-info">
-              <a [routerLink]="['/package-search', pkg.name]" class="pkg-name">{{ pkg.name }}</a>
+              <a [routerLink]="['/package-search', pkg.name]" [queryParams]="purlEcosystem(pkg.purl) ? { ecosystem: purlEcosystem(pkg.purl) } : null" class="pkg-name">{{ pkg.name }}</a>
               <span class="pkg-version">{{ pkg.version }}</span>
+              <span class="lookalike-tag" *ngIf="pkg.lookalike_of?.length" [title]="'Look-alike of popular package(s): ' + pkg.lookalike_of.join(', ')">look-alike: {{ pkg.lookalike_of.join(', ') }}</span>
             </div>
             <span class="reach" [class.all]="pkg.sbom_count === detail.sbom_count"
                   [title]="'Present in ' + pkg.sbom_count + ' of ' + detail.sbom_count + ' documents'">
@@ -589,6 +592,9 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
     .pkg-name { font-weight: 600; font-size: 0.8rem; color: var(--accent); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pkg-name:hover { text-decoration: underline; }
     .pkg-version { font-family: monospace; font-size: 0.72rem; color: var(--text-secondary); }
+    .malicious-badge, .lookalike-tag { padding: 1px 6px; border-radius: 2px; font-size: 0.6rem; font-weight: 600; flex-shrink: 0; }
+    .malicious-badge { background: var(--severity-critical); color: #fff; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .lookalike-tag { background: var(--severity-high-bg); color: var(--status-warning); border: 1px solid var(--status-warning); }
 
     .search-bar { position: relative; margin-bottom: 8px; }
     .search-input {
@@ -640,6 +646,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
 })
 export class ProjectDetailComponent implements OnInit, OnDestroy {
   readonly vulnLabel = primaryVulnId;
+  readonly purlEcosystem = purlEcosystem;
   detail: ProjectDetail | null = null;
   notFound = false;
   requestedName = '';

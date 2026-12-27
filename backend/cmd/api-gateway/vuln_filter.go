@@ -13,6 +13,7 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/projectgroup"
 	tagpkg "github.com/seebom-labs/bomhort/backend/internal/tags"
 	"github.com/seebom-labs/bomhort/backend/pkg/dto"
+	"github.com/seebom-labs/bomhort/backend/pkg/models"
 )
 
 // vulnFilterFunc reads the ownership filters (#459) of a vulnerability
@@ -96,6 +97,7 @@ func newVulnFilter(assignments func(context.Context) (map[string]projectgroup.As
 		f.MinCVSS = opts.MinCVSS
 		f.Sort = opts.Sort
 		f.KEVOnly = opts.KEVOnly
+		f.Kind = opts.Kind
 		if len(parents) > 0 {
 			a, err := assignments(r.Context())
 			if err != nil {
@@ -371,7 +373,21 @@ func parseVulnSort(raw string) (string, bool) {
 	}
 }
 
-const invalidKEVMsg = "Invalid kev (expected true or false)"
+const (
+	invalidKEVMsg  = "Invalid kev (expected true or false)"
+	invalidKindMsg = "Invalid kind (expected vulnerability or malicious)"
+)
+
+func parseKind(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", true
+	}
+	if raw != models.FindingKindVulnerability && raw != models.FindingKindMalicious {
+		return "", false
+	}
+	return raw, true
+}
 
 type kevStatusQuerier interface {
 	QueryKEVStatus(ctx context.Context, enabled bool) (*dto.KEVStatusResponse, error)
@@ -415,8 +431,13 @@ func parseVulnListOptions(r *http.Request) (clickhouse.VulnListOptions, int, str
 	if !ok {
 		return opts, http.StatusBadRequest, invalidKEVMsg
 	}
+	kind, ok := parseKind(q.Get("kind"))
+	if !ok {
+		return opts, http.StatusBadRequest, invalidKindMsg
+	}
 	opts.MinCVSS = minCVSS
 	opts.Sort = sortBy
 	opts.KEVOnly = kevOnly
+	opts.Kind = kind
 	return opts, 0, ""
 }

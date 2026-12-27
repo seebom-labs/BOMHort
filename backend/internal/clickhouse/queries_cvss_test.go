@@ -32,7 +32,7 @@ func TestVulnWhereMinCVSS(t *testing.T) {
 
 func TestVulnerabilityListSQLSorted(t *testing.T) {
 	defaultSQL := vulnerabilityListSQLSorted("", "")
-	if !strings.Contains(defaultSQL, "ORDER BY v.severity ASC, if(") || !strings.Contains(defaultSQL, "v.discovered_at DESC") {
+	if !strings.Contains(defaultSQL, "ORDER BY (v.finding_kind = 'malicious') DESC, v.severity ASC, if(") || !strings.Contains(defaultSQL, "v.discovered_at DESC") {
 		t.Errorf("default ORDER BY unexpected:\n%s", defaultSQL)
 	}
 	if !strings.Contains(defaultSQL, "v.cvss_score, v.cvss_vector, v.cvss_version") {
@@ -249,8 +249,8 @@ func (r *fakeVulnByKeysRows) Next() bool {
 }
 
 func (r *fakeVulnByKeysRows) Scan(dest ...any) error {
-	if len(dest) != 27 {
-		return fmt.Errorf("unexpected scan arg count %d, want 27", len(dest))
+	if len(dest) != 28 {
+		return fmt.Errorf("unexpected scan arg count %d, want 28", len(dest))
 	}
 	v := r.rows[r.idx-1]
 	*dest[0].(*time.Time) = v.DiscoveredAt
@@ -269,17 +269,18 @@ func (r *fakeVulnByKeysRows) Scan(dest ...any) error {
 	*dest[13].(*[]string) = v.Aliases
 	*dest[14].(*[]string) = v.CWEIDs
 	*dest[15].(*uint16) = v.DependencyDepth
-	*dest[16].(*string) = v.AdvisorySource
-	*dest[17].(*string) = v.AdvisoryStatus
-	*dest[18].(*string) = v.ComponentLocation
-	*dest[19].(*string) = v.Cluster
-	*dest[20].(*string) = v.Namespace
-	*dest[21].(*string) = v.Project
-	*dest[22].(*string) = v.ImageDigest
-	*dest[23].(*string) = v.Reachability
-	*dest[24].(*string) = v.EvidenceSource
-	*dest[25].(*string) = v.EvidenceRef
-	*dest[26].(*time.Time) = v.EvidenceAt
+	*dest[16].(*string) = v.FindingKind
+	*dest[17].(*string) = v.AdvisorySource
+	*dest[18].(*string) = v.AdvisoryStatus
+	*dest[19].(*string) = v.ComponentLocation
+	*dest[20].(*string) = v.Cluster
+	*dest[21].(*string) = v.Namespace
+	*dest[22].(*string) = v.Project
+	*dest[23].(*string) = v.ImageDigest
+	*dest[24].(*string) = v.Reachability
+	*dest[25].(*string) = v.EvidenceSource
+	*dest[26].(*string) = v.EvidenceRef
+	*dest[27].(*time.Time) = v.EvidenceAt
 	return nil
 }
 
