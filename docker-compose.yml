@@ -179,12 +179,18 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_USE_PATH_STYLE: ${S3_USE_PATH_STYLE:-}
       S3_USE_SSL: ${S3_USE_SSL:-}
+      # OCI registry attestation ingestion (#525)
+      INGEST_REGISTRY_REFS: ${INGEST_REGISTRY_REFS:-}
+      ORIGINAL_STORE_FS_PATH: /data/originals
     volumes:
       - ${SBOM_SOURCE_DIR:-./sboms}:/data/sboms:ro
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro
+      - originals_data:/data/originals
     depends_on:
       clickhouse:
         condition: service_healthy
+      originals-init:
+        condition: service_completed_successfully
 
   parsing-worker:
     build:
@@ -255,6 +261,8 @@ services:
       # gateway; the worker needs the originals volume read-write.
       ORIGINAL_STORE_BACKEND: ${ORIGINAL_STORE_BACKEND:-auto}
       ORIGINAL_STORE_FS_PATH: /data/originals
+      # OCI registry attestation signature verification (#525)
+      ATTESTATION_PUBLIC_KEY: ${ATTESTATION_PUBLIC_KEY:-}
     volumes:
       - ${SBOM_SOURCE_DIR:-./sboms}:/data/sboms:ro
       - ${CLICKHOUSE_TLS_DIR:-./certs/clickhouse}:/run/secrets/clickhouse-tls:ro

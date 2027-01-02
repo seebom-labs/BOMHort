@@ -57,7 +57,9 @@ data:
   SKIP_CLEARLYDEFINED_RESOLVE: {{ .Values.parsingWorker.skipClearlyDefinedResolve | default false | quote }}
   MAX_DOCUMENT_SIZE_MB: {{ ternary 50 .Values.parsingWorker.maxDocumentSizeMB (kindIs "invalid" .Values.parsingWorker.maxDocumentSizeMB) | quote }}
   PRIVATE_PACKAGE_PREFIXES: {{ .Values.parsingWorker.privatePackagePrefixes | default "" | quote }}
+  ATTESTATION_PUBLIC_KEY: {{ .Values.parsingWorker.attestationPublicKey | default "" | quote }}
   SBOM_LIMIT: {{ .Values.ingestionWatcher.sbomLimit | quote }}
+  INGEST_REGISTRY_REFS: {{ join "," (.Values.ingestionWatcher.registryRefs | default list) | quote }}
   {{- /* advisorySources may be absent on `helm upgrade --reuse-values` from
        a chart that predates it; that is "no feeds". Rendered as the
        name|index|prefix… entries the backend parses; it validates them and

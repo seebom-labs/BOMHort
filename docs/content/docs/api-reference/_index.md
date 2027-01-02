@@ -537,6 +537,8 @@ Re-issue changed decisions with a new document `@id`, as described in the FAQ.
 
 With `DEDUP_BY_IMAGE_DIGEST=true` (Helm: `apiGateway.dedupByImageDigest`, default `false`), an upload with `?image=<ref>@sha256:<digest>` performs this deduplication and reuse keyed by container image digest.
 
+Sending an empty body with `?image=<ref>@sha256:<digest>` (or `?image=<ref>:<tag>`) fetches the SPDX or CycloneDX in-toto attestation directly from the OCI registry over HTTPS (referrers API or `.att` tag fallback) and enqueues it with `origin=registry`.
+
 **Errors:**
 - `400` — Missing `X-Filename` header, unsupported file extension, empty body, malformed image/source metadata, or content that fails validation (SBOM uploads must be a single well-formed JSON object; VEX uploads must be a valid OpenVEX document — see below)
 - `403` — `AUTH_ENABLED` is not `true` on this instance

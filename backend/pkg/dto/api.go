@@ -66,16 +66,19 @@ type SBOMListItem struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion  string `json:"document_version,omitempty"`
-	PackageCount     uint64 `json:"package_count"`
-	VulnCount        uint64 `json:"vuln_count"`
-	CryptoInspected  bool   `json:"crypto_inspected"`
-	CryptoAssetCount uint64 `json:"crypto_asset_count"`
-	IngestedAt       string `json:"ingested_at"`
-	SourceRepo       string `json:"source_repo,omitempty"`
-	SourceRef        string `json:"source_ref,omitempty"`
-	ImageRef         string `json:"image_ref,omitempty"`
-	ImageDigest      string `json:"image_digest,omitempty"`
+	DocumentVersion      string `json:"document_version,omitempty"`
+	PackageCount         uint64 `json:"package_count"`
+	VulnCount            uint64 `json:"vuln_count"`
+	CryptoInspected      bool   `json:"crypto_inspected"`
+	CryptoAssetCount     uint64 `json:"crypto_asset_count"`
+	IngestedAt           string `json:"ingested_at"`
+	SourceRepo           string `json:"source_repo,omitempty"`
+	SourceRef            string `json:"source_ref,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
 	// Ownership dimensions (#177, #455). Completes the list contract before the
 	// v1.0 freeze: the detail view and the cluster endpoints already expose
 	// these, so a client could not tell which cluster/namespace/project a
@@ -449,18 +452,21 @@ type SBOMDetail struct {
 	SPDXVersion  string `json:"spdx_version"`
 	DocumentName string `json:"document_name"`
 	// DocumentVersion is the described product's version ('' = unknown).
-	DocumentVersion string `json:"document_version,omitempty"`
-	PackageCount    uint64 `json:"package_count"`
-	VulnCount       uint64 `json:"vuln_count"`
-	IngestedAt      string `json:"ingested_at"`
-	SourceRepo      string `json:"source_repo,omitempty"`
-	SourceRef       string `json:"source_ref,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
-	ImageDigest     string `json:"image_digest,omitempty"`
-	Cluster         string `json:"cluster,omitempty"`
-	Namespace       string `json:"namespace,omitempty"`
-	Project         string `json:"project,omitempty"`
-	Origin          string `json:"origin,omitempty"`
+	DocumentVersion      string `json:"document_version,omitempty"`
+	PackageCount         uint64 `json:"package_count"`
+	VulnCount            uint64 `json:"vuln_count"`
+	IngestedAt           string `json:"ingested_at"`
+	SourceRepo           string `json:"source_repo,omitempty"`
+	SourceRef            string `json:"source_ref,omitempty"`
+	ImageRef             string `json:"image_ref,omitempty"`
+	ImageDigest          string `json:"image_digest,omitempty"`
+	AttestationPredicate string `json:"attestation_predicate,omitempty"`
+	BuilderID            string `json:"builder_id,omitempty"`
+	AttestationVerified  bool   `json:"attestation_verified"`
+	Cluster              string `json:"cluster,omitempty"`
+	Namespace            string `json:"namespace,omitempty"`
+	Project              string `json:"project,omitempty"`
+	Origin               string `json:"origin,omitempty"`
 	// UploadedBy (#456) records which named API key uploaded the document.
 	UploadedBy    string `json:"uploaded_by,omitempty"`
 	WorkloadKind  string `json:"workload_kind,omitempty"`

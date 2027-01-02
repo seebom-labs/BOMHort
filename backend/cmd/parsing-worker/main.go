@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,6 +28,7 @@ import (
 	gh "github.com/seebom-labs/bomhort/backend/internal/github"
 	"github.com/seebom-labs/bomhort/backend/internal/license"
 	"github.com/seebom-labs/bomhort/backend/internal/metrics"
+	"github.com/seebom-labs/bomhort/backend/internal/ociregistry"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
 	"github.com/seebom-labs/bomhort/backend/internal/provenance"
@@ -381,7 +383,7 @@ func processJob(ctx context.Context, cfg *config.Config, chClient *clickhouse.Cl
 			return s3c.GetObject(ctx, bucket, key)
 		}
 		// Local file.
-		absPath, err := cfg.LocalSBOMPath(job.SourceFile)
+		absPath, err := resolveLocalJobPath(cfg, job.SourceFile)
 		if err != nil {
 			return nil, err
 		}
@@ -624,7 +626,9 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 	}
 
 	parseStart := time.Now()
-	result, err := sbom.Parse(bytes.NewReader(raw), job.SourceFile, job.SHA256Hash)
+	payload, dssePred, _, isDSSE := ociregistry.UnwrapDSSE(raw)
+	sbomInput := ociregistry.ExtractPredicate(payload)
+	result, err := sbom.Parse(bytes.NewReader(sbomInput), job.SourceFile, job.SHA256Hash)
 	if m != nil {
 		if err != nil {
 			m.ParseFailuresTotal.WithLabelValues("parse_error").Inc()
@@ -635,6 +639,14 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 	}
 	if err != nil {
 		return err
+	}
+	if dssePred != "" && result.SBOM.AttestationPredicate == "" {
+		result.SBOM.AttestationPredicate = dssePred
+	}
+	if isDSSE && cfg.AttestationPublicKey != "" {
+		if pubKey := loadAttestationKey(cfg.AttestationPublicKey); len(pubKey) > 0 {
+			result.SBOM.AttestationVerified = ociregistry.VerifyDSSE(raw, pubKey, job.ImageDigest)
+		}
 	}
 
 	log.Printf("  Parsed %s: %d packages, %d relationships",
@@ -663,6 +675,15 @@ func processSBOMJobWithStore(ctx context.Context, cfg *config.Config, store sbom
 	if originals != nil && rawClient != nil {
 		if err := captureOriginal(ctx, rawClient, originals, job, own, raw, &result.SBOM); err != nil {
 			return err
+		}
+	}
+
+	// Load optional SLSA builder id sidecar if present on local disk.
+	if result.SBOM.BuilderID == "" && !strings.HasPrefix(job.SourceFile, "s3://") {
+		if p, err := resolveLocalJobPath(cfg, job.SourceFile+".builder"); err == nil {
+			if b, err := os.ReadFile(p); err == nil {
+				result.SBOM.BuilderID = strings.TrimSpace(string(b))
+			}
 		}
 	}
 
@@ -1034,4 +1055,33 @@ func captureOriginal(ctx context.Context, chClient *clickhouse.Client, store doc
 		}
 	}
 	return nil
+}
+
+func resolveLocalJobPath(cfg *config.Config, sourceFile string) (string, error) {
+	if cfg.OriginalStoreFSPath != "" && strings.HasPrefix(filepath.ToSlash(sourceFile), "registry/") {
+		base, err := filepath.Abs(cfg.OriginalStoreFSPath)
+		if err == nil {
+			clean := filepath.Clean(filepath.FromSlash(sourceFile))
+			candidate := filepath.Join(base, clean)
+			rel, relErr := filepath.Rel(base, candidate)
+			if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				if _, statErr := os.Stat(candidate); statErr == nil {
+					return candidate, nil
+				}
+			}
+		}
+	}
+	return cfg.LocalSBOMPath(sourceFile)
+}
+
+func loadAttestationKey(spec string) []byte {
+	if strings.Contains(spec, "BEGIN ") {
+		return []byte(spec)
+	}
+	b, err := os.ReadFile(spec)
+	if err != nil {
+		log.Printf("  WARNING: read ATTESTATION_PUBLIC_KEY %s: %v", spec, err)
+		return nil
+	}
+	return b
 }
