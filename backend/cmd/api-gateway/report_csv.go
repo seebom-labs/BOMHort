@@ -54,6 +54,7 @@ var vulnerabilityCSVHeader = []string{
 	"cvss_score", "cvss_vector", "cvss_version",
 	"sla_status", "due_date", "days_remaining",
 	"epss_score", "epss_percentile", "epss_date", "epss_model_version",
+	"ssvc_exploitation", "ssvc_automatable", "ssvc_technical_impact", "ssvc_timestamp",
 	"kev_listed", "kev_date_added", "kev_due_date", "kev_ransomware", "kev_sources",
 }
 
@@ -85,6 +86,7 @@ func vulnerabilityCSVRecord(v dto.VulnerabilityListItem) []string {
 		cvssScore, v.CVSSVector, v.CVSSVersion,
 		v.SLAStatus, v.DueDate, daysRemaining,
 		epssScore, epssPercentile, v.EPSSDate, v.EPSSModelVersion,
+		v.SSVCExploitation, v.SSVCAutomatable, v.SSVCTechnicalImpact, v.SSVCTimestamp,
 		strconv.FormatBool(v.KEVListed), v.KEVDateAdded, v.KEVDueDate,
 		strconv.FormatBool(v.KEVRansomware), strings.Join(v.KEVSources, ";"),
 	}
@@ -146,6 +148,11 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 			writeError(w, http.StatusBadRequest, invalidStatusMsg)
 			return
 		}
+		ssvcExp, ok := parseSSVCExploitation(q.Get("ssvc_exploitation"))
+		if !ok {
+			writeError(w, http.StatusBadRequest, "Invalid ssvc_exploitation (expected active, poc, none, or unreported)")
+			return
+		}
 
 		f, status, msg := filter(r)
 		if status != 0 {
@@ -155,6 +162,7 @@ func vulnerabilityReportHandler(filter vulnFilterFunc, stream vulnerabilityStrea
 		f.ExploitAvailable = exploitOnly
 		f.Source = source
 		f.Status = remStatus
+		f.SSVCExploitation = ssvcExp
 
 		rows, err := stream(r.Context(), scope, f)
 		if err != nil {

@@ -264,6 +264,15 @@ type VulnerabilityListItem struct {
 	EPSSPercentile   *float32 `json:"epss_percentile,omitempty"`
 	EPSSDate         string   `json:"epss_date,omitempty"`
 	EPSSModelVersion string   `json:"epss_model_version,omitempty"`
+
+	// SSVC decision points from CVEProject/cvelistV5 CISA ADP (#527).
+	SSVCExploitation    string `json:"ssvc_exploitation,omitempty"`
+	SSVCAutomatable     string `json:"ssvc_automatable,omitempty"`
+	SSVCTechnicalImpact string `json:"ssvc_technical_impact,omitempty"`
+	SSVCTimestamp       string `json:"ssvc_timestamp,omitempty"`
+
+	// CVSSSource identifies whether cvss_score came from OSV (empty), CNA, or ADP (#527).
+	CVSSSource string `json:"cvss_source,omitempty"`
 }
 
 // EPSSStatusResponse is returned by GET /api/v1/epss/status (#64): whether

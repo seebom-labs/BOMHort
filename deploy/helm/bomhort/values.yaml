@@ -770,6 +770,10 @@ cveRefresher:
     # Override the feed, e.g. an internal https:// mirror or file:// on a
     # mounted volume. Empty = the newest upstream day.
     url: ""
+  cveList:
+    enabled: true
+    # Override with an internal mirror or file:// path for air-gapped installs.
+    source: ""
   resources:
     requests:
       cpu: 100m

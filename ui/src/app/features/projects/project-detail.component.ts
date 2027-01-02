@@ -22,6 +22,7 @@ import { VulnAliasesComponent } from '../../shared/vuln-aliases/vuln-aliases.com
 import { AdvisoryBadgeComponent } from '../../shared/advisory-badge/advisory-badge.component';
 import { ExploitBadgeComponent } from '../../shared/exploit-badge/exploit-badge.component';
 import { KevBadgeComponent } from '../../shared/kev-badge/kev-badge.component';
+import { SsvcBadgeComponent } from '../../shared/ssvc-badge/ssvc-badge.component';
 import { CweChipsComponent } from '../../shared/cwe-chips/cwe-chips.component';
 import { topCwes } from '../../shared/cwe-ids';
 import { primaryVulnId } from '../../shared/vuln-identity';
@@ -76,7 +77,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
 @Component({
   selector: 'app-project-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent, CryptoStatusComponent],
+  imports: [CommonModule, FormsModule, ScrollingModule, RouterModule, DonutChartComponent, HorizontalBarChartComponent, ScopeBadgeComponent, VulnAliasesComponent, ExploitBadgeComponent, KevBadgeComponent, SsvcBadgeComponent, ScopeMatrixComponent, AdvisoryBadgeComponent, CweChipsComponent, CryptoPanelComponent, CryptoStatusComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="project-detail" *ngIf="detail">
@@ -349,6 +350,7 @@ export function splitPurl(purl: string): { pkg_name: string; pkg_version: string
               <app-advisory-badge [vuln]="vuln"></app-advisory-badge>
               <app-kev-badge [vuln]="vuln"></app-kev-badge>
               <app-exploit-badge [vuln]="vuln"></app-exploit-badge>
+              <app-ssvc-badge [vuln]="vuln"></app-ssvc-badge>
               </span>
               <span class="summary">{{ vuln.summary }}</span>
             </div>

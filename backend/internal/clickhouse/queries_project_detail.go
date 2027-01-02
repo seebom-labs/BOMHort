@@ -453,6 +453,9 @@ func (c *Client) QueryProjectVulnerabilitiesWithOptions(ctx context.Context, nam
 	if err := c.enrichKEV(ctx, items); err != nil {
 		return nil, err
 	}
+	if err := c.enrichCVERecords(ctx, items); err != nil {
+		return nil, err
+	}
 	remediation.ApplyToList(remediation.GetPolicy(), items, time.Now().UTC())
 	if opts.Sort == "epss_score" {
 		// Scores are looked up after the query, so the order is set here;

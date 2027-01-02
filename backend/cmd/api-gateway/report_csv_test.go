@@ -76,6 +76,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 			KEVRansomware: true, KEVSources: []string{"cisa"},
 			EPSSScore: f32(0.00042), EPSSPercentile: f32(0.11), EPSSDate: "2026-12-09",
 			EPSSModelVersion: "v2026.06.15",
+			SSVCExploitation: "active", SSVCAutomatable: "yes", SSVCTechnicalImpact: "total", SSVCTimestamp: "2026-05-15T01:30:00Z",
 		},
 		{VulnID: "GHSA-aaaa-bbbb-cccc", Severity: "LOW", PURL: "pkg:npm/x@1", DependencyScope: "unknown"},
 		{
@@ -124,6 +125,7 @@ func TestVulnerabilityReportCSV(t *testing.T) {
 		"7.5", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", "3.1",
 		"overdue", "2026-05-29", "-3",
 		"0.00042", "0.11", "2026-12-09", "v2026.06.15",
+		"active", "yes", "total", "2026-05-15T01:30:00Z",
 		"true", "2024-12-18", "2025-01-08", "true", "cisa"}
 	if strings.Join(records[1], "|") != strings.Join(want, "|") {
 		t.Errorf("row 1 =\n%v\nwant\n%v", records[1], want)

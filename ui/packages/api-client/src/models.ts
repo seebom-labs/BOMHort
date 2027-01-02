@@ -421,6 +421,11 @@ export interface VulnerabilityListItem {
   epss_percentile?: number;
   epss_date?: string;
   epss_model_version?: string;
+  ssvc_exploitation?: string;
+  ssvc_automatable?: string;
+  ssvc_technical_impact?: string;
+  ssvc_timestamp?: string;
+  cvss_source?: string;
   /** Image digest when finding is in a container image (#457). */
   image_digest?: string;
   /** Remediation SLA fields derived at query time (#411). */
@@ -1065,6 +1070,7 @@ export interface VulnListFilter extends OwnerFilter {
   status?: RemediationStatus | '';
   /** When true, keep only findings listed in the CISA KEV catalogue (#410). */
   kev?: boolean;
+  ssvc_exploitation?: 'active' | 'poc' | 'none' | 'unreported' | '';
 }
 
 export interface ClusterListItem {
