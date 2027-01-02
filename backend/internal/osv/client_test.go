@@ -3,9 +3,12 @@ package osv
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestQueryBatch_EmptyPURLs(t *testing.T) {
@@ -71,22 +74,100 @@ func TestQueryBatch_MockServer(t *testing.T) {
 }
 
 func TestQueryBatch_ServerError(t *testing.T) {
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error": "internal server error"}`))
 	}))
 	defer server.Close()
 
 	client := &Client{
-		baseURL:    server.URL,
-		httpClient: server.Client(),
-		limiter:    getGlobalLimiter(),
-		vulnCache:  make(map[string]*VulnEntry),
+		baseURL:     server.URL,
+		httpClient:  server.Client(),
+		limiter:     newTokenBucket(1000, 100),
+		baseBackoff: time.Millisecond,
+		vulnCache:   make(map[string]*VulnEntry),
 	}
 
 	_, err := client.QueryBatch(context.Background(), []string{"pkg:npm/test@1.0.0"})
 	if err == nil {
-		t.Error("expected error for 500 response, got nil")
+		t.Fatal("expected error for 500 response, got nil")
+	}
+	if attempts.Load() != maxRetries+1 {
+		t.Errorf("attempts = %d, want %d", attempts.Load(), maxRetries+1)
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusInternalServerError {
+		t.Errorf("expected *APIError(500), got %v", err)
+	}
+}
+
+func TestQueryBatch_RetriesTransientStatuses(t *testing.T) {
+	for _, code := range []int{
+		http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout,
+	} {
+		var attempts atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(code)
+				_, _ = w.Write([]byte(`{"error": "transient"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"results": [{"vulns": [{"id": "GHSA-recovered"}]}]}`))
+		}))
+
+		client := &Client{
+			baseURL:     server.URL,
+			httpClient:  server.Client(),
+			limiter:     newTokenBucket(1000, 100),
+			baseBackoff: time.Millisecond,
+			vulnCache:   make(map[string]*VulnEntry),
+		}
+
+		resp, err := client.QueryBatch(context.Background(), []string{"pkg:npm/test@1.0.0"})
+		server.Close()
+		if err != nil {
+			t.Fatalf("status %d: unexpected error after retry: %v", code, err)
+		}
+		if attempts.Load() != 2 {
+			t.Errorf("status %d: attempts = %d, want 2", code, attempts.Load())
+		}
+		if len(resp.Results) != 1 || len(resp.Results[0].Vulns) != 1 || resp.Results[0].Vulns[0].ID != "GHSA-recovered" {
+			t.Errorf("status %d: unexpected response %+v", code, resp)
+		}
+	}
+}
+
+func TestQueryBatch_BadRequestNotRetried(t *testing.T) {
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"code":3,"message":"invalid purl"}`))
+	}))
+	defer server.Close()
+
+	client := &Client{
+		baseURL:     server.URL,
+		httpClient:  server.Client(),
+		limiter:     newTokenBucket(1000, 100),
+		baseBackoff: time.Millisecond,
+		vulnCache:   make(map[string]*VulnEntry),
+	}
+
+	_, err := client.QueryBatch(context.Background(), []string{"pkg:npm/test@1.0.0"})
+	if !IsBadRequest(err) {
+		t.Fatalf("expected IsBadRequest(err) == true, got %v", err)
+	}
+	if attempts.Load() != 1 {
+		t.Errorf("attempts = %d, want 1 (400 must not be retried)", attempts.Load())
 	}
 }
 

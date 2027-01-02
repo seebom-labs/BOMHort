@@ -3,6 +3,7 @@ package osv
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,11 +20,45 @@ const (
 	DefaultBaseURL = "https://api.osv.dev"
 	// BatchEndpoint is the batch query endpoint.
 	BatchEndpoint = "/v1/querybatch"
+	// MaxBatchSize is the most PURLs one /v1/querybatch request accepts.
+	MaxBatchSize = 1000
 	// maxRetries is the maximum number of retries for transient errors.
 	maxRetries = 5
-	// baseBackoff is the initial backoff duration.
-	baseBackoff = 500 * time.Millisecond
+	// defaultBaseBackoff is the initial backoff duration.
+	defaultBaseBackoff = 500 * time.Millisecond
 )
+
+// APIError represents a non-200 HTTP response from the OSV API.
+type APIError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("OSV API returned status %d: %s", e.StatusCode, e.Body)
+}
+
+// IsBadRequest reports whether err represents an HTTP 400 Bad Request from the
+// OSV API.
+func IsBadRequest(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusBadRequest
+}
+
+// isRetryableStatus reports whether an OSV HTTP status code is transient and
+// worth retrying.
+func isRetryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
 
 // rateLimiter is a simple token-bucket limiter shared across all workers
 // in the same process. Each worker gets its own Client, but they share
@@ -89,14 +124,27 @@ func (tb *tokenBucket) Wait(ctx context.Context) error {
 
 // Client communicates with the OSV API.
 type Client struct {
-	baseURL    string
-	httpClient *http.Client
-	limiter    *tokenBucket
+	baseURL     string
+	httpClient  *http.Client
+	limiter     *tokenBucket
+	baseBackoff time.Duration // overrides defaultBaseBackoff when > 0 (tests)
 
 	// vulnCache is a process-level cache of hydrated vulnerability details.
 	// This prevents fetching the same vuln ID multiple times across SBOMs.
 	vulnCache   map[string]*VulnEntry
 	vulnCacheMu sync.RWMutex
+}
+
+func (c *Client) retryBackoff(attempt int) time.Duration {
+	base := c.baseBackoff
+	if base <= 0 {
+		base = defaultBaseBackoff
+	}
+	backoff := time.Duration(float64(base) * math.Pow(2, float64(attempt-1)))
+	if backoff > 30*time.Second {
+		backoff = 30 * time.Second
+	}
+	return backoff
 }
 
 // NewClient creates a new OSV API client with shared rate limiting.
@@ -243,10 +291,7 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt > 0 {
-			backoff := time.Duration(float64(baseBackoff) * math.Pow(2, float64(attempt-1)))
-			if backoff > 30*time.Second {
-				backoff = 30 * time.Second
-			}
+			backoff := c.retryBackoff(attempt)
 			log.Printf("  OSV retry %d/%d after %v", attempt, maxRetries, backoff)
 			select {
 			case <-ctx.Done():
@@ -298,14 +343,14 @@ func (c *Client) QueryBatch(ctx context.Context, purls []string) (*BatchResponse
 		respBody, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 
-		// Retryable status codes: 429 (rate limit) and 503 (overloaded).
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
-			lastErr = fmt.Errorf("OSV API returned status %d: %s", resp.StatusCode, string(respBody))
+		apiErr := &APIError{StatusCode: resp.StatusCode, Body: string(respBody)}
+		if isRetryableStatus(resp.StatusCode) {
+			lastErr = apiErr
 			continue
 		}
 
 		// Non-retryable error.
-		return nil, fmt.Errorf("OSV API returned status %d: %s", resp.StatusCode, string(respBody))
+		return nil, apiErr
 	}
 
 	return nil, fmt.Errorf("OSV API failed after %d retries: %w", maxRetries, lastErr)
@@ -321,7 +366,7 @@ func (c *Client) GetVulnerability(ctx context.Context, id string) (*VulnEntry, e
 	var lastErr error
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		if attempt > 0 {
-			backoff := time.Duration(float64(baseBackoff) * math.Pow(2, float64(attempt-1)))
+			backoff := time.Duration(float64(defaultBaseBackoff) * math.Pow(2, float64(attempt-1)))
 			if backoff > 30*time.Second {
 				backoff = 30 * time.Second
 			}

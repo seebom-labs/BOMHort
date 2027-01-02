@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
@@ -214,5 +215,70 @@ func TestScanVulnerabilitiesPreservesIndexWithEmptyPURLs(t *testing.T) {
 	}
 	if got[0].Entry.ID != "GHSA-test-vuln" {
 		t.Errorf("expected GHSA-test-vuln, got %s", got[0].Entry.ID)
+	}
+}
+
+type strictFakeOSV struct {
+	sent      [][]string
+	reject400 map[string]bool
+	byPURL    map[string][]string
+	full      map[string]*osv.VulnEntry
+}
+
+func (f *strictFakeOSV) QueryBatch(_ context.Context, purls []string) (*osv.BatchResponse, error) {
+	f.sent = append(f.sent, append([]string(nil), purls...))
+	for _, p := range purls {
+		if f.reject400[p] {
+			return nil, &osv.APIError{StatusCode: http.StatusBadRequest, Body: `{"code":3,"message":"invalid purl"}`}
+		}
+	}
+	resp := &osv.BatchResponse{Results: make([]osv.QueryResult, len(purls))}
+	for i, p := range purls {
+		for _, id := range f.byPURL[p] {
+			resp.Results[i].Vulns = append(resp.Results[i].Vulns, osv.VulnEntry{ID: id})
+		}
+	}
+	return resp, nil
+}
+
+func (f *strictFakeOSV) HydrateVulns(_ context.Context, ids []string) (map[string]*osv.VulnEntry, error) {
+	out := map[string]*osv.VulnEntry{}
+	for _, id := range ids {
+		if e, ok := f.full[id]; ok {
+			out[id] = e
+		}
+	}
+	return out, nil
+}
+
+func TestScanVulnerabilities_SkipsMalformedAndSplitsOn400(t *testing.T) {
+	lodash := "pkg:npm/lodash@4.17.20"
+	serverBad := "pkg:npm/server-400@1.0.0"
+	input := []string{
+		lodash,
+		"cpe:2.3:a:acme:widget:1.0:*:*:*:*:*:*:*",
+		"pkg:npm/@1.0.0",
+		"pkg:npm/x@1?1bad=v",
+		serverBad,
+	}
+	src := &strictFakeOSV{
+		reject400: map[string]bool{serverBad: true},
+		byPURL:    map[string][]string{lodash: {"GHSA-35jh-r3h4-6jhm"}},
+		full:      map[string]*osv.VulnEntry{"GHSA-35jh-r3h4-6jhm": {ID: "GHSA-35jh-r3h4-6jhm"}},
+	}
+
+	got, err := scanVulnerabilities(context.Background(), src, nil, input)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].PURL != lodash || got[0].Entry.ID != "GHSA-35jh-r3h4-6jhm" {
+		t.Fatalf("findings = %+v, want GHSA-35jh-r3h4-6jhm for %s", got, lodash)
+	}
+	for _, batch := range src.sent {
+		for _, p := range batch {
+			if p == "cpe:2.3:a:acme:widget:1.0:*:*:*:*:*:*:*" || p == "pkg:npm/@1.0.0" || p == "pkg:npm/x@1?1bad=v" {
+				t.Errorf("malformed PURL %q should have been skipped before querying", p)
+			}
+		}
 	}
 }

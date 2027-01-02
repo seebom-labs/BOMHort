@@ -7,10 +7,11 @@ import (
 	"github.com/seebom-labs/bomhort/backend/internal/advisory"
 	"github.com/seebom-labs/bomhort/backend/internal/osv"
 	"github.com/seebom-labs/bomhort/backend/internal/privatevuln"
+	"github.com/seebom-labs/bomhort/backend/internal/sanitize"
 )
 
 // osvChunkSize is the most PURLs one /v1/querybatch request takes.
-const osvChunkSize = 1000
+const osvChunkSize = osv.MaxBatchSize
 
 // vulnSource is the part of the OSV client the scan needs.
 type vulnSource interface {
@@ -29,23 +30,27 @@ type vulnSource interface {
 func scanVulnerabilities(ctx context.Context, src vulnSource, matcher *advisory.Matcher, purls []string) ([]advisory.Finding, error) {
 	type vulnPURL struct{ id, purl string }
 	var discovered []vulnPURL
-	for i := 0; i < len(purls); i += osvChunkSize {
-		chunk := purls[i:min(i+osvChunkSize, len(purls))]
-		resp, err := src.QueryBatch(ctx, chunk)
-		if err != nil {
-			log.Printf("  WARNING: OSV query failed for chunk %d-%d: %v", i, i+len(chunk), err)
+	batchRes, err := osv.QueryBatchChunked(ctx, src.QueryBatch, purls, osvChunkSize)
+	if err != nil {
+		return nil, err
+	}
+	if len(batchRes.Skipped) > 0 {
+		log.Printf("  WARNING: %d malformed PURL(s) skipped (not queried against OSV), e.g. %s (%s)",
+			len(batchRes.Skipped),
+			sanitize.LogParam(batchRes.Skipped[0].PURL),
+			sanitize.LogParam(batchRes.Skipped[0].Reason))
+	}
+	if len(batchRes.Failed) > 0 {
+		log.Printf("  WARNING: %d PURL(s) not checked (OSV query failed), e.g. %s",
+			len(batchRes.Failed),
+			sanitize.LogParam(batchRes.Failed[0]))
+	}
+	for j, qr := range batchRes.Results {
+		if j >= len(purls) || purls[j] == "" {
 			continue
 		}
-		for j, qr := range resp.Results {
-			if j >= len(chunk) {
-				break
-			}
-			if chunk[j] == "" {
-				continue
-			}
-			for _, v := range qr.Vulns {
-				discovered = append(discovered, vulnPURL{id: v.ID, purl: chunk[j]})
-			}
+		for _, v := range qr.Vulns {
+			discovered = append(discovered, vulnPURL{id: v.ID, purl: purls[j]})
 		}
 	}
 
